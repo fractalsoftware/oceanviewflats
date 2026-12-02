@@ -30,6 +30,10 @@ test("All compiled HTML pages append deterministic 8-char SHA-256 ?v=<hash> to c
 		"js/page-config.js",
 		"js/analytics.js",
 		"js/main.js",
+		"js/booking.js",
+		"js/lightbox.js",
+		"js/contact.js",
+		"js/booking-result.js",
 		"js/registry.js",
 		"js/guide.js",
 	];

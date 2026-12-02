@@ -1037,9 +1037,17 @@ test("#339 Funnel Stage (Dimension 5) persists monotonically in sessionStorage a
 	});
 });
 
-test("#339 US 35 public/js/main.js and public/js/registry.js contain zero duplicated numeric Goal ID maps", () => {
+test("#339 US 35 client scripts contain zero duplicated numeric Goal ID maps", () => {
 	const mainSource = fs.readFileSync(
 		path.join(PUBLIC_DIR, "js", "main.js"),
+		"utf-8",
+	);
+	const bookingSource = fs.readFileSync(
+		path.join(PUBLIC_DIR, "js", "booking.js"),
+		"utf-8",
+	);
+	const contactSource = fs.readFileSync(
+		path.join(PUBLIC_DIR, "js", "contact.js"),
 		"utf-8",
 	);
 	const registrySource = fs.readFileSync(
@@ -1047,20 +1055,28 @@ test("#339 US 35 public/js/main.js and public/js/registry.js contain zero duplic
 		"utf-8",
 	);
 
-	assert.ok(
-		!mainSource.includes("fallbackGoals"),
-		"public/js/main.js must not duplicate numeric Goal IDs in a fallbackGoals map",
-	);
-	assert.ok(
-		!/CONTACT_GENERAL\s*:\s*1/.test(mainSource),
-		"public/js/main.js must not hardcode numeric Goal ID mappings",
-	);
+	for (const [label, src] of [
+		["public/js/main.js", mainSource],
+		["public/js/booking.js", bookingSource],
+		["public/js/contact.js", contactSource],
+		["public/js/registry.js", registrySource],
+	]) {
+		assert.ok(
+			!src.includes("fallbackGoals"),
+			`${label} must not duplicate numeric Goal IDs in a fallbackGoals map`,
+		);
+		assert.ok(
+			!/CONTACT_GENERAL\s*:\s*1/.test(src),
+			`${label} must not hardcode numeric Goal ID mappings`,
+		);
+	}
 	assert.ok(
 		!/GUEST_REGISTRY_COMPLETED[\s\S]{0,80}:\s*7/.test(registrySource),
 		"public/js/registry.js must not hardcode a numeric : 7 Goal fallback",
 	);
 	assert.ok(
-		registrySource.includes('trackGoal("GUEST_REGISTRY_COMPLETED")'),
+		registrySource.includes('trackAnalyticsGoal("GUEST_REGISTRY_COMPLETED")') &&
+			registrySource.includes("analytics.trackGoal("),
 		"public/js/registry.js must pass the canonical goal key to window.ovfAnalytics.trackGoal",
 	);
 });

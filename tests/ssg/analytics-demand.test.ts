@@ -238,31 +238,19 @@ async function createCalendarHarness(options: CalendarHarnessOptions = {}) {
 		path.join(baseDir, "js", "analytics.js"),
 		"utf-8",
 	);
-	const mainCode = fs.readFileSync(
-		path.join(baseDir, "js", "main.js"),
+	const bookingCode = fs.readFileSync(
+		path.join(baseDir, "js", "booking.js"),
 		"utf-8",
 	);
 
-	const calendarWidget = createMockNode("calendar-widget", "DIV", [], {
-		"data-lang": lang,
-		"data-month-names": JSON.stringify(MONTH_NAMES),
-		"data-day-names": JSON.stringify(DAY_NAMES),
-	});
+	const calendarWidget = createMockNode("calendar-widget", "DIV");
 	const btnPrevMonth = createMockNode("btn-prev-month", "BUTTON");
 	const btnNextMonth = createMockNode("btn-next-month", "BUTTON");
 	const monthLabel = createMockNode("month-label", "SPAN");
 	const calendarGrid = createMockNode("calendar-grid", "DIV");
-	const checkInDisplay = createMockNode("check-in-display", "DIV", [], {
-		"data-text-add-date": "Add date",
-	});
-	const checkOutDisplay = createMockNode("check-out-display", "DIV", [], {
-		"data-text-add-date": "Add date",
-	});
-	const btnBook = createMockNode("btn-book", "A", [], {
-		"data-airbnb-url": `https://airbnb.com/rooms/${propertyId}`,
-		"data-text-ready": "Check Selected Dates on Airbnb",
-		"data-text-default": "Check Selected Dates on Airbnb",
-	});
+	const checkInDisplay = createMockNode("check-in-display", "DIV");
+	const checkOutDisplay = createMockNode("check-out-display", "DIV");
+	const btnBook = createMockNode("btn-book", "A");
 	const btnBookText = createMockNode("btn-book-text", "SPAN");
 	const priceBreakdownCard = createMockNode("price-breakdown-card", "DIV", [
 		"hidden",
@@ -275,14 +263,7 @@ async function createCalendarHarness(options: CalendarHarnessOptions = {}) {
 	const formCheckIn = createMockNode("form-check-in-date", "INPUT");
 	const formCheckOut = createMockNode("form-check-out-date", "INPUT");
 	const formTotalPrice = createMockNode("form-total-price-cop", "INPUT");
-	const rateBreakdownValue = createMockNode(
-		"rate-breakdown-value",
-		"SPAN",
-		[],
-		{
-			"data-nights-format": "({nights} nights)",
-		},
-	);
+	const rateBreakdownValue = createMockNode("rate-breakdown-value", "SPAN");
 	const cleaningFeeValue = createMockNode("cleaning-fee-value", "SPAN");
 	const totalCopValue = createMockNode("total-cop-value", "SPAN");
 	const convertedCurrencyBox = createMockNode("converted-currency-box", "DIV", [
@@ -303,7 +284,19 @@ async function createCalendarHarness(options: CalendarHarnessOptions = {}) {
 			propertyId,
 			enableEngagementTracking: true,
 		},
+		calendar: {
+			monthNames: MONTH_NAMES[lang],
+			dayNames: DAY_NAMES[lang],
+		},
+		booking: {
+			propertyId,
+			airbnbUrl: `https://airbnb.com/rooms/${propertyId}`,
+		},
 		i18n: {
+			addDate: "Add date",
+			bookBtnReady: "Check Selected Dates on Airbnb",
+			calendarBookedTitle: "Already Booked",
+			calendarBookedAriaLabel: "{day} {month}, Booked",
 			dbMinStayNotice: "Minimum stay is {minStay} nights.",
 			dbNightsFormat: "({nights} nights)",
 		},
@@ -449,7 +442,7 @@ async function createCalendarHarness(options: CalendarHarnessOptions = {}) {
 	if (loadAnalytics) {
 		vm.runInContext(analyticsCode, sandbox);
 	}
-	vm.runInContext(mainCode, sandbox);
+	vm.runInContext(bookingCode, sandbox);
 	await sandbox.document.dispatchEvent("DOMContentLoaded");
 	await new Promise((resolve) => setTimeout(resolve, 15));
 
@@ -513,8 +506,8 @@ async function createContactHarness(options: ContactHarnessOptions = {}) {
 		path.join(baseDir, "js", "analytics.js"),
 		"utf-8",
 	);
-	const mainCode = fs.readFileSync(
-		path.join(baseDir, "js", "main.js"),
+	const contactCode = fs.readFileSync(
+		path.join(baseDir, "js", "contact.js"),
 		"utf-8",
 	);
 
@@ -690,7 +683,7 @@ async function createContactHarness(options: ContactHarnessOptions = {}) {
 	if (loadAnalytics) {
 		vm.runInContext(analyticsCode, sandbox);
 	}
-	vm.runInContext(mainCode, sandbox);
+	vm.runInContext(contactCode, sandbox);
 	await sandbox.document.dispatchEvent("DOMContentLoaded");
 	await new Promise((resolve) => setTimeout(resolve, 10));
 

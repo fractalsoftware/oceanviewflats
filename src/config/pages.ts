@@ -1,10 +1,21 @@
 import React from "react";
 import {
+	AIRBNB_URLS,
+	BOOKING_PENDING_PATHS,
+	BOOKING_SUCCESS_PATHS,
+	CALENDAR_MONTH_NAMES,
+	DEFAULT_MIN_STAY,
+	DEFAULT_PROPERTY_RATES_COP,
+	GUIDE_PAGE_PATHS,
 	getCanonicalUrl,
 	IMAGE_DIMENSIONS,
 	IMAGES,
 	LANGUAGES,
+	MERCADOPAGO_PUBLIC_KEY,
 	MINOR_DOC_TYPES,
+	PRIVACY_POLICY_VERSION,
+	PROPERTY_CLEANING_FEES_COP,
+	REGISTRY_PAGE_PATHS,
 } from "../constants/config";
 import {
 	buildGuidePricingTokens,
@@ -99,20 +110,6 @@ export const getClientDictionaryForPage = (
 	t: TranslationDict,
 ): Record<string, string> => {
 	const common: Record<string, string> = {
-		dbVerifying: t.dbVerifying || "",
-		dbSecured: t.dbSecured || "",
-		dbFillFields: t.dbFillFields || "",
-		dbErrPrivacyConsent: t.dbErrPrivacyConsent || "",
-		dbDeclined: t.dbDeclined || "",
-		dbSubmit: t.dbSubmit || "",
-		dbNetworkError: t.dbNetworkError || "",
-		dbGatewayError: t.dbGatewayError || "",
-		contactSuccess: t.contactSuccess || "",
-		contactError: t.contactError || "",
-		contactErrPrivacyConsent: t.contactErrPrivacyConsent || "",
-		contactSubmitting: t.contactSubmitting || "",
-		contactSubmit: t.contactSubmit || "",
-		contactDateError: t.contactDateError || "",
 		navMenuOpenAriaLabel: t.navMenuOpenAriaLabel || "",
 		navMenuCloseAriaLabel: t.navMenuCloseAriaLabel || "",
 	};
@@ -132,8 +129,34 @@ export const getClientDictionaryForPage = (
 	) {
 		return {
 			...common,
+			addDate: t.addDate || "",
+			bookBtnReady: t.bookBtnReady || "",
+			calendarBookedTitle: t.calendarBookedTitle || "",
+			calendarBookedAriaLabel: t.calendarBookedAriaLabel || "",
+			imageCounter: t.imageCounter || "",
+			lightboxAnnounceFormat: t.lightboxAnnounceFormat || "",
+			dbVerifying: t.dbVerifying || "",
+			dbSecured: t.dbSecured || "",
+			dbFillFields: t.dbFillFields || "",
+			dbErrPrivacyConsent: t.dbErrPrivacyConsent || "",
+			dbDeclined: t.dbDeclined || "",
+			dbSubmit: t.dbSubmit || "",
+			dbNetworkError: t.dbNetworkError || "",
+			dbGatewayError: t.dbGatewayError || "",
 			dbMinStayNotice: t.dbMinStayNotice || "",
 			dbNightsFormat: t.dbNightsFormat || "",
+		};
+	}
+
+	if (pageId === "contact") {
+		return {
+			...common,
+			contactSuccess: t.contactSuccess || "",
+			contactError: t.contactError || "",
+			contactErrPrivacyConsent: t.contactErrPrivacyConsent || "",
+			contactSubmitting: t.contactSubmitting || "",
+			contactSubmit: t.contactSubmit || "",
+			contactDateError: t.contactDateError || "",
 		};
 	}
 
@@ -294,12 +317,63 @@ export const getPageAnalyticsConfig = (pageId: string): PageAnalyticsConfig => {
 
 export const getClientExtraConfigForPage = (
 	pageId: string,
+	lang: Lang = "en",
 ): Record<string, unknown> => {
 	const analytics = getPageAnalyticsConfig(pageId);
+
+	if (
+		pageId === "Oceanview1707" ||
+		pageId === "Oceanview1606" ||
+		pageId === "oceanview1707" ||
+		pageId === "oceanview1606"
+	) {
+		const propertyId = pageId.includes("1606") ? "1606" : "1707";
+		return {
+			analytics,
+			calendar: {
+				monthNames: [...CALENDAR_MONTH_NAMES[lang]],
+			},
+			booking: {
+				propertyId,
+				airbnbUrl: AIRBNB_URLS[propertyId],
+				mpPublicKey: MERCADOPAGO_PUBLIC_KEY,
+				privacyPolicyVersion: PRIVACY_POLICY_VERSION,
+				defaultNightlyRateCop: DEFAULT_PROPERTY_RATES_COP[propertyId],
+				cleaningFeeCop: PROPERTY_CLEANING_FEES_COP[propertyId],
+				defaultMinStay: DEFAULT_MIN_STAY,
+			},
+			routes: {
+				bookingSuccess: BOOKING_SUCCESS_PATHS[lang] || BOOKING_SUCCESS_PATHS.en,
+				bookingPending: BOOKING_PENDING_PATHS[lang] || BOOKING_PENDING_PATHS.en,
+			},
+		};
+	}
 
 	if (pageId === "registry") {
 		return {
 			minorDocTypes: [...MINOR_DOC_TYPES],
+			routes: {
+				guide: GUIDE_PAGE_PATHS[lang] || GUIDE_PAGE_PATHS.en,
+			},
+			analytics,
+		};
+	}
+
+	if (pageId === "guide") {
+		return {
+			routes: {
+				registry: REGISTRY_PAGE_PATHS[lang] || REGISTRY_PAGE_PATHS.en,
+			},
+			analytics,
+		};
+	}
+
+	if (pageId === "booking-success" || pageId === "booking-pending") {
+		return {
+			routes: {
+				registry: REGISTRY_PAGE_PATHS[lang] || REGISTRY_PAGE_PATHS.en,
+				guide: GUIDE_PAGE_PATHS[lang] || GUIDE_PAGE_PATHS.en,
+			},
 			analytics,
 		};
 	}
@@ -341,7 +415,7 @@ export const pages: PageConfig[] = [
 		heroImage: IMAGES["1707"].hero,
 		getStructuredData: (t, lang, baseUrl, pricingSummary) =>
 			buildPropertyStructuredData("1707", t, lang, baseUrl, pricingSummary),
-		scripts: ["js/main.js"],
+		scripts: ["js/main.js", "js/booking.js", "js/lightbox.js"],
 	},
 	{
 		id: "Oceanview1606",
@@ -359,7 +433,7 @@ export const pages: PageConfig[] = [
 		heroImage: IMAGES["1606"].hero,
 		getStructuredData: (t, lang, baseUrl, pricingSummary) =>
 			buildPropertyStructuredData("1606", t, lang, baseUrl, pricingSummary),
-		scripts: ["js/main.js"],
+		scripts: ["js/main.js", "js/booking.js", "js/lightbox.js"],
 	},
 	{
 		id: "contact",
@@ -377,7 +451,7 @@ export const pages: PageConfig[] = [
 		heroImage: IMAGES.mainEntrance,
 		getStructuredData: (t, lang, baseUrl) =>
 			buildContactStructuredData(t, lang, baseUrl),
-		scripts: ["js/main.js"],
+		scripts: ["js/main.js", "js/contact.js"],
 	},
 	{
 		id: "registry",
@@ -478,7 +552,7 @@ export const pages: PageConfig[] = [
 				lang,
 				baseUrl,
 			),
-		scripts: ["js/main.js"],
+		scripts: ["js/main.js", "js/booking-result.js"],
 	},
 	{
 		id: "booking-failure",
@@ -532,7 +606,7 @@ export const pages: PageConfig[] = [
 				lang,
 				baseUrl,
 			),
-		scripts: ["js/main.js"],
+		scripts: ["js/main.js", "js/booking-result.js"],
 	},
 	{
 		id: "privacy",

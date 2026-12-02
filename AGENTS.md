@@ -15,7 +15,7 @@
    - Pass the build-time `assetPrefix` prop (`./` or `../`) through React components and prepend it to every local asset or page link so static builds work at root and nested depths.
 
 4. **On-Demand Third-Party SDK Loading**:
-   - Omit external SDK scripts (e.g., Mercado Pago `sdk.mercadopago.com/js/v2`) from global HTML templates (`src/templates/base.ts`). Load them asynchronously via Promises in `public/js/main.js` only on active user intent.
+   - Omit external SDK scripts (e.g., Mercado Pago `sdk.mercadopago.com/js/v2`) from global HTML templates (`src/templates/base.ts`). Load them asynchronously via Promises in `src/client/entries/booking.ts` (`public/js/booking.js`) only on active user intent.
 
 5. **Centralized Database Migrations (`scripts/schema.sql`, `scripts/migrate.php`)**:
    - Never run `ALTER TABLE` or `CREATE TABLE` inside runtime HTTP endpoints. Define schema changes in `scripts/schema.sql` and `OceanViewFlats\Domain\Database\MigrationRunner`, executed via `php scripts/migrate.php`.

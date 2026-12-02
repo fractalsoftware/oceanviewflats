@@ -2,6 +2,8 @@ import {
 	BUILDING_LOCATION,
 	BUILDING_MAP_URL,
 	DATA_CONTROLLER,
+	DEFAULT_MIN_STAY,
+	DEFAULT_PROPERTY_RATES_COP,
 	getBusinessSameAsUrls,
 	getCanonicalUrl,
 	getPropertySameAsUrls,
@@ -37,13 +39,6 @@ export type {
 	PropertyPricingSummary,
 	SeasonalRateTierRow,
 };
-
-const DEFAULT_PROPERTY_RATES_COP: Record<PropertyId, number> = {
-	"1707": 450000,
-	"1606": 350000,
-};
-
-const DEFAULT_MIN_STAY = 2;
 
 const MAP_URL = BUILDING_MAP_URL;
 const PHONE_E164 = DATA_CONTROLLER.phoneHref.replace(/^tel:/, "");

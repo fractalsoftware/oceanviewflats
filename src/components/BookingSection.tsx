@@ -2,7 +2,6 @@ import { ExternalLink, Info } from "lucide-react";
 import React, { useMemo, useState } from "react";
 import {
 	getPrivacyPolicyPath,
-	MERCADOPAGO_PUBLIC_KEY,
 	PRIVACY_POLICY_VERSION,
 } from "../constants/config";
 import { THEMES } from "../constants/theme";
@@ -92,7 +91,6 @@ export const BookingSection = ({
 									</p>
 									<p
 										id="check-in-display"
-										data-text-add-date={t.addDate}
 										className={`font-semibold text-lg ${checkIn ? theme.bookingInputValSelected : theme.bookingInputValPlaceholder}`}
 									>
 										{checkIn ? formatDate(checkIn) : t.addDate}
@@ -108,7 +106,6 @@ export const BookingSection = ({
 									</p>
 									<p
 										id="check-out-display"
-										data-text-add-date={t.addDate}
 										className={`font-semibold text-lg ${checkOut ? theme.bookingInputValSelected : theme.bookingInputValPlaceholder}`}
 									>
 										{checkOut ? formatDate(checkOut) : t.addDate}
@@ -132,7 +129,6 @@ export const BookingSection = ({
 										<span
 											id="rate-breakdown-value"
 											className={`font-semibold ${theme.textColor}`}
-											data-nights-format={t.dbNightsFormat}
 										>
 											0 COP
 										</span>
@@ -184,7 +180,6 @@ export const BookingSection = ({
 							{/* Direct Booking Inquiry Form */}
 							<form
 								id="direct-booking-form"
-								data-mp-public-key={MERCADOPAGO_PUBLIC_KEY}
 								className="hidden space-y-4 mb-6 transition-all duration-300"
 							>
 								<h3
@@ -368,9 +363,6 @@ export const BookingSection = ({
 								aria-disabled={!(checkIn && checkOut)}
 								tabIndex={checkIn && checkOut ? undefined : -1}
 								className={`w-full flex items-center justify-center space-x-2 ${theme.bookingBtn} text-white py-4 rounded-xl font-bold text-lg transition-transform ${checkIn && checkOut ? "hover:scale-[1.02]" : "opacity-50 cursor-not-allowed pointer-events-none"} shadow-lg mb-6`}
-								data-text-ready={t.bookBtnReady}
-								data-text-default={t.bookBtnReady}
-								data-airbnb-url={theme.airbnbUrl}
 							>
 								<span id="btn-book-text">{t.bookBtnReady}</span>
 								<ExternalLink className="w-5 h-5" />

@@ -98,7 +98,7 @@ test("#336 Shared chrome across all 6 locales and depths removes public Guest Re
 		"utf-8",
 	);
 	const syncScrollBlockMatch = mainJs.match(
-		/function syncNavbarScrollState\(\)\s*\{[\s\S]*?\n\}/,
+		/function syncNavbarScrollState\(\)\s*\{[\s\S]*?\n\t?\}/,
 	);
 	assert.ok(
 		syncScrollBlockMatch,
@@ -111,8 +111,8 @@ test("#336 Shared chrome across all 6 locales and depths removes public Guest Re
 	);
 	assert.ok(
 		mainJs.includes("function bindDisclosure(") &&
-			(mainJs.match(/(?<!function )\bbindDisclosure\(\{/g) || []).length === 1,
-		"main.js must retain shared bindDisclosure() for #lang-dropdown with the check-in disclosure binding removed",
+			(mainJs.match(/(?<!function )\bbindDisclosure\(\{/g) || []).length === 2,
+		"main.js must use shared bindDisclosure() for #lang-dropdown and #mobile-nav-drawer with the check-in disclosure binding removed",
 	);
 	for (const deadJsToken of [
 		"nav-checkin-group",
@@ -564,6 +564,10 @@ test("#336 main.js runs cleanly with zero check-in DOM elements: language dropdo
 		path.join(process.cwd(), "public", "js", "main.js"),
 		"utf-8",
 	);
+	const bookingResultJsCode = fs.readFileSync(
+		path.join(process.cwd(), "public", "js", "booking-result.js"),
+		"utf-8",
+	);
 
 	interface MockEvent {
 		target?: MockNode;
@@ -819,6 +823,7 @@ test("#336 main.js runs cleanly with zero check-in DOM elements: language dropdo
 
 	vm.createContext(sandbox);
 	vm.runInContext(mainJsCode, sandbox);
+	vm.runInContext(bookingResultJsCode, sandbox);
 	sandbox.document.dispatchEvent("DOMContentLoaded");
 
 	// 1. data-scrolled syncs on DOMContentLoaded and scroll

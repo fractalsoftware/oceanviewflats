@@ -4,7 +4,7 @@
 
 OceanViewFlats operates on a **zero-hydration runtime architecture**:
 1. **Build-Time Compilation**: React components (`src/pages/`) and base templates (`src/templates/base.ts`) compile statically to semantic HTML across six supported languages (`en`, `es`, `fr`, `it`, `de`, `ja`) via `render.tsx`.
-2. **Client-Side Runtime**: Lightweight Vanilla JavaScript scripts (`public/js/registry.js`, `public/js/guide.js`, `public/js/main.js`) load at the bottom of pages to attach event listeners and handle dynamic UI states without React client hydration.
+2. **Client-Side Runtime**: Typed Vanilla TypeScript modules in `src/client/` compile via `scripts/build-client.ts` into lean, page-scoped browser scripts in `public/js/` (minified into `dist/js/`): shared site chrome (`main.js`), Property **Booking Funnel** (`booking.js`), Property gallery lightbox (`lightbox.js`), Contact **Inquiry** form (`contact.js`), post-checkout result hydration (`booking-result.js`), **Guest Registry** (`registry.js`), and **Guest Guide** (`guide.js`).
 
 To support dynamic client messages (e.g. form submission notices, asynchronous lookup alerts, credential gating), the project established the development rule:
 > *Client-side Vanilla JS scripts must never embed hardcoded text literals since they process pre-compiled multilingual static HTML files. Extract all strings into `src/i18n/dict.ts` and bind them to DOM elements as `data-msg-*` attributes.*
@@ -84,13 +84,13 @@ To eliminate fragile client-side string-stripping:
   - `guideWelcomeGeneric`: `"Welcome to your beachside home! ..."`
 - `guide.js` selects the appropriate key based on whether a verified guest name is present, deleting the regex-stripping `getGenericGreeting` logic.
 
-### 6. Contraction of Legacy `data-msg-*` Attributes
+### 6. Full Contraction & Client Module Decomposition
 
-Through an expand-and-contract rollout:
-1. `registry.js`, `guide.js`, and `main.js` migrate all text lookups to `window.t()`.
-2. All hardcoded client dictionaries (`errorMsgs`, `submittingMsgs`, `defaultDates`, `defaultProperty`, `introTemplates`) and English fallback literals are deleted.
-3. Scattered `data-msg-*` attributes are removed from React components (`Registry.tsx`, `Guide.tsx`, `BookingSection.tsx`, `Contact.tsx`).
-4. Repository development rules in `AGENTS.md` and `tasks/lessons.md` are updated to enforce the `#ovf-page-config` + `window.t()` standard.
+Through a complete expand-and-contract rollout:
+1. All client entrypoints (`main.ts`, `booking.ts`, `lightbox.ts`, `contact.ts`, `booking-result.ts`, `registry.ts`, `guide.ts`) share typed runtime, routing, CAPTCHA, URL sanitization, calendar/Quote math, and ADR 0015 telemetry classification modules under `src/client/`.
+2. `getClientDictionaryForPage` and `getClientExtraConfigForPage` (`src/config/pages.ts`) scope `i18n` keys strictly to each route and inject structured `calendar` (`monthNames`), `booking` (`propertyId`, `airbnbUrl`, `mpPublicKey`, `privacyPolicyVersion`, `defaultNightlyRateCop`, `cleaningFeeCop`, `defaultMinStay`), and localized `routes` metadata into `#ovf-page-config`.
+3. All hardcoded client dictionaries (`errorMsgs`, `submittingMsgs`, `defaultDates`, `defaultProperty`, `introTemplates`, `BOOKING_SUCCESS_PAGES`, `BOOKING_PENDING_PAGES`) and legacy `data-msg-*`, `data-month-names`, `data-day-names`, `data-nights-format`, `data-text-*`, `data-airbnb-url`, and `data-mp-public-key` attributes are removed from `Registry.tsx`, `Guide.tsx`, `CalendarWidget.tsx`, `BookingSection.tsx`, and `Contact.tsx`.
+4. Pure logic modules in `src/client/` are directly unit-tested in TypeScript without `node:vm` DOM scaffolding.
 
 ## Consequences
 

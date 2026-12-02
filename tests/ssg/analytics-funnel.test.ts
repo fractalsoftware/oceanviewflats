@@ -167,6 +167,12 @@ async function createFunnelHarness(options: FunnelHarnessOptions = {}) {
 			: path.join(PUBLIC_DIR, "js", "main.js"),
 		"utf-8",
 	);
+	const bookingScript = fs.readFileSync(
+		options.useDistMain
+			? path.join(DIST_DIR, "js", "booking.js")
+			: path.join(PUBLIC_DIR, "js", "booking.js"),
+		"utf-8",
+	);
 
 	const pageConfigObj = {
 		pageId: `Oceanview${propertyId}`,
@@ -178,17 +184,23 @@ async function createFunnelHarness(options: FunnelHarnessOptions = {}) {
 			propertyId,
 			enableEngagementTracking: true,
 		},
-		i18n: {},
+		calendar: {
+			monthNames: Array(12).fill("Month"),
+			dayNames: Array(7).fill("D"),
+		},
+		booking: {
+			propertyId,
+			airbnbUrl: `https://www.airbnb.com/rooms/${propertyId}`,
+			mpPublicKey: "TEST-MP-KEY",
+			privacyPolicyVersion: "2026-11",
+		},
+		i18n: {
+			bookBtnReady: "Ready",
+		},
 	};
 
-	const calendarWidget = createMockNode("calendar-widget", "DIV", {
-		"data-lang": lang,
-		"data-month-names": JSON.stringify({ [lang]: Array(12).fill("Month") }),
-		"data-day-names": JSON.stringify({ [lang]: Array(7).fill("D") }),
-	});
-	const directBookingForm = createMockNode("direct-booking-form", "FORM", {
-		"data-mp-public-key": "TEST-MP-KEY",
-	});
+	const calendarWidget = createMockNode("calendar-widget", "DIV");
+	const directBookingForm = createMockNode("direct-booking-form", "FORM");
 	const guestNameInput = createMockNode("booking-guest-name", "INPUT", {
 		value: options.guestName ?? "Maria Gomez",
 	});
@@ -221,9 +233,6 @@ async function createFunnelHarness(options: FunnelHarnessOptions = {}) {
 		value: "1800000",
 	});
 	const btnBook = createMockNode("btn-book", "A", {
-		"data-airbnb-url": `https://www.airbnb.com/rooms/${propertyId}`,
-		"data-text-ready": "Ready",
-		"data-text-default": "Default",
 		"aria-disabled": "true",
 	});
 	const msgBox = createMockNode("booking-form-message", "DIV");
@@ -426,6 +435,7 @@ async function createFunnelHarness(options: FunnelHarnessOptions = {}) {
 		vm.runInContext(analyticsScript, sandbox);
 	}
 	vm.runInContext(mainScript, sandbox);
+	vm.runInContext(bookingScript, sandbox);
 
 	for (const fn of docListeners.DOMContentLoaded ?? []) {
 		fn();

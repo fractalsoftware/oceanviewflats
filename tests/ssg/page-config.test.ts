@@ -245,60 +245,72 @@ test("guide.js has excised introTemplates and uses canonical greeting separation
 	);
 });
 
-test("main.js uses window.t and pageConfig for booking and contact flows", () => {
-	const mainJsPath = path.join(process.cwd(), "public", "js", "main.js");
-	const content = fs.readFileSync(mainJsPath, "utf-8");
+test("booking.js and contact.js use window.t and pageConfig for booking and contact flows", () => {
+	const bookingJsPath = path.join(process.cwd(), "public", "js", "booking.js");
+	const contactJsPath = path.join(process.cwd(), "public", "js", "contact.js");
+	const bookingContent = fs.readFileSync(bookingJsPath, "utf-8");
+	const contactContent = fs.readFileSync(contactJsPath, "utf-8");
 
-	// Ensure booking keys are referenced via t()
+	// Ensure booking keys are referenced via translate/window.t
 	assert.ok(
-		content.includes("dbGatewayError"),
-		"main.js must reference dbGatewayError",
-	);
-	assert.ok(content.includes("dbSubmit"), "main.js must reference dbSubmit");
-	assert.ok(
-		content.includes("dbDeclined"),
-		"main.js must reference dbDeclined",
+		bookingContent.includes("dbGatewayError"),
+		"booking.js must reference dbGatewayError",
 	);
 	assert.ok(
-		content.includes("dbVerifying"),
-		"main.js must reference dbVerifying",
-	);
-	assert.ok(content.includes("dbSecured"), "main.js must reference dbSecured");
-	assert.ok(
-		content.includes("dbFillFields"),
-		"main.js must reference dbFillFields",
+		bookingContent.includes("dbSubmit"),
+		"booking.js must reference dbSubmit",
 	);
 	assert.ok(
-		content.includes("dbNetworkError"),
-		"main.js must reference dbNetworkError",
-	);
-
-	// Ensure contact keys are referenced via t()
-	assert.ok(
-		content.includes("contactSuccess"),
-		"main.js must reference contactSuccess",
+		bookingContent.includes("dbDeclined"),
+		"booking.js must reference dbDeclined",
 	);
 	assert.ok(
-		content.includes("contactError"),
-		"main.js must reference contactError",
+		bookingContent.includes("dbVerifying"),
+		"booking.js must reference dbVerifying",
 	);
 	assert.ok(
-		content.includes("contactSubmitting"),
-		"main.js must reference contactSubmitting",
+		bookingContent.includes("dbSecured"),
+		"booking.js must reference dbSecured",
 	);
 	assert.ok(
-		content.includes("contactSubmit"),
-		"main.js must reference contactSubmit",
+		bookingContent.includes("dbFillFields"),
+		"booking.js must reference dbFillFields",
 	);
 	assert.ok(
-		content.includes("contactDateError"),
-		"main.js must reference contactDateError",
+		bookingContent.includes("dbNetworkError"),
+		"booking.js must reference dbNetworkError",
 	);
 
-	// Ensure apiBase is used for payments and bookings
+	// Ensure contact keys are referenced via translate/window.t
 	assert.ok(
-		content.includes("pageConfig.apiBase"),
-		"main.js must reference pageConfig.apiBase",
+		contactContent.includes("contactSuccess"),
+		"contact.js must reference contactSuccess",
+	);
+	assert.ok(
+		contactContent.includes("contactError"),
+		"contact.js must reference contactError",
+	);
+	assert.ok(
+		contactContent.includes("contactSubmitting"),
+		"contact.js must reference contactSubmitting",
+	);
+	assert.ok(
+		contactContent.includes("contactSubmit"),
+		"contact.js must reference contactSubmit",
+	);
+	assert.ok(
+		contactContent.includes("contactDateError"),
+		"contact.js must reference contactDateError",
+	);
+
+	// Ensure apiBase is used for payments, bookings, and contact
+	assert.ok(
+		bookingContent.includes("pageConfig.apiBase"),
+		"booking.js must reference pageConfig.apiBase",
+	);
+	assert.ok(
+		contactContent.includes("pageConfig.apiBase"),
+		"contact.js must reference pageConfig.apiBase",
 	);
 });
 
@@ -539,21 +551,22 @@ test("Contact and Direct Booking forms render unchecked-by-default required priv
 		}
 	}
 
-	const mainJsSource = fs.readFileSync(
-		path.join(process.cwd(), "public", "js", "main.js"),
+	const bookingJsSource = fs.readFileSync(
+		path.join(process.cwd(), "public", "js", "booking.js"),
 		"utf-8",
 	);
 	assert.ok(
-		mainJsSource.includes('"2026-11"') && !mainJsSource.includes('"2026-10"'),
-		"public/js/main.js fallback privacy_policy_version default must be 2026-11",
+		bookingJsSource.includes('"2026-11"') &&
+			!bookingJsSource.includes('"2026-10"'),
+		"public/js/booking.js fallback privacy_policy_version default must be 2026-11",
 	);
-	const mainJsDist = fs.readFileSync(
-		path.join(distDir, "js", "main.js"),
+	const bookingJsDist = fs.readFileSync(
+		path.join(distDir, "js", "booking.js"),
 		"utf-8",
 	);
 	assert.ok(
-		mainJsDist.includes('"2026-11"') && !mainJsDist.includes('"2026-10"'),
-		"dist/js/main.js fallback privacy_policy_version default must be 2026-11",
+		bookingJsDist.includes('"2026-11"') && !bookingJsDist.includes('"2026-10"'),
+		"dist/js/booking.js fallback privacy_policy_version default must be 2026-11",
 	);
 
 	const homeEs = fs.readFileSync(path.join(distDir, "es.html"), "utf-8");
@@ -869,13 +882,17 @@ test("registry.js dynamically toggles Minor Guardian Attestation when any active
 	assert.equal(minorCheckbox.required, true);
 });
 
-test("registry.js and main.js encode form submissions via URLSearchParams to avoid multipart/form-data (CVE-2026-109618)", () => {
+test("registry.js, booking.js, and contact.js encode form submissions via URLSearchParams to avoid multipart/form-data (CVE-2026-109618)", () => {
 	const registryJs = fs.readFileSync(
 		path.join(process.cwd(), "public/js/registry.js"),
 		"utf-8",
 	);
-	const mainJs = fs.readFileSync(
-		path.join(process.cwd(), "public/js/main.js"),
+	const bookingJs = fs.readFileSync(
+		path.join(process.cwd(), "public/js/booking.js"),
+		"utf-8",
+	);
+	const contactJs = fs.readFileSync(
+		path.join(process.cwd(), "public/js/contact.js"),
 		"utf-8",
 	);
 
@@ -884,12 +901,12 @@ test("registry.js and main.js encode form submissions via URLSearchParams to avo
 		"registry.js must wrap FormData in URLSearchParams so fetch sends application/x-www-form-urlencoded",
 	);
 	assert.ok(
-		mainJs.includes("new URLSearchParams(new FormData(directFormElement))"),
-		"main.js direct booking form must wrap FormData in URLSearchParams",
+		bookingJs.includes("new URLSearchParams(new FormData(directFormElement))"),
+		"booking.js direct booking form must wrap FormData in URLSearchParams",
 	);
 	assert.ok(
-		mainJs.includes("new URLSearchParams(new FormData(form))"),
-		"main.js contact form must wrap FormData in URLSearchParams",
+		contactJs.includes("new URLSearchParams(new FormData(form))"),
+		"contact.js contact form must wrap FormData in URLSearchParams",
 	);
 });
 
@@ -2556,9 +2573,9 @@ test("Property 1707 and 1606 pages render 'Book with us' header links and place 
 	}
 });
 
-test("main.js #calendar-widget fetches blocked dates via pageConfig.apiBase and enables same-day Turnover Check-out selection (#252)", async () => {
-	const mainJsCode = fs.readFileSync(
-		path.join(process.cwd(), "public", "js", "main.js"),
+test("booking.js #calendar-widget fetches blocked dates via pageConfig.apiBase and enables same-day Turnover Check-out selection (#252)", async () => {
+	const bookingJsCode = fs.readFileSync(
+		path.join(process.cwd(), "public", "js", "booking.js"),
 		"utf-8",
 	);
 
@@ -2681,26 +2698,14 @@ test("main.js #calendar-widget fetches blocked dates via pageConfig.apiBase and 
 		en: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"],
 	};
 
-	const calendarWidget = createMockNode("calendar-widget", "DIV", [], {
-		"data-lang": "en",
-		"data-month-names": JSON.stringify(monthNames),
-		"data-day-names": JSON.stringify(dayNames),
-	});
+	const calendarWidget = createMockNode("calendar-widget", "DIV");
 	const btnPrevMonth = createMockNode("btn-prev-month", "BUTTON");
 	const btnNextMonth = createMockNode("btn-next-month", "BUTTON");
 	const monthLabel = createMockNode("month-label", "SPAN");
 	const calendarGrid = createMockNode("calendar-grid", "DIV");
-	const checkInDisplay = createMockNode("check-in-display", "DIV", [], {
-		"data-text-add-date": "Add date",
-	});
-	const checkOutDisplay = createMockNode("check-out-display", "DIV", [], {
-		"data-text-add-date": "Add date",
-	});
-	const btnBook = createMockNode("btn-book", "A", [], {
-		"data-airbnb-url": "https://airbnb.com/rooms/1606",
-		"data-text-ready": "Check Selected Dates on Airbnb",
-		"data-text-default": "Check Selected Dates on Airbnb",
-	});
+	const checkInDisplay = createMockNode("check-in-display", "DIV");
+	const checkOutDisplay = createMockNode("check-out-display", "DIV");
+	const btnBook = createMockNode("btn-book", "A");
 	const btnBookText = createMockNode("btn-book-text", "SPAN");
 	const priceBreakdownCard = createMockNode("price-breakdown-card", "DIV", [
 		"hidden",
@@ -2711,14 +2716,7 @@ test("main.js #calendar-widget fetches blocked dates via pageConfig.apiBase and 
 	const formCheckIn = createMockNode("form-check-in-date", "INPUT");
 	const formCheckOut = createMockNode("form-check-out-date", "INPUT");
 	const formTotalPrice = createMockNode("form-total-price-cop", "INPUT");
-	const rateBreakdownValue = createMockNode(
-		"rate-breakdown-value",
-		"SPAN",
-		[],
-		{
-			"data-nights-format": "({nights} nights)",
-		},
-	);
+	const rateBreakdownValue = createMockNode("rate-breakdown-value", "SPAN");
 	const cleaningFeeValue = createMockNode("cleaning-fee-value", "SPAN");
 	const totalCopValue = createMockNode("total-cop-value", "SPAN");
 
@@ -2773,10 +2771,35 @@ test("main.js #calendar-widget fetches blocked dates via pageConfig.apiBase and 
 				lang: "en",
 				assetPrefix: "../",
 				apiBase: "../api/",
-				i18n: {},
+				calendar: {
+					monthNames: monthNames.en,
+					dayNames: dayNames.en,
+				},
+				booking: {
+					propertyId: "1606",
+					airbnbUrl: "https://airbnb.com/rooms/1606",
+				},
+				i18n: {
+					addDate: "Add date",
+					bookBtnReady: "Check Selected Dates on Airbnb",
+					calendarBookedTitle: "Already Booked",
+					calendarBookedAriaLabel: "{day} {month}, Booked",
+					dbNightsFormat: "({nights} nights)",
+				},
 			}),
-			t: (key: string, _params?: Record<string, unknown>, fallback?: string) =>
-				fallback ?? key,
+			t: (key: string, params?: Record<string, unknown>, fallback?: string) => {
+				const cfg = sandbox.window.getPageConfig();
+				let raw =
+					(cfg.i18n as Record<string, string> | undefined)?.[key] ??
+					fallback ??
+					key;
+				if (params) {
+					for (const [k, v] of Object.entries(params)) {
+						raw = raw.split(`{${k}}`).join(String(v));
+					}
+				}
+				return raw;
+			},
 			addEventListener: () => {},
 		},
 		document: {
@@ -2836,7 +2859,7 @@ test("main.js #calendar-widget fetches blocked dates via pageConfig.apiBase and 
 	};
 
 	vm.createContext(sandbox);
-	vm.runInContext(mainJsCode, sandbox);
+	vm.runInContext(bookingJsCode, sandbox);
 	sandbox.document.dispatchEvent("DOMContentLoaded");
 
 	// Allow async fetchBlockedDates() promise microtasks to settle
@@ -2882,9 +2905,9 @@ test("main.js #calendar-widget fetches blocked dates via pageConfig.apiBase and 
 	assert.ok(getDayButton(16).getAttribute("aria-label")?.includes("Booked"));
 	assert.equal(getDayButton(17).disabled, false);
 
-	// 3. Click day 12 as Check-in Date -> enters Check-out selection mode
+	// 3. Click day 12 as Check-in Date -> enters Check-out selection mode (Property 1606 uses warm Rose theme from THEMES["1606"])
 	getDayButton(12).dispatchEvent("click");
-	assert.ok(getDayButton(12).className.includes("bg-[#FF5A5F]"));
+	assert.ok(getDayButton(12).className.includes("bg-rose-600"));
 
 	// Blocked date <= checkIn (day 10) remains aria-disabled="true" and non-selectable
 	assert.equal(getDayButton(10).disabled, false);
@@ -2930,15 +2953,14 @@ test("main.js #calendar-widget fetches blocked dates via pageConfig.apiBase and 
 	assert.equal(formCheckIn.value, `${ym}-12`);
 	assert.equal(formCheckOut.value, `${ym}-15`);
 	assert.ok(
-		getDayButton(15).className.includes(
-			"bg-[#FF5A5F] text-white font-medium",
-		) && !getDayButton(15).className.includes("line-through"),
-		"Selected Turnover checkOut date must render bg-[#FF5A5F] text-white font-medium without strikethrough",
+		getDayButton(15).className.includes("bg-rose-600 text-white font-medium") &&
+			!getDayButton(15).className.includes("line-through"),
+		"Selected Turnover checkOut date on Property 1606 must render THEMES['1606'].calendarDaySelected (bg-rose-600 text-white font-medium) without strikethrough",
 	);
 	assert.ok(
-		getDayButton(13).className.includes("bg-[#FF5A5F]/10") &&
-			getDayButton(14).className.includes("bg-[#FF5A5F]/10"),
-		"Intermediate nights 13 and 14 must render in-range highlight",
+		getDayButton(13).className.includes("bg-rose-600/10") &&
+			getDayButton(14).className.includes("bg-rose-600/10"),
+		"Intermediate nights 13 and 14 on Property 1606 must render THEMES['1606'].calendarDayInRange (bg-rose-600/10)",
 	);
 });
 
@@ -3168,8 +3190,8 @@ test("Property Page #calendar-widget fetches authoritative Quote from quote.php 
 		path.join(process.cwd(), "public", "js", "page-config.js"),
 		"utf-8",
 	);
-	const mainJsCode = fs.readFileSync(
-		path.join(process.cwd(), "public", "js", "main.js"),
+	const bookingJsCode = fs.readFileSync(
+		path.join(process.cwd(), "public", "js", "booking.js"),
 		"utf-8",
 	);
 
@@ -3293,26 +3315,14 @@ test("Property Page #calendar-widget fetches authoritative Quote from quote.php 
 		en: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"],
 	};
 
-	const calendarWidget = createMockNode("calendar-widget", "DIV", [], {
-		"data-lang": "en",
-		"data-month-names": JSON.stringify(monthNames),
-		"data-day-names": JSON.stringify(dayNames),
-	});
+	const calendarWidget = createMockNode("calendar-widget", "DIV");
 	const btnPrevMonth = createMockNode("btn-prev-month", "BUTTON");
 	const btnNextMonth = createMockNode("btn-next-month", "BUTTON");
 	const monthLabel = createMockNode("month-label", "SPAN");
 	const calendarGrid = createMockNode("calendar-grid", "DIV");
-	const checkInDisplay = createMockNode("check-in-display", "DIV", [], {
-		"data-text-add-date": "Add date",
-	});
-	const checkOutDisplay = createMockNode("check-out-display", "DIV", [], {
-		"data-text-add-date": "Add date",
-	});
-	const btnBook = createMockNode("btn-book", "A", [], {
-		"data-airbnb-url": "https://airbnb.com/rooms/1707",
-		"data-text-ready": "Check Selected Dates on Airbnb",
-		"data-text-default": "Check Selected Dates on Airbnb",
-	});
+	const checkInDisplay = createMockNode("check-in-display", "DIV");
+	const checkOutDisplay = createMockNode("check-out-display", "DIV");
+	const btnBook = createMockNode("btn-book", "A");
 	const btnBookText = createMockNode("btn-book-text", "SPAN");
 	const priceBreakdownCard = createMockNode("price-breakdown-card", "DIV", [
 		"hidden",
@@ -3325,14 +3335,7 @@ test("Property Page #calendar-widget fetches authoritative Quote from quote.php 
 	const formCheckIn = createMockNode("form-check-in-date", "INPUT");
 	const formCheckOut = createMockNode("form-check-out-date", "INPUT");
 	const formTotalPrice = createMockNode("form-total-price-cop", "INPUT");
-	const rateBreakdownValue = createMockNode(
-		"rate-breakdown-value",
-		"SPAN",
-		[],
-		{
-			"data-nights-format": "{nights} nights",
-		},
-	);
+	const rateBreakdownValue = createMockNode("rate-breakdown-value", "SPAN");
 	const cleaningFeeValue = createMockNode("cleaning-fee-value", "SPAN");
 	const totalCopValue = createMockNode("total-cop-value", "SPAN");
 	const convertedCurrencyBox = createMockNode("converted-currency-box", "DIV", [
@@ -3499,7 +3502,7 @@ test("Property Page #calendar-widget fetches authoritative Quote from quote.php 
 
 	vm.createContext(sandbox);
 	vm.runInContext(pageConfigCode, sandbox);
-	vm.runInContext(mainJsCode, sandbox);
+	vm.runInContext(bookingJsCode, sandbox);
 	sandbox.document.dispatchEvent("DOMContentLoaded");
 	await new Promise((resolve) => setTimeout(resolve, 10));
 
@@ -3711,22 +3714,10 @@ const runBookingPaymentRedirectHarness = async (options: {
 		paymentResponse,
 	} = options;
 
-	const calendarWidget = createBookingTestNode("calendar-widget", "DIV", [], {
-		"data-lang": langCode,
-		"data-month-names": JSON.stringify({
-			[langCode]: Array(12).fill("Month"),
-		}),
-		"data-day-names": JSON.stringify({
-			[langCode]: Array(7).fill("D"),
-		}),
-	});
+	const calendarWidget = createBookingTestNode("calendar-widget", "DIV");
 	const directBookingForm = createBookingTestNode(
 		"direct-booking-form",
 		"FORM",
-		[],
-		{
-			"data-mp-public-key": "TEST-KEY",
-		},
 	);
 	const guestNameInput = createBookingTestNode(
 		"booking-guest-name",
@@ -3774,11 +3765,7 @@ const runBookingPaymentRedirectHarness = async (options: {
 			value: checkOut,
 		},
 	);
-	const btnBook = createBookingTestNode("btn-book", "A", [], {
-		"data-airbnb-url": `https://airbnb.com/rooms/${propertyId}`,
-		"data-text-ready": "Ready",
-		"data-text-default": "Default",
-	});
+	const btnBook = createBookingTestNode("btn-book", "A");
 
 	const nodesById = new Map<string, BookingTestNode>([
 		["calendar-widget", calendarWidget],
@@ -3830,7 +3817,18 @@ const runBookingPaymentRedirectHarness = async (options: {
 				lang: langCode,
 				assetPrefix: "../",
 				apiBase: "../api/",
-				i18n: {},
+				calendar: {
+					monthNames: Array(12).fill("Month"),
+					dayNames: Array(7).fill("D"),
+				},
+				booking: {
+					propertyId,
+					airbnbUrl: `https://airbnb.com/rooms/${propertyId}`,
+					mpPublicKey: "TEST-KEY",
+				},
+				i18n: {
+					bookBtnReady: "Ready",
+				},
 			}),
 			t: (k: string, _p?: unknown, fb?: string) => fb ?? k,
 			addEventListener: () => {},
@@ -4073,13 +4071,17 @@ test("BookingSuccess 6-locale zero-hydration SSG markup, centralized BOOKING_SUC
 		);
 	}
 
-	// 3. Verify main.js approved checkout saves sessionStorage context and redirects to localized booking-success route
+	// 3. Verify booking.js approved checkout saves sessionStorage context and redirects to localized booking-success route
 	const pageConfigCode = fs.readFileSync(
 		path.join(process.cwd(), "public", "js", "page-config.js"),
 		"utf-8",
 	);
 	const mainJsCode = fs.readFileSync(
-		path.join(process.cwd(), "public", "js", "main.js"),
+		path.join(process.cwd(), "public", "js", "booking.js"),
+		"utf-8",
+	);
+	const bookingResultJsCode = fs.readFileSync(
+		path.join(process.cwd(), "public", "js", "booking-result.js"),
 		"utf-8",
 	);
 
@@ -4252,7 +4254,7 @@ test("BookingSuccess 6-locale zero-hydration SSG markup, centralized BOOKING_SUC
 
 		vm.createContext(sandbox);
 		vm.runInContext(pageConfigCode, sandbox);
-		vm.runInContext(mainJsCode, sandbox);
+		vm.runInContext(bookingResultJsCode, sandbox);
 		for (const fn of docListeners.DOMContentLoaded || []) fn();
 
 		assert.equal(
@@ -4789,13 +4791,17 @@ test("BookingPending 6-locale zero-hydration SSG markup, centralized BOOKING_PEN
 		);
 	}
 
-	// 3. Verify main.js Cash Voucher (efecty) and standard pending checkouts redirect to localized booking-pending route
+	// 3. Verify booking.js Cash Voucher (efecty) and standard pending checkouts redirect to localized booking-pending route
 	const pageConfigCode = fs.readFileSync(
 		path.join(process.cwd(), "public", "js", "page-config.js"),
 		"utf-8",
 	);
 	const mainJsCode = fs.readFileSync(
-		path.join(process.cwd(), "public", "js", "main.js"),
+		path.join(process.cwd(), "public", "js", "booking.js"),
+		"utf-8",
+	);
+	const bookingResultJsCode = fs.readFileSync(
+		path.join(process.cwd(), "public", "js", "booking-result.js"),
 		"utf-8",
 	);
 
@@ -4997,7 +5003,7 @@ test("BookingPending 6-locale zero-hydration SSG markup, centralized BOOKING_PEN
 
 		vm.createContext(sandbox);
 		vm.runInContext(pageConfigCode, sandbox);
-		vm.runInContext(mainJsCode, sandbox);
+		vm.runInContext(bookingResultJsCode, sandbox);
 		for (const fn of docListeners.DOMContentLoaded || []) fn();
 
 		assert.equal(refBox.classList.contains("hidden"), false);

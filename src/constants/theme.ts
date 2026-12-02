@@ -4,6 +4,12 @@ import {
 	IMAGE_DIMENSIONS,
 	IMAGES,
 } from "./config";
+import {
+	CALENDAR_INTERACTIVE_THEMES,
+	type CalendarInteractiveTheme,
+} from "./shared";
+
+export { CALENDAR_INTERACTIVE_THEMES, type CalendarInteractiveTheme };
 
 export interface PropertyTheme {
 	accentColor: string;
@@ -876,8 +882,10 @@ export const THEMES: Record<"1707" | "1606", PropertyTheme> = {
 			"border-b md:border-b-0 md:border-r border-slate-200 bg-slate-50/50",
 		bookingInputContainerBorder: "border-slate-200",
 		bookingInputLabel: "text-slate-400",
-		bookingInputValSelected: "text-slate-900",
-		bookingInputValPlaceholder: "text-slate-300",
+		bookingInputValSelected:
+			CALENDAR_INTERACTIVE_THEMES["1707"].bookingInputValSelected,
+		bookingInputValPlaceholder:
+			CALENDAR_INTERACTIVE_THEMES["1707"].bookingInputValPlaceholder,
 		bookingBtn: "bg-[#FF5A5F] hover:bg-[#FF424D]",
 		bookingFormInput: "border-slate-200 text-slate-800 focus:border-[#FF5A5F]",
 		bookingCaptchaBoxBg: "bg-slate-50 border border-slate-200",
@@ -888,10 +896,11 @@ export const THEMES: Record<"1707" | "1606", PropertyTheme> = {
 			"hidden mt-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold leading-relaxed",
 
 		// CalendarWidget
-		calendarDayText: "text-slate-700",
-		calendarDayHoverBg: "hover:bg-slate-100",
-		calendarDaySelected: "bg-[#FF5A5F] text-white",
-		calendarDayInRange: "bg-[#FF5A5F]/10 text-[#FF5A5F]",
+		calendarDayText: CALENDAR_INTERACTIVE_THEMES["1707"].calendarDayText,
+		calendarDayHoverBg: CALENDAR_INTERACTIVE_THEMES["1707"].calendarDayHoverBg,
+		calendarDaySelected:
+			CALENDAR_INTERACTIVE_THEMES["1707"].calendarDaySelected,
+		calendarDayInRange: CALENDAR_INTERACTIVE_THEMES["1707"].calendarDayInRange,
 		calendarDayNamesHeader: "text-slate-400",
 
 		// Hero
@@ -1040,8 +1049,10 @@ export const THEMES: Record<"1707" | "1606", PropertyTheme> = {
 			"border-b md:border-b-0 md:border-r border-stone-200 bg-stone-50/50",
 		bookingInputContainerBorder: "border-stone-200",
 		bookingInputLabel: "text-stone-400",
-		bookingInputValSelected: "text-stone-900",
-		bookingInputValPlaceholder: "text-stone-300",
+		bookingInputValSelected:
+			CALENDAR_INTERACTIVE_THEMES["1606"].bookingInputValSelected,
+		bookingInputValPlaceholder:
+			CALENDAR_INTERACTIVE_THEMES["1606"].bookingInputValPlaceholder,
 		bookingBtn: "bg-rose-600 hover:bg-rose-700",
 		bookingFormInput: "border-stone-200 text-stone-800 focus:border-rose-600",
 		bookingCaptchaBoxBg: "bg-stone-50 border border-stone-200",
@@ -1052,10 +1063,11 @@ export const THEMES: Record<"1707" | "1606", PropertyTheme> = {
 			"hidden mt-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold leading-relaxed",
 
 		// CalendarWidget
-		calendarDayText: "text-stone-700",
-		calendarDayHoverBg: "hover:bg-stone-100",
-		calendarDaySelected: "bg-rose-600 text-white",
-		calendarDayInRange: "bg-rose-600/10 text-rose-600",
+		calendarDayText: CALENDAR_INTERACTIVE_THEMES["1606"].calendarDayText,
+		calendarDayHoverBg: CALENDAR_INTERACTIVE_THEMES["1606"].calendarDayHoverBg,
+		calendarDaySelected:
+			CALENDAR_INTERACTIVE_THEMES["1606"].calendarDaySelected,
+		calendarDayInRange: CALENDAR_INTERACTIVE_THEMES["1606"].calendarDayInRange,
 		calendarDayNamesHeader: "text-stone-400",
 
 		// Hero
