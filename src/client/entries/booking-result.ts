@@ -96,41 +96,17 @@ document.addEventListener("DOMContentLoaded", () => {
 		}
 
 		if (btnRegistry) {
-			const nextRegistryHref = pageConfig.routes?.registry
-				? resolveRegistryUrl(pageConfig, lang, { reservationUid })
-				: (() => {
-						const baseHref = (
-							btnRegistry.getAttribute("href") ||
-							btnRegistry.href ||
-							""
-						).split("?")[0];
-						return baseHref
-							? `${baseHref}?code=${encodeURIComponent(reservationUid)}`
-							: "";
-					})();
-			if (nextRegistryHref) {
-				btnRegistry.setAttribute("href", nextRegistryHref);
-				btnRegistry.href = nextRegistryHref;
-			}
+			const nextRegistryHref = resolveRegistryUrl(pageConfig, lang, {
+				reservationUid,
+			});
+			btnRegistry.setAttribute("href", nextRegistryHref);
+			btnRegistry.href = nextRegistryHref;
 		}
 
 		if (btnGuide) {
-			const nextGuideHref = pageConfig.routes?.guide
-				? resolveGuideUrl(pageConfig, lang, reservationUid)
-				: (() => {
-						const baseHref = (
-							btnGuide.getAttribute("href") ||
-							btnGuide.href ||
-							""
-						).split("?")[0];
-						return baseHref
-							? `${baseHref}?code=${encodeURIComponent(reservationUid)}`
-							: "";
-					})();
-			if (nextGuideHref) {
-				btnGuide.setAttribute("href", nextGuideHref);
-				btnGuide.href = nextGuideHref;
-			}
+			const nextGuideHref = resolveGuideUrl(pageConfig, lang, reservationUid);
+			btnGuide.setAttribute("href", nextGuideHref);
+			btnGuide.href = nextGuideHref;
 		}
 	}
 

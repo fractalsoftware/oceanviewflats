@@ -168,8 +168,9 @@
 
 	// src/client/runtime.ts
 	var SUPPORTED_LANGS = LANGUAGES;
-	function isSupportedLang(value) {
-		return typeof value === "string" && SUPPORTED_LANGS.includes(value);
+	function matchSupportedLang(value) {
+		if (typeof value !== "string") return null;
+		return SUPPORTED_LANGS.find((candidate) => candidate === value) ?? null;
 	}
 	function readPageConfig() {
 		if (
@@ -177,17 +178,6 @@
 			typeof window.getPageConfig === "function"
 		) {
 			return window.getPageConfig() || {};
-		}
-		if (
-			typeof document !== "undefined" &&
-			typeof document.getElementById === "function"
-		) {
-			try {
-				const el = document.getElementById("ovf-page-config");
-				return el?.textContent ? JSON.parse(el.textContent) : {};
-			} catch {
-				return {};
-			}
 		}
 		return {};
 	}
@@ -198,17 +188,14 @@
 		return fallback !== void 0 ? fallback : key;
 	}
 	function resolveLang(pageConfig, fallbackDocLang) {
-		const cfgLang = pageConfig?.lang;
-		if (isSupportedLang(cfgLang)) {
-			return cfgLang;
+		const fromConfig = matchSupportedLang(pageConfig?.lang);
+		if (fromConfig) {
+			return fromConfig;
 		}
 		const docLang =
 			fallbackDocLang ??
 			(typeof document !== "undefined" ? document.documentElement?.lang : "");
-		if (isSupportedLang(docLang)) {
-			return docLang;
-		}
-		return "en";
+		return matchSupportedLang(docLang) ?? "en";
 	}
 	function resolveApiBase(rawConfig) {
 		const pageConfig = rawConfig || {};
@@ -231,7 +218,13 @@
 		langLinks.forEach((node) => {
 			const link = node;
 			const rawHref = link.getAttribute("href") || link.href || "";
-			if (!rawHref) return;
+			if (
+				!rawHref ||
+				/^\s*(?:javascript|data|vbscript):/i.test(rawHref) ||
+				rawHref.startsWith("//")
+			) {
+				return;
+			}
 			if (!options.replaceExisting && rawHref.includes("?")) {
 				return;
 			}

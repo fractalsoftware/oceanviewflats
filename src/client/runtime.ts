@@ -3,11 +3,18 @@ import type { ClientPageConfig, SupportedLang } from "./types";
 
 export const SUPPORTED_LANGS: readonly SupportedLang[] = LANGUAGES;
 
+const SAFE_ASSET_PREFIXES = ["./", "../", "../../", "../../../", "/"] as const;
+
 export function isSupportedLang(value: unknown): value is SupportedLang {
 	return (
 		typeof value === "string" &&
 		SUPPORTED_LANGS.includes(value as SupportedLang)
 	);
+}
+
+export function matchSupportedLang(value: unknown): SupportedLang | null {
+	if (typeof value !== "string") return null;
+	return SUPPORTED_LANGS.find((candidate) => candidate === value) ?? null;
 }
 
 export function readPageConfig(): ClientPageConfig {
@@ -16,19 +23,6 @@ export function readPageConfig(): ClientPageConfig {
 		typeof window.getPageConfig === "function"
 	) {
 		return window.getPageConfig() || {};
-	}
-	if (
-		typeof document !== "undefined" &&
-		typeof document.getElementById === "function"
-	) {
-		try {
-			const el = document.getElementById("ovf-page-config");
-			return el?.textContent
-				? (JSON.parse(el.textContent) as ClientPageConfig)
-				: {};
-		} catch {
-			return {};
-		}
 	}
 	return {};
 }
@@ -48,29 +42,30 @@ export function resolveLang(
 	pageConfig?: ClientPageConfig | null,
 	fallbackDocLang?: string,
 ): SupportedLang {
-	const cfgLang = pageConfig?.lang;
-	if (isSupportedLang(cfgLang)) {
-		return cfgLang;
+	const fromConfig = matchSupportedLang(pageConfig?.lang);
+	if (fromConfig) {
+		return fromConfig;
 	}
 	const docLang =
 		fallbackDocLang ??
 		(typeof document !== "undefined" ? document.documentElement?.lang : "");
-	if (isSupportedLang(docLang)) {
-		return docLang;
-	}
-	return "en";
+	return matchSupportedLang(docLang) ?? "en";
 }
 
 export function resolveAssetPrefix(
 	rawConfig?: ClientPageConfig | null,
-	fallbackPrefix = "./",
+	fallbackPrefix: (typeof SAFE_ASSET_PREFIXES)[number] = "./",
 ): string {
 	const pageConfig = rawConfig || {};
 	const raw =
 		typeof pageConfig.assetPrefix === "string" && pageConfig.assetPrefix
-			? pageConfig.assetPrefix
-			: fallbackPrefix;
-	return raw.endsWith("/") ? raw : `${raw}/`;
+			? pageConfig.assetPrefix.endsWith("/")
+				? pageConfig.assetPrefix
+				: `${pageConfig.assetPrefix}/`
+			: "";
+	return (
+		SAFE_ASSET_PREFIXES.find((allowed) => allowed === raw) ?? fallbackPrefix
+	);
 }
 
 export function resolveApiBase(rawConfig?: ClientPageConfig | null): string {
@@ -116,7 +111,13 @@ export function syncLanguageSwitcherQuery(
 	langLinks.forEach((node) => {
 		const link = node as HTMLAnchorElement;
 		const rawHref = link.getAttribute("href") || link.href || "";
-		if (!rawHref) return;
+		if (
+			!rawHref ||
+			/^\s*(?:javascript|data|vbscript):/i.test(rawHref) ||
+			rawHref.startsWith("//")
+		) {
+			return;
+		}
 		if (!options.replaceExisting && rawHref.includes("?")) {
 			return;
 		}

@@ -15,6 +15,22 @@
 		1707: 1e5,
 		1606: 8e4,
 	};
+	var BOOKING_SUCCESS_PATHS = {
+		en: "booking-success/",
+		es: "booking-success/es.html",
+		fr: "booking-success/fr.html",
+		it: "booking-success/it.html",
+		de: "booking-success/de.html",
+		ja: "booking-success/ja.html",
+	};
+	var BOOKING_PENDING_PATHS = {
+		en: "booking-pending/",
+		es: "booking-pending/es.html",
+		fr: "booking-pending/fr.html",
+		it: "booking-pending/it.html",
+		de: "booking-pending/de.html",
+		ja: "booking-pending/ja.html",
+	};
 	var CALENDAR_INTERACTIVE_THEMES = {
 		1707: {
 			bookingInputValSelected: "text-slate-900",
@@ -248,8 +264,9 @@
 
 	// src/client/runtime.ts
 	var SUPPORTED_LANGS = LANGUAGES;
-	function isSupportedLang(value) {
-		return typeof value === "string" && SUPPORTED_LANGS.includes(value);
+	function matchSupportedLang(value) {
+		if (typeof value !== "string") return null;
+		return SUPPORTED_LANGS.find((candidate) => candidate === value) ?? null;
 	}
 	function readPageConfig() {
 		if (
@@ -257,17 +274,6 @@
 			typeof window.getPageConfig === "function"
 		) {
 			return window.getPageConfig() || {};
-		}
-		if (
-			typeof document !== "undefined" &&
-			typeof document.getElementById === "function"
-		) {
-			try {
-				const el = document.getElementById("ovf-page-config");
-				return el?.textContent ? JSON.parse(el.textContent) : {};
-			} catch {
-				return {};
-			}
 		}
 		return {};
 	}
@@ -278,17 +284,14 @@
 		return fallback !== void 0 ? fallback : key;
 	}
 	function resolveLang(pageConfig, fallbackDocLang) {
-		const cfgLang = pageConfig?.lang;
-		if (isSupportedLang(cfgLang)) {
-			return cfgLang;
+		const fromConfig = matchSupportedLang(pageConfig?.lang);
+		if (fromConfig) {
+			return fromConfig;
 		}
 		const docLang =
 			fallbackDocLang ??
 			(typeof document !== "undefined" ? document.documentElement?.lang : "");
-		if (isSupportedLang(docLang)) {
-			return docLang;
-		}
-		return "en";
+		return matchSupportedLang(docLang) ?? "en";
 	}
 	function resolveApiBase(rawConfig) {
 		const pageConfig = rawConfig || {};
@@ -528,29 +531,30 @@
 	}
 
 	// src/client/routes.ts
-	function resolveLocalizedSubpage(slug, lang) {
-		const safeLang = isSupportedLang(lang) ? lang : "en";
-		return safeLang === "en" ? `${slug}/` : `${slug}/${safeLang}.html`;
+	function pickAllowedRoute(routeMap, configuredRoute, fallbackLang) {
+		if (typeof configuredRoute === "string" && configuredRoute) {
+			const matched = Object.values(routeMap).find(
+				(allowed) => allowed === configuredRoute,
+			);
+			if (matched) {
+				return matched;
+			}
+		}
+		return routeMap[fallbackLang] || routeMap.en;
 	}
 	function resolveBookingRedirectPrefix(pageConfig) {
-		return pageConfig?.assetPrefix === "./" || pageConfig?.assetPrefix === "/"
-			? pageConfig.assetPrefix
-			: "../";
+		if (pageConfig?.assetPrefix === "./") return "./";
+		if (pageConfig?.assetPrefix === "/") return "/";
+		return "../";
 	}
 	function resolveBookingResultUrl(kind, pageConfig, lang, queryParams) {
-		const safeLang = isSupportedLang(lang)
-			? lang
-			: isSupportedLang(pageConfig?.lang)
-				? pageConfig.lang
-				: "en";
+		const safeLang =
+			matchSupportedLang(lang) ?? matchSupportedLang(pageConfig?.lang) ?? "en";
+		const routeMap =
+			kind === "bookingSuccess" ? BOOKING_SUCCESS_PATHS : BOOKING_PENDING_PATHS;
 		const configuredRoute =
 			pageConfig?.lang === safeLang ? pageConfig?.routes?.[kind] : void 0;
-		const slug =
-			kind === "bookingSuccess" ? "booking-success" : "booking-pending";
-		const relativePage =
-			typeof configuredRoute === "string" && configuredRoute
-				? configuredRoute
-				: resolveLocalizedSubpage(slug, safeLang);
+		const relativePage = pickAllowedRoute(routeMap, configuredRoute, safeLang);
 		const prefix = resolveBookingRedirectPrefix(pageConfig);
 		const search = new URLSearchParams(queryParams).toString();
 		return `${prefix}${relativePage}${search ? `?${search}` : ""}`;

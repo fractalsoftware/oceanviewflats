@@ -1,20 +1,49 @@
-import { isSupportedLang } from "./runtime";
+import {
+	BOOKING_PENDING_PATHS,
+	BOOKING_SUCCESS_PATHS,
+	GUIDE_PAGE_PATHS,
+	REGISTRY_PAGE_PATHS,
+} from "../constants/shared";
+import { matchSupportedLang, resolveAssetPrefix } from "./runtime";
 import type { ClientPageConfig, SupportedLang } from "./types";
 
+const ROUTE_MAPS = {
+	"booking-success": BOOKING_SUCCESS_PATHS,
+	"booking-pending": BOOKING_PENDING_PATHS,
+	guide: GUIDE_PAGE_PATHS,
+	registry: REGISTRY_PAGE_PATHS,
+} as const;
+
+function pickAllowedRoute(
+	routeMap: Record<string, string>,
+	configuredRoute: unknown,
+	fallbackLang: SupportedLang,
+): string {
+	if (typeof configuredRoute === "string" && configuredRoute) {
+		const matched = Object.values(routeMap).find(
+			(allowed) => allowed === configuredRoute,
+		);
+		if (matched) {
+			return matched;
+		}
+	}
+	return routeMap[fallbackLang] || routeMap.en;
+}
+
 export function resolveLocalizedSubpage(
-	slug: "booking-success" | "booking-pending" | "guide" | "registry",
+	slug: keyof typeof ROUTE_MAPS,
 	lang: unknown,
 ): string {
-	const safeLang: SupportedLang = isSupportedLang(lang) ? lang : "en";
-	return safeLang === "en" ? `${slug}/` : `${slug}/${safeLang}.html`;
+	const safeLang: SupportedLang = matchSupportedLang(lang) ?? "en";
+	return ROUTE_MAPS[slug][safeLang] || ROUTE_MAPS[slug].en;
 }
 
 export function resolveBookingRedirectPrefix(
 	pageConfig?: ClientPageConfig | null,
-): string {
-	return pageConfig?.assetPrefix === "./" || pageConfig?.assetPrefix === "/"
-		? pageConfig.assetPrefix
-		: "../";
+): "./" | "../" | "/" {
+	if (pageConfig?.assetPrefix === "./") return "./";
+	if (pageConfig?.assetPrefix === "/") return "/";
+	return "../";
 }
 
 export function resolveBookingResultUrl(
@@ -23,19 +52,13 @@ export function resolveBookingResultUrl(
 	lang: unknown,
 	queryParams: Record<string, string>,
 ): string {
-	const safeLang: SupportedLang = isSupportedLang(lang)
-		? lang
-		: isSupportedLang(pageConfig?.lang)
-			? pageConfig.lang
-			: "en";
+	const safeLang: SupportedLang =
+		matchSupportedLang(lang) ?? matchSupportedLang(pageConfig?.lang) ?? "en";
+	const routeMap =
+		kind === "bookingSuccess" ? BOOKING_SUCCESS_PATHS : BOOKING_PENDING_PATHS;
 	const configuredRoute =
 		pageConfig?.lang === safeLang ? pageConfig?.routes?.[kind] : undefined;
-	const slug =
-		kind === "bookingSuccess" ? "booking-success" : "booking-pending";
-	const relativePage =
-		typeof configuredRoute === "string" && configuredRoute
-			? configuredRoute
-			: resolveLocalizedSubpage(slug, safeLang);
+	const relativePage = pickAllowedRoute(routeMap, configuredRoute, safeLang);
 	const prefix = resolveBookingRedirectPrefix(pageConfig);
 	const search = new URLSearchParams(queryParams).toString();
 	return `${prefix}${relativePage}${search ? `?${search}` : ""}`;
@@ -47,26 +70,26 @@ export function resolveGuideUrl(
 	reservationUid?: string,
 ): string {
 	const pageConfig = rawConfig || {};
-	const safeLang: SupportedLang = isSupportedLang(lang)
-		? lang
-		: isSupportedLang(pageConfig.lang)
-			? pageConfig.lang
-			: "en";
+	const safeLang: SupportedLang =
+		matchSupportedLang(lang) ?? matchSupportedLang(pageConfig.lang) ?? "en";
 	const configuredRoute =
 		pageConfig.lang === safeLang ? pageConfig.routes?.guide : undefined;
-	const relativeGuide =
-		typeof configuredRoute === "string" && configuredRoute
-			? configuredRoute
-			: resolveLocalizedSubpage("guide", safeLang);
-	const cfgApiBase =
-		typeof pageConfig.apiBase === "string" ? pageConfig.apiBase : "";
-	const assetPrefix =
-		pageConfig.assetPrefix ||
-		(cfgApiBase ? cfgApiBase.replace(/api\/?$/, "") : "");
+	const relativeGuide = pickAllowedRoute(
+		GUIDE_PAGE_PATHS,
+		configuredRoute,
+		safeLang,
+	);
+	const inferredPrefix =
+		!pageConfig.assetPrefix && typeof pageConfig.apiBase === "string"
+			? pageConfig.apiBase.replace(/api\/?$/, "")
+			: pageConfig.assetPrefix;
+	const prefix = inferredPrefix
+		? resolveAssetPrefix({ assetPrefix: inferredPrefix }, "../")
+		: "";
 	const query = reservationUid
 		? `?code=${encodeURIComponent(reservationUid)}`
 		: "";
-	return `${assetPrefix}${relativeGuide}${query}`;
+	return `${prefix}${relativeGuide}${query}`;
 }
 
 export function resolveRegistryUrl(
@@ -80,21 +103,16 @@ export function resolveRegistryUrl(
 	},
 ): string {
 	const pageConfig = rawConfig || {};
-	const safeLang: SupportedLang = isSupportedLang(lang)
-		? lang
-		: isSupportedLang(pageConfig.lang)
-			? pageConfig.lang
-			: "en";
+	const safeLang: SupportedLang =
+		matchSupportedLang(lang) ?? matchSupportedLang(pageConfig.lang) ?? "en";
 	const configuredRoute =
 		pageConfig.lang === safeLang ? pageConfig.routes?.registry : undefined;
-	const relativeRegistry =
-		typeof configuredRoute === "string" && configuredRoute
-			? configuredRoute
-			: resolveLocalizedSubpage("registry", safeLang);
-	const assetPrefix =
-		typeof pageConfig.assetPrefix === "string" && pageConfig.assetPrefix
-			? pageConfig.assetPrefix
-			: "../";
+	const relativeRegistry = pickAllowedRoute(
+		REGISTRY_PAGE_PATHS,
+		configuredRoute,
+		safeLang,
+	);
+	const prefix = resolveAssetPrefix(pageConfig, "../");
 	const regParams = new URLSearchParams();
 	if (options.property) {
 		regParams.set("property", options.property);
@@ -109,5 +127,5 @@ export function resolveRegistryUrl(
 		regParams.set("check_out", options.checkOut);
 	}
 	const query = regParams.toString();
-	return `${assetPrefix}${relativeRegistry}${query ? `?${query}` : ""}`;
+	return `${prefix}${relativeRegistry}${query ? `?${query}` : ""}`;
 }

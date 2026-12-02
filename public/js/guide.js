@@ -1,11 +1,21 @@
 (() => {
 	// src/constants/shared.ts
 	var LANGUAGES = ["en", "es", "fr", "it", "de", "ja"];
+	var REGISTRY_PAGE_PATHS = {
+		en: "registry/",
+		es: "registry/es.html",
+		fr: "registry/fr.html",
+		it: "registry/it.html",
+		de: "registry/de.html",
+		ja: "registry/ja.html",
+	};
 
 	// src/client/runtime.ts
 	var SUPPORTED_LANGS = LANGUAGES;
-	function isSupportedLang(value) {
-		return typeof value === "string" && SUPPORTED_LANGS.includes(value);
+	var SAFE_ASSET_PREFIXES = ["./", "../", "../../", "../../../", "/"];
+	function matchSupportedLang(value) {
+		if (typeof value !== "string") return null;
+		return SUPPORTED_LANGS.find((candidate) => candidate === value) ?? null;
 	}
 	function readPageConfig() {
 		if (
@@ -13,17 +23,6 @@
 			typeof window.getPageConfig === "function"
 		) {
 			return window.getPageConfig() || {};
-		}
-		if (
-			typeof document !== "undefined" &&
-			typeof document.getElementById === "function"
-		) {
-			try {
-				const el = document.getElementById("ovf-page-config");
-				return el?.textContent ? JSON.parse(el.textContent) : {};
-			} catch {
-				return {};
-			}
 		}
 		return {};
 	}
@@ -34,25 +33,26 @@
 		return fallback !== void 0 ? fallback : key;
 	}
 	function resolveLang(pageConfig, fallbackDocLang) {
-		const cfgLang = pageConfig?.lang;
-		if (isSupportedLang(cfgLang)) {
-			return cfgLang;
+		const fromConfig = matchSupportedLang(pageConfig?.lang);
+		if (fromConfig) {
+			return fromConfig;
 		}
 		const docLang =
 			fallbackDocLang ??
 			(typeof document !== "undefined" ? document.documentElement?.lang : "");
-		if (isSupportedLang(docLang)) {
-			return docLang;
-		}
-		return "en";
+		return matchSupportedLang(docLang) ?? "en";
 	}
 	function resolveAssetPrefix(rawConfig, fallbackPrefix = "./") {
 		const pageConfig = rawConfig || {};
 		const raw =
 			typeof pageConfig.assetPrefix === "string" && pageConfig.assetPrefix
-				? pageConfig.assetPrefix
-				: fallbackPrefix;
-		return raw.endsWith("/") ? raw : `${raw}/`;
+				? pageConfig.assetPrefix.endsWith("/")
+					? pageConfig.assetPrefix
+					: `${pageConfig.assetPrefix}/`
+				: "";
+		return (
+			SAFE_ASSET_PREFIXES.find((allowed) => allowed === raw) ?? fallbackPrefix
+		);
 	}
 	function resolveApiBase(rawConfig) {
 		const pageConfig = rawConfig || {};
@@ -74,27 +74,29 @@
 	}
 
 	// src/client/routes.ts
-	function resolveLocalizedSubpage(slug, lang) {
-		const safeLang = isSupportedLang(lang) ? lang : "en";
-		return safeLang === "en" ? `${slug}/` : `${slug}/${safeLang}.html`;
+	function pickAllowedRoute(routeMap, configuredRoute, fallbackLang) {
+		if (typeof configuredRoute === "string" && configuredRoute) {
+			const matched = Object.values(routeMap).find(
+				(allowed) => allowed === configuredRoute,
+			);
+			if (matched) {
+				return matched;
+			}
+		}
+		return routeMap[fallbackLang] || routeMap.en;
 	}
 	function resolveRegistryUrl(rawConfig, lang, options) {
 		const pageConfig = rawConfig || {};
-		const safeLang = isSupportedLang(lang)
-			? lang
-			: isSupportedLang(pageConfig.lang)
-				? pageConfig.lang
-				: "en";
+		const safeLang =
+			matchSupportedLang(lang) ?? matchSupportedLang(pageConfig.lang) ?? "en";
 		const configuredRoute =
 			pageConfig.lang === safeLang ? pageConfig.routes?.registry : void 0;
-		const relativeRegistry =
-			typeof configuredRoute === "string" && configuredRoute
-				? configuredRoute
-				: resolveLocalizedSubpage("registry", safeLang);
-		const assetPrefix =
-			typeof pageConfig.assetPrefix === "string" && pageConfig.assetPrefix
-				? pageConfig.assetPrefix
-				: "../";
+		const relativeRegistry = pickAllowedRoute(
+			REGISTRY_PAGE_PATHS,
+			configuredRoute,
+			safeLang,
+		);
+		const prefix = resolveAssetPrefix(pageConfig, "../");
 		const regParams = new URLSearchParams();
 		if (options.property) {
 			regParams.set("property", options.property);
@@ -109,7 +111,7 @@
 			regParams.set("check_out", options.checkOut);
 		}
 		const query = regParams.toString();
-		return `${assetPrefix}${relativeRegistry}${query ? `?${query}` : ""}`;
+		return `${prefix}${relativeRegistry}${query ? `?${query}` : ""}`;
 	}
 
 	// src/client/telemetry.ts

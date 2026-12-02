@@ -7,17 +7,6 @@
 		) {
 			return window.getPageConfig() || {};
 		}
-		if (
-			typeof document !== "undefined" &&
-			typeof document.getElementById === "function"
-		) {
-			try {
-				const el = document.getElementById("ovf-page-config");
-				return el?.textContent ? JSON.parse(el.textContent) : {};
-			} catch {
-				return {};
-			}
-		}
 		return {};
 	}
 	function translate(key, params, fallback) {

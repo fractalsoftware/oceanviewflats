@@ -25,6 +25,42 @@ export const PROPERTY_CLEANING_FEES_COP: Readonly<Record<PropertyId, number>> =
 		"1606": 80000,
 	};
 
+export const GUIDE_PAGE_PATHS: Record<string, string> = {
+	en: "guide/",
+	es: "guide/es.html",
+	fr: "guide/fr.html",
+	it: "guide/it.html",
+	de: "guide/de.html",
+	ja: "guide/ja.html",
+};
+
+export const REGISTRY_PAGE_PATHS: Record<string, string> = {
+	en: "registry/",
+	es: "registry/es.html",
+	fr: "registry/fr.html",
+	it: "registry/it.html",
+	de: "registry/de.html",
+	ja: "registry/ja.html",
+};
+
+export const BOOKING_SUCCESS_PATHS: Record<string, string> = {
+	en: "booking-success/",
+	es: "booking-success/es.html",
+	fr: "booking-success/fr.html",
+	it: "booking-success/it.html",
+	de: "booking-success/de.html",
+	ja: "booking-success/ja.html",
+};
+
+export const BOOKING_PENDING_PATHS: Record<string, string> = {
+	en: "booking-pending/",
+	es: "booking-pending/es.html",
+	fr: "booking-pending/fr.html",
+	it: "booking-pending/it.html",
+	de: "booking-pending/de.html",
+	ja: "booking-pending/ja.html",
+};
+
 export interface CalendarInteractiveTheme {
 	readonly bookingInputValSelected: string;
 	readonly bookingInputValPlaceholder: string;

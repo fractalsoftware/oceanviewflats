@@ -1,22 +1,30 @@
 import type { Lang } from "../types";
 import {
 	AIRBNB_URLS,
+	BOOKING_PENDING_PATHS,
+	BOOKING_SUCCESS_PATHS,
 	DEFAULT_MIN_STAY,
 	DEFAULT_PROPERTY_RATES_COP,
+	GUIDE_PAGE_PATHS,
 	LANGUAGES,
 	PRIVACY_POLICY_VERSION,
 	PROPERTY_CLEANING_FEES_COP,
 	type PropertyId,
+	REGISTRY_PAGE_PATHS,
 } from "./shared";
 
 export {
 	AIRBNB_URLS,
+	BOOKING_PENDING_PATHS,
+	BOOKING_SUCCESS_PATHS,
 	DEFAULT_MIN_STAY,
 	DEFAULT_PROPERTY_RATES_COP,
+	GUIDE_PAGE_PATHS,
 	LANGUAGES,
 	PRIVACY_POLICY_VERSION,
 	PROPERTY_CLEANING_FEES_COP,
 	type PropertyId,
+	REGISTRY_PAGE_PATHS,
 };
 
 export const getCanonicalUrl = (
@@ -130,42 +138,6 @@ export const CONTACT_PAGE_PATHS: Record<string, string> = {
 	it: "contact/it.html",
 	de: "contact/de.html",
 	ja: "contact/ja.html",
-};
-
-export const GUIDE_PAGE_PATHS: Record<string, string> = {
-	en: "guide/",
-	es: "guide/es.html",
-	fr: "guide/fr.html",
-	it: "guide/it.html",
-	de: "guide/de.html",
-	ja: "guide/ja.html",
-};
-
-export const REGISTRY_PAGE_PATHS: Record<string, string> = {
-	en: "registry/",
-	es: "registry/es.html",
-	fr: "registry/fr.html",
-	it: "registry/it.html",
-	de: "registry/de.html",
-	ja: "registry/ja.html",
-};
-
-export const BOOKING_SUCCESS_PATHS: Record<string, string> = {
-	en: "booking-success/",
-	es: "booking-success/es.html",
-	fr: "booking-success/fr.html",
-	it: "booking-success/it.html",
-	de: "booking-success/de.html",
-	ja: "booking-success/ja.html",
-};
-
-export const BOOKING_PENDING_PATHS: Record<string, string> = {
-	en: "booking-pending/",
-	es: "booking-pending/es.html",
-	fr: "booking-pending/fr.html",
-	it: "booking-pending/it.html",
-	de: "booking-pending/de.html",
-	ja: "booking-pending/ja.html",
 };
 
 export const HOME_PAGE_PATHS: Record<string, string> = {
