@@ -7,10 +7,10 @@ namespace OceanViewFlats\Admin\Tests\Http;
 use OceanViewFlats\Admin\AdminApp;
 use OceanViewFlats\Admin\Http\Request;
 use OceanViewFlats\Admin\Http\Response;
-use OceanViewFlats\Admin\Service\InMemoryMercadoPagoRefundClient;
 use OceanViewFlats\Admin\Tests\Support\AdminDatabaseTestHelper;
 use OceanViewFlats\Domain\Fulfillment\HttpTransportInterface;
 use OceanViewFlats\Domain\Fulfillment\InMemoryEmailSender;
+use OceanViewFlats\Domain\Payment\InMemoryPaymentGateway;
 use PDO;
 use PDOStatement;
 use PHPUnit\Framework\TestCase;
@@ -19,7 +19,7 @@ final class AdminReservationRoutesTest extends TestCase
 {
     private PDO $pdo;
     private AdminApp $app;
-    private InMemoryMercadoPagoRefundClient $refundClient;
+    private InMemoryPaymentGateway $paymentGateway;
     private InMemoryEmailSender $emailSender;
     /** @var list<array<string, mixed>> */
     private array $clearanceRequests = [];
@@ -32,7 +32,7 @@ final class AdminReservationRoutesTest extends TestCase
 
     private function configureRouter(): void
     {
-        $this->refundClient = new InMemoryMercadoPagoRefundClient();
+        $this->paymentGateway = new InMemoryPaymentGateway();
         $this->emailSender = new InMemoryEmailSender();
         $this->clearanceRequests = [];
         $requestsRef = &$this->clearanceRequests;
@@ -89,7 +89,7 @@ final class AdminReservationRoutesTest extends TestCase
         };
 
         $this->app = AdminApp::createDefault($this->pdo, [
-            'refund_client' => $this->refundClient,
+            'payment_gateway' => $this->paymentGateway,
             'email_sender' => $this->emailSender,
             'condominium_clearance_transport' => $clearanceTransport,
             'public_site_url' => 'https://oceanviewflats.com',

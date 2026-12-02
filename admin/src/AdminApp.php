@@ -29,8 +29,6 @@ use OceanViewFlats\Admin\Repository\AdminCalendarBlockRepository;
 use OceanViewFlats\Admin\Repository\AdminRateRepository;
 use OceanViewFlats\Admin\Repository\AdminReservationRepository;
 use OceanViewFlats\Admin\Service\DashboardQueryService;
-use OceanViewFlats\Admin\Service\MercadoPagoRefundClient;
-use OceanViewFlats\Admin\Service\MercadoPagoRefundClientInterface;
 use OceanViewFlats\Admin\Service\PublicUrlBuilder;
 use OceanViewFlats\Admin\Views\ViewRenderer;
 use OceanViewFlats\Domain\Finance\FinancialReportEngine;
@@ -52,6 +50,8 @@ use OceanViewFlats\Domain\Fulfillment\GuestLifecycleFulfillmentServiceInterface;
 use OceanViewFlats\Domain\Fulfillment\HuespedManagerClearanceSync;
 use OceanViewFlats\Domain\Fulfillment\PdoCondominiumClearanceRepository;
 use OceanViewFlats\Domain\Fulfillment\PhpMailSender;
+use OceanViewFlats\Domain\Payment\MercadoPagoPaymentGateway;
+use OceanViewFlats\Domain\Payment\PaymentGatewayInterface;
 use OceanViewFlats\Domain\Privacy\PdoPiiRedactionService;
 use OceanViewFlats\Domain\Privacy\PiiRedactionServiceInterface;
 use OceanViewFlats\Domain\Quote\CsvRateSource;
@@ -72,7 +72,6 @@ use OceanViewFlats\Domain\Reservation\PdoMaintenanceBlockRepository;
 use OceanViewFlats\Domain\Reservation\PdoReservationRepository;
 use OceanViewFlats\Domain\Reservation\Port\AuditPort;
 use OceanViewFlats\Domain\Reservation\Port\LifecycleEventPublisherPort;
-use OceanViewFlats\Domain\Reservation\Port\PaymentRefundPort;
 use OceanViewFlats\Domain\Reservation\Port\ReservationPersistencePort;
 use OceanViewFlats\Domain\Reservation\ReservationLifecycleEngine;
 use OceanViewFlats\Domain\Reservation\ReservationLifecycleEngineInterface;
@@ -82,7 +81,6 @@ use OceanViewFlats\Domain\Reservation\ReservationRepositoryInterface;
 use OceanViewFlats\Domain\Reservation\Search\PdoReservationSearchAdapter;
 use OceanViewFlats\Domain\Reservation\Search\ReservationSearchInterface;
 use OceanViewFlats\Domain\Support\PathResolver;
-use OceanViewFlats\Infrastructure\Reservation\MercadoPagoPaymentRefundAdapter;
 use OceanViewFlats\Infrastructure\Reservation\PdoAuditAdapter;
 use OceanViewFlats\Infrastructure\Reservation\PdoReservationPersistenceAdapter;
 use OceanViewFlats\Infrastructure\Reservation\TransactionalLifecycleEventPublisherAdapter;
@@ -169,8 +167,8 @@ final class AdminApp
         /** @var EmailSenderInterface $emailSender */
         $emailSender = $options['email_sender'] ?? new PhpMailSender();
         $mpAccessToken = (string) ($options['mp_access_token'] ?? ($_ENV['MERCADOPAGO_ACCESS_TOKEN'] ?? $_SERVER['MERCADOPAGO_ACCESS_TOKEN'] ?? getenv('MERCADOPAGO_ACCESS_TOKEN') ?: ''));
-        /** @var MercadoPagoRefundClientInterface $refundClient */
-        $refundClient = $options['refund_client'] ?? new MercadoPagoRefundClient($mpAccessToken);
+        /** @var PaymentGatewayInterface $paymentGateway */
+        $paymentGateway = $options['payment_gateway'] ?? new MercadoPagoPaymentGateway($mpAccessToken);
         /** @var MaintenanceBlockRepositoryInterface $calendarBlockRepo */
         $calendarBlockRepo = $options['maintenance_block_repository'] ?? new PdoMaintenanceBlockRepository($pdo);
         /** @var ReservationRepositoryInterface $reservationRepository */
@@ -209,8 +207,6 @@ final class AdminApp
 
         /** @var ReservationPersistencePort $persistencePort */
         $persistencePort = $options['reservation_persistence_port'] ?? new PdoReservationPersistenceAdapter($pdo, $reservationRepository);
-        /** @var PaymentRefundPort $paymentRefundPort */
-        $paymentRefundPort = $options['payment_refund_port'] ?? new MercadoPagoPaymentRefundAdapter($refundClient);
         /** @var AuditPort $auditPort */
         $auditPort = $options['audit_port'] ?? new PdoAuditAdapter($pdo);
 
@@ -235,11 +231,12 @@ final class AdminApp
         /** @var ReservationLifecycleEngineInterface $lifecycleEngine */
         $lifecycleEngine = $options['lifecycle_engine'] ?? new ReservationLifecycleEngine(
             persistencePort: $persistencePort,
-            paymentRefundPort: $paymentRefundPort,
+            paymentGateway: $paymentGateway,
             eventPublisherPort: $eventPublisherPort,
             auditPort: $auditPort,
             ledger: $ledger,
-            quoteEngine: $quoteEngine
+            quoteEngine: $quoteEngine,
+            publicSiteUrl: $publicSiteUrl
         );
 
         /** @var OperationalAlertDismissalRepositoryInterface $dismissalRepo */
@@ -260,7 +257,7 @@ final class AdminApp
             emailSender: $emailSender,
             lifecycleService: $lifecycleService,
             publicSiteUrl: $publicSiteUrl,
-            refundClient: $refundClient,
+            paymentGateway: $paymentGateway,
             cancellationEmailRenderer: $cancellationEmailRenderer,
             pdo: $pdo,
             urlBuilder: $urlBuilder,

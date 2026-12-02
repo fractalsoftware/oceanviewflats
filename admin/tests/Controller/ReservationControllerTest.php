@@ -8,8 +8,8 @@ use OceanViewFlats\Admin\Audit\AuditLogger;
 use OceanViewFlats\Admin\Controller\ReservationController;
 use OceanViewFlats\Admin\Http\Request;
 use OceanViewFlats\Admin\Http\Response;
-use OceanViewFlats\Admin\Service\InMemoryMercadoPagoRefundClient;
-use OceanViewFlats\Admin\Service\MercadoPagoRefundException;
+use OceanViewFlats\Domain\Payment\InMemoryPaymentGateway;
+use OceanViewFlats\Domain\Reservation\RefundReceipt;
 use OceanViewFlats\Admin\Tests\Support\AdminDatabaseTestHelper;
 use OceanViewFlats\Admin\Views\ViewRenderer;
 use OceanViewFlats\Domain\Fulfillment\BookingFulfillment;
@@ -46,7 +46,7 @@ final class ReservationControllerTest extends TestCase
     /** @var MockObject&ConfirmationEmailRendererInterface */
     private MockObject $emailRenderer;
     private InMemoryEmailSender $emailSender;
-    private InMemoryMercadoPagoRefundClient $refundClient;
+    private InMemoryPaymentGateway $paymentGateway;
     private GuestLifecycleFulfillmentServiceInterface $lifecycleService;
     private ReservationController $controller;
 
@@ -68,7 +68,7 @@ final class ReservationControllerTest extends TestCase
         $this->quoteEngine = $this->createMock(QuoteEngineInterface::class);
         $this->emailRenderer = $this->createMock(ConfirmationEmailRendererInterface::class);
         $this->emailSender = new InMemoryEmailSender();
-        $this->refundClient = new InMemoryMercadoPagoRefundClient();
+        $this->paymentGateway = new InMemoryPaymentGateway();
 
         $this->lifecycleService = GuestLifecycleFulfillmentService::createDefault($this->pdo, [
             'email_sender' => $this->emailSender,
@@ -110,7 +110,7 @@ final class ReservationControllerTest extends TestCase
             emailSender: $this->emailSender,
             lifecycleService: $this->lifecycleService,
             publicSiteUrl: 'https://oceanviewflats.com',
-            refundClient: $this->refundClient,
+            paymentGateway: $this->paymentGateway,
             pdo: $this->pdo,
             clearanceRepo: $clearanceRepo,
             clearanceSync: $defaultClearanceSync
@@ -993,7 +993,7 @@ final class ReservationControllerTest extends TestCase
             emailSender: $this->emailSender,
             lifecycleService: $mockLifecycle,
             publicSiteUrl: 'https://oceanviewflats.com',
-            refundClient: $this->refundClient,
+            paymentGateway: $this->paymentGateway,
             pdo: $this->pdo
         );
 
@@ -1049,7 +1049,7 @@ final class ReservationControllerTest extends TestCase
             emailSender: $this->emailSender,
             lifecycleService: $lifecycleService,
             publicSiteUrl: 'https://oceanviewflats.com',
-            refundClient: $this->refundClient,
+            paymentGateway: $this->paymentGateway,
             pdo: $this->pdo,
             clearanceRepo: $clearanceRepo,
             clearanceSync: $mockSync
@@ -1103,7 +1103,7 @@ final class ReservationControllerTest extends TestCase
             emailSender: $this->emailSender,
             lifecycleService: $lifecycleService,
             publicSiteUrl: 'https://oceanviewflats.com',
-            refundClient: $this->refundClient,
+            paymentGateway: $this->paymentGateway,
             pdo: $this->pdo
         );
 
@@ -1297,12 +1297,13 @@ final class ReservationControllerTest extends TestCase
 
     public function testCancelExecutesFullRefundViaMercadoPagoClient(): void
     {
-        $this->refundClient->setCustomResponse([
-            'id' => 'ref-mp-999',
-            'payment_id' => 'pay-mp-123456',
-            'amount' => 1200000.0,
-            'status' => 'approved',
-        ]);
+        $this->paymentGateway->stageRefundReceipt(new RefundReceipt(
+            refundId: 'ref-mp-999',
+            paymentId: 'pay-mp-123456',
+            amountCop: 1200000.0,
+            status: 'approved',
+            idempotencyKey: 'ref_res-1_1200000'
+        ));
 
         $post = [
             'csrf_token' => 'test-csrf-token-xyz',
@@ -1320,10 +1321,10 @@ final class ReservationControllerTest extends TestCase
         $this->assertStringContainsString('drawer-container', $response->getBody());
 
         // Assert gateway dispatch
-        $dispatches = $this->refundClient->getDispatchedRefunds();
+        $dispatches = $this->paymentGateway->getRefundCalls();
         $this->assertCount(1, $dispatches);
-        $this->assertSame('pay-mp-123456', $dispatches[0]['payment_id']);
-        $this->assertSame(1200000.0, $dispatches[0]['amount']);
+        $this->assertSame('pay-mp-123456', $dispatches[0]['paymentId']);
+        $this->assertSame(1200000.0, $dispatches[0]['amountCop']);
 
         // Assert database updates
         $res = $this->repository->findByUid('res-1');
@@ -1349,10 +1350,9 @@ final class ReservationControllerTest extends TestCase
 
     public function testCancelHandlesGatewayFailureGracefullyWithRollback(): void
     {
-        $this->refundClient->setShouldFail(
-            shouldFail: true,
+        $this->paymentGateway->simulateRefundFailure(
+            reason: 'Insufficient balance in account',
             statusCode: 428,
-            message: 'Insufficient balance in account',
             errorCode: 'insufficient_money_for_refund'
         );
 
@@ -1395,7 +1395,7 @@ final class ReservationControllerTest extends TestCase
         $this->assertSame(200, $response->getStatusCode());
 
         // Zero gateway dispatches
-        $this->assertCount(0, $this->refundClient->getDispatchedRefunds());
+        $this->assertCount(0, $this->paymentGateway->getRefundCalls());
 
         // Database updated
         $res = $this->repository->findByUid('res-3');
@@ -1423,7 +1423,7 @@ final class ReservationControllerTest extends TestCase
         $response = $this->controller->cancel($request, $this->session);
 
         $this->assertSame(200, $response->getStatusCode());
-        $this->assertCount(0, $this->refundClient->getDispatchedRefunds());
+        $this->assertCount(0, $this->paymentGateway->getRefundCalls());
 
         $res = $this->repository->findByUid('res-1');
         $this->assertNotNull($res);
@@ -1764,7 +1764,7 @@ final class ReservationControllerTest extends TestCase
             emailSender: $this->emailSender,
             lifecycleService: $this->lifecycleService,
             publicSiteUrl: 'https://oceanviewflats.com',
-            refundClient: $this->refundClient,
+            paymentGateway: $this->paymentGateway,
             pdo: $this->pdo,
             clearanceRepo: $clearanceRepo,
             clearanceSync: $mockSync,
@@ -2019,7 +2019,7 @@ final class ReservationControllerTest extends TestCase
             emailSender: $this->emailSender,
             lifecycleService: $this->lifecycleService,
             publicSiteUrl: 'https://oceanviewflats.com',
-            refundClient: $this->refundClient,
+            paymentGateway: $this->paymentGateway,
             pdo: $this->pdo,
             clearanceRepo: $clearanceRepo,
             clearanceSync: $clearanceSync
@@ -2089,7 +2089,7 @@ final class ReservationControllerTest extends TestCase
             emailSender: $this->emailSender,
             lifecycleService: $this->lifecycleService,
             publicSiteUrl: 'https://oceanviewflats.com',
-            refundClient: $this->refundClient,
+            paymentGateway: $this->paymentGateway,
             pdo: $this->pdo,
             clearanceRepo: $clearanceRepo,
             clearanceSync: $clearanceSync
@@ -2154,7 +2154,7 @@ final class ReservationControllerTest extends TestCase
             emailSender: $this->emailSender,
             lifecycleService: $this->lifecycleService,
             publicSiteUrl: 'https://oceanviewflats.com',
-            refundClient: $this->refundClient,
+            paymentGateway: $this->paymentGateway,
             pdo: $this->pdo,
             clearanceRepo: $clearanceRepo,
             clearanceSync: $clearanceSync
@@ -2206,7 +2206,7 @@ final class ReservationControllerTest extends TestCase
             emailSender: $this->emailSender,
             lifecycleService: $this->lifecycleService,
             publicSiteUrl: 'https://oceanviewflats.com',
-            refundClient: $this->refundClient,
+            paymentGateway: $this->paymentGateway,
             pdo: $this->pdo,
             clearanceRepo: $clearanceRepo,
             clearanceSync: $mockSync
@@ -2274,7 +2274,7 @@ final class ReservationControllerTest extends TestCase
             emailSender: $this->emailSender,
             lifecycleService: $this->lifecycleService,
             publicSiteUrl: 'https://oceanviewflats.com',
-            refundClient: $this->refundClient,
+            paymentGateway: $this->paymentGateway,
             pdo: null,
             clearanceRepo: null,
             clearanceSync: null
@@ -2328,7 +2328,7 @@ final class ReservationControllerTest extends TestCase
             emailSender: $this->emailSender,
             lifecycleService: $this->lifecycleService,
             publicSiteUrl: 'https://oceanviewflats.com',
-            refundClient: $this->refundClient,
+            paymentGateway: $this->paymentGateway,
             pdo: $this->pdo
         );
 
@@ -2363,7 +2363,7 @@ final class ReservationControllerTest extends TestCase
             emailSender: $this->emailSender,
             lifecycleService: $this->lifecycleService,
             publicSiteUrl: 'https://oceanviewflats.com',
-            refundClient: $this->refundClient,
+            paymentGateway: $this->paymentGateway,
             pdo: $this->pdo,
             bookingFulfillment: $mockFulfillment
         );

@@ -27,6 +27,11 @@ class InMemoryReservationPersistenceAdapter implements ReservationPersistencePor
      */
     private array $refunds = [];
 
+    /**
+     * @var array<string, string>
+     */
+    private array $idempotencyKeys = [];
+
     private ?ReservationRepositoryInterface $repository;
 
     /**
@@ -61,6 +66,25 @@ class InMemoryReservationPersistenceAdapter implements ReservationPersistencePor
             $reservation = $this->repository->findByUid($reservationUid);
             if ($reservation !== null) {
                 $this->reservations[$reservationUid] = $reservation;
+                return $reservation;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function findByPaymentId(string $paymentId): ?Reservation
+    {
+        $cleanPaymentId = trim($paymentId);
+        if ($cleanPaymentId === '') {
+            return null;
+        }
+
+        foreach ($this->reservations as $reservation) {
+            if ($reservation->mercadopagoPaymentId === $cleanPaymentId) {
                 return $reservation;
             }
         }
@@ -121,16 +145,77 @@ class InMemoryReservationPersistenceAdapter implements ReservationPersistencePor
     /**
      * @inheritDoc
      */
+    public function hasRefund(
+        string $reservationUid,
+        ?string $mercadopagoRefundId = null,
+        ?string $source = null
+    ): bool {
+        foreach ($this->refunds as $refund) {
+            if ($mercadopagoRefundId !== null && trim($mercadopagoRefundId) !== '') {
+                if (($refund['mercadopago_refund_id'] ?? null) === trim($mercadopagoRefundId)) {
+                    return true;
+                }
+                continue;
+            }
+
+            if (($refund['reservation_uid'] ?? null) !== $reservationUid) {
+                continue;
+            }
+
+            if ($source !== null && trim($source) !== '') {
+                if (($refund['source'] ?? null) === trim($source)) {
+                    return true;
+                }
+                continue;
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function findPaymentIdByIdempotencyKey(string $key): ?string
+    {
+        $cleanKey = trim($key);
+        return $cleanKey !== '' && isset($this->idempotencyKeys[$cleanKey])
+            ? $this->idempotencyKeys[$cleanKey]
+            : null;
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function recordIdempotencyKey(string $key, string $paymentId): void
+    {
+        $cleanKey = trim($key);
+        if ($cleanKey === '') {
+            return;
+        }
+
+        if (!isset($this->idempotencyKeys[$cleanKey])) {
+            $this->idempotencyKeys[$cleanKey] = trim($paymentId);
+        }
+    }
+
+    /**
+     * @inheritDoc
+     */
     public function executeInTransaction(callable $operation): mixed
     {
         $snapshotReservations = $this->reservations;
         $snapshotRefunds = $this->refunds;
+        $snapshotIdempotency = $this->idempotencyKeys;
 
         try {
             return $operation();
         } catch (\Throwable $e) {
             $this->reservations = $snapshotReservations;
             $this->refunds = $snapshotRefunds;
+            $this->idempotencyKeys = $snapshotIdempotency;
             throw $e;
         }
     }
@@ -151,9 +236,18 @@ class InMemoryReservationPersistenceAdapter implements ReservationPersistencePor
         return $this->refunds;
     }
 
+    /**
+     * @return array<string, string>
+     */
+    public function getIdempotencyKeys(): array
+    {
+        return $this->idempotencyKeys;
+    }
+
     public function clear(): void
     {
         $this->reservations = [];
         $this->refunds = [];
+        $this->idempotencyKeys = [];
     }
 }

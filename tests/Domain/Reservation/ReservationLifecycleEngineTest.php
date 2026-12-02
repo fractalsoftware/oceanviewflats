@@ -7,6 +7,10 @@ namespace OceanViewFlats\Tests\Domain\Reservation;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
+use OceanViewFlats\Domain\Payment\BookingPaymentRequest;
+use OceanViewFlats\Domain\Payment\InMemoryPaymentGateway;
+use OceanViewFlats\Domain\Payment\PaymentGatewayException;
+use OceanViewFlats\Domain\Payment\PaymentGatewayResult;
 use OceanViewFlats\Domain\Quote\QuoteEngine;
 use OceanViewFlats\Domain\Reservation\ActorContext;
 use OceanViewFlats\Domain\Reservation\CancellationRequest;
@@ -30,13 +34,13 @@ use OceanViewFlats\Domain\Reservation\ReservationStatus;
 use OceanViewFlats\Domain\Reservation\ReservationValidationException;
 use OceanViewFlats\Infrastructure\Reservation\InMemory\InMemoryAuditAdapter;
 use OceanViewFlats\Infrastructure\Reservation\InMemory\InMemoryLifecycleEventPublisherAdapter;
-use OceanViewFlats\Infrastructure\Reservation\InMemory\InMemoryPaymentRefundAdapter;
 use OceanViewFlats\Infrastructure\Reservation\InMemory\InMemoryReservationPersistenceAdapter;
 use PHPUnit\Framework\TestCase;
 
 /**
  * Authoritative unit test suite for ReservationLifecycleEngine (ADR 0011).
- * Tests all lifecycle invariants, hexagonal ports, and error boundaries in-memory.
+ * Tests all lifecycle invariants, checkout settlement, webhook reconciliation,
+ * hexagonal ports, and error boundaries in-memory.
  */
 final class ReservationLifecycleEngineTest extends TestCase
 {
@@ -45,7 +49,7 @@ final class ReservationLifecycleEngineTest extends TestCase
     private InMemoryMaintenanceBlockSource $maintenanceBlockSource;
     private ReservationLedger $ledger;
     private InMemoryReservationPersistenceAdapter $persistenceAdapter;
-    private InMemoryPaymentRefundAdapter $paymentRefundAdapter;
+    private InMemoryPaymentGateway $paymentGateway;
     private InMemoryLifecycleEventPublisherAdapter $eventPublisherAdapter;
     private InMemoryAuditAdapter $auditAdapter;
     private QuoteEngine $quoteEngine;
@@ -68,14 +72,14 @@ final class ReservationLifecycleEngineTest extends TestCase
         );
 
         $this->persistenceAdapter = new InMemoryReservationPersistenceAdapter([], $this->repository);
-        $this->paymentRefundAdapter = new InMemoryPaymentRefundAdapter();
+        $this->paymentGateway = new InMemoryPaymentGateway();
         $this->eventPublisherAdapter = new InMemoryLifecycleEventPublisherAdapter();
         $this->auditAdapter = new InMemoryAuditAdapter();
         $this->quoteEngine = QuoteEngine::createDefault();
 
         $this->engine = new ReservationLifecycleEngine(
             persistencePort: $this->persistenceAdapter,
-            paymentRefundPort: $this->paymentRefundAdapter,
+            paymentGateway: $this->paymentGateway,
             eventPublisherPort: $this->eventPublisherAdapter,
             auditPort: $this->auditAdapter,
             ledger: $this->ledger,
@@ -630,7 +634,7 @@ final class ReservationLifecycleEngineTest extends TestCase
         $this->assertStringContainsString('Existing special request', (string) $result->reservation->notes);
 
         // Payment gateway must NOT be called for none()
-        $this->assertEmpty($this->paymentRefundAdapter->getRefundCalls());
+        $this->assertEmpty($this->paymentGateway->getRefundCalls());
 
         // Event Publisher
         $cancelledEvents = $this->eventPublisherAdapter->getCancelledEvents();
@@ -670,7 +674,7 @@ final class ReservationLifecycleEngineTest extends TestCase
         $result = $this->engine->cancel('ovf_cancel_full', $request);
 
         // 1. Verify gateway refund dispatch
-        $calls = $this->paymentRefundAdapter->getRefundCalls();
+        $calls = $this->paymentGateway->getRefundCalls();
         $this->assertCount(1, $calls);
         $this->assertSame('pay_online_789', $calls[0]['paymentId']);
         $this->assertSame(2000000.0, $calls[0]['amountCop']);
@@ -757,7 +761,7 @@ final class ReservationLifecycleEngineTest extends TestCase
         $this->persistenceAdapter->save($reservation);
 
         // Instruct in-memory gateway adapter to simulate network 504 Gateway Timeout
-        $this->paymentRefundAdapter->simulateFailure('MercadoPago API connection timeout (504)');
+        $this->paymentGateway->simulateRefundFailure('MercadoPago API connection timeout (504)');
 
         $request = CancellationRequest::create(
             reason: 'Refund attempted during gateway outage',
@@ -822,7 +826,7 @@ final class ReservationLifecycleEngineTest extends TestCase
             throw $e;
         } finally {
             // Gateway must never have been called
-            $this->assertEmpty($this->paymentRefundAdapter->getRefundCalls());
+            $this->assertEmpty($this->paymentGateway->getRefundCalls());
         }
     }
 
@@ -948,5 +952,637 @@ final class ReservationLifecycleEngineTest extends TestCase
             totalPrice: 1200000.0,
             maxGuests: 15
         );
+    }
+
+    // =========================================================================
+    // 5. DIRECT CHECKOUT SETTLEMENT & TWO-STEP HOLD CONTINUITY (ADR 0011)
+    // =========================================================================
+
+    public function testHoldDirectPublishesHoldCreatedEventWhenRequested(): void
+    {
+        $guest = PrimaryGuest::create('Hold Email Guest', 'hold@example.com', '+573001112233', 'es');
+        $result = $this->engine->holdDirect(DirectHoldRequest::create(
+            propertyId: '1606',
+            checkIn: '2027-05-10',
+            checkOut: '2027-05-14',
+            primaryGuest: $guest,
+            sendHoldEmail: true
+        ));
+
+        $this->assertTrue($this->eventPublisherAdapter->hasHoldCreated($result->reservation->reservationUid));
+    }
+
+    public function testSettleDirectCheckoutPromotesHeldPendingReservationWithoutSelfCollision(): void
+    {
+        $guest = PrimaryGuest::create('Ana Checkout', 'ana@example.com', '+573001112233', 'en');
+        $hold = $this->engine->holdDirect(DirectHoldRequest::create(
+            propertyId: '1606',
+            checkIn: '2027-06-10',
+            checkOut: '2027-06-14',
+            primaryGuest: $guest
+        ));
+        $heldUid = $hold->reservation->reservationUid;
+        $originalDoorCode = $hold->reservation->doorCode;
+
+        $paymentRequest = BookingPaymentRequest::fromArray([
+            'reservation_uid' => $heldUid,
+            'property_id' => '1606',
+            'check_in' => '2027-06-10',
+            'check_out' => '2027-06-14',
+            'guest_name' => 'Ana Checkout',
+            'guest_email' => 'ana@example.com',
+            'guest_phone' => '+573001112233',
+            'payment_method_id' => 'visa',
+            'token' => 'tok_card_ok',
+            'privacy_consent' => true,
+            'privacy_policy_version' => '2026-11',
+        ], 'en', '190.1.2.3');
+
+        $result = $this->engine->settleDirectCheckout($paymentRequest);
+
+        $this->assertTrue($result->success);
+        $this->assertSame(200, $result->httpStatusCode);
+        $this->assertSame($heldUid, $result->reservationUid);
+        $this->assertCount(1, $this->persistenceAdapter->all());
+
+        $persisted = $this->persistenceAdapter->getReservation($heldUid);
+        $this->assertNotNull($persisted);
+        $this->assertSame(ReservationStatus::CONFIRMED, $persisted->status);
+        $this->assertSame('approved', $persisted->paymentStatus);
+        $this->assertSame($originalDoorCode, $persisted->doorCode);
+        $this->assertTrue($this->eventPublisherAdapter->hasConfirmed($heldUid));
+    }
+
+    public function testSettleDirectCheckoutPreservesHoldOnDeclinedPaymentForRetry(): void
+    {
+        $guest = PrimaryGuest::create('Retry Guest', 'retry@example.com', '+573001112233', 'en');
+        $hold = $this->engine->holdDirect(DirectHoldRequest::create(
+            propertyId: '1707',
+            checkIn: '2027-06-15',
+            checkOut: '2027-06-19',
+            primaryGuest: $guest
+        ));
+        $heldUid = $hold->reservation->reservationUid;
+
+        $this->paymentGateway->stageCreateResult(new PaymentGatewayResult(
+            success: false,
+            paymentId: 'pay_declined_1',
+            status: 'rejected',
+            statusDetail: 'cc_rejected_insufficient_amount',
+            paymentMethodId: 'visa',
+            transactionAmount: $hold->quote->totalCop(),
+            errorMessage: 'Insufficient funds'
+        ));
+
+        $declinedReq = BookingPaymentRequest::fromArray([
+            'reservation_uid' => $heldUid,
+            'property_id' => '1707',
+            'check_in' => '2027-06-15',
+            'check_out' => '2027-06-19',
+            'guest_name' => 'Retry Guest',
+            'guest_email' => 'retry@example.com',
+            'guest_phone' => '+573001112233',
+            'payment_method_id' => 'visa',
+            'token' => 'tok_declined',
+            'privacy_consent' => true,
+        ]);
+
+        $declined = $this->engine->settleDirectCheckout($declinedReq);
+        $this->assertFalse($declined->success);
+        $this->assertSame(400, $declined->httpStatusCode);
+
+        // Hold must remain PENDING_PAYMENT so guest can retry
+        $stillHeld = $this->persistenceAdapter->getReservation($heldUid);
+        $this->assertNotNull($stillHeld);
+        $this->assertSame(ReservationStatus::PENDING_PAYMENT, $stillHeld->status);
+
+        // Retry with approved card settles the same reservation_uid
+        $this->paymentGateway->clear();
+        $retryResult = $this->engine->settleDirectCheckout($declinedReq);
+        $this->assertTrue($retryResult->success);
+        $this->assertSame($heldUid, $retryResult->reservationUid);
+        $this->assertSame(
+            ReservationStatus::CONFIRMED,
+            $this->persistenceAdapter->getReservation($heldUid)?->status
+        );
+    }
+
+    public function testSettleDirectCheckoutCashVoucherExtendsHeldReservationAndPublishesPendingEvent(): void
+    {
+        $guest = PrimaryGuest::create('Voucher Guest', 'voucher@example.com', '+573001112233', 'es');
+        $hold = $this->engine->holdDirect(DirectHoldRequest::create(
+            propertyId: '1606',
+            checkIn: '2027-07-10',
+            checkOut: '2027-07-14',
+            primaryGuest: $guest
+        ));
+        $heldUid = $hold->reservation->reservationUid;
+
+        $this->paymentGateway->stageCreateResult(new PaymentGatewayResult(
+            success: true,
+            paymentId: 'pay_efecty_888',
+            status: 'pending',
+            statusDetail: 'pending_waiting_payment',
+            paymentMethodId: 'efecty',
+            transactionAmount: $hold->quote->totalCop(),
+            externalResourceUrl: 'https://mp.example/voucher/888',
+            barcode: '888000111',
+            verificationCode: 'VCH888'
+        ));
+
+        $req = BookingPaymentRequest::fromArray([
+            'reservation_uid' => $heldUid,
+            'property_id' => '1606',
+            'check_in' => '2027-07-10',
+            'check_out' => '2027-07-14',
+            'guest_name' => 'Voucher Guest',
+            'guest_email' => 'voucher@example.com',
+            'guest_phone' => '+573001112233',
+            'payment_method_id' => 'efecty',
+            'privacy_consent' => true,
+        ], 'es');
+
+        $res = $this->engine->settleDirectCheckout($req);
+        $this->assertTrue($res->success);
+        $this->assertSame($heldUid, $res->reservationUid);
+        $this->assertSame('https://mp.example/voucher/888', $res->extra['printable_voucher_url'] ?? null);
+        $this->assertSame('888000111', $res->extra['barcode'] ?? null);
+
+        $persisted = $this->persistenceAdapter->getReservation($heldUid);
+        $this->assertNotNull($persisted);
+        $this->assertSame(ReservationStatus::PENDING_PAYMENT, $persisted->status);
+        $this->assertSame('efecty', $persisted->paymentMethodId);
+        $this->assertSame('pay_efecty_888', $persisted->mercadopagoPaymentId);
+        $this->assertTrue($this->eventPublisherAdapter->hasPendingPayment($heldUid));
+    }
+
+    public function testSettleDirectCheckoutFailsClosedOnHoldMismatchOrTerminalState(): void
+    {
+        $guest = PrimaryGuest::create('Mismatch Guest', 'mismatch@example.com', '+573001112233');
+        $hold = $this->engine->holdDirect(DirectHoldRequest::create(
+            propertyId: '1606',
+            checkIn: '2027-07-20',
+            checkOut: '2027-07-24',
+            primaryGuest: $guest
+        ));
+
+        $mismatchedReq = BookingPaymentRequest::fromArray([
+            'reservation_uid' => $hold->reservation->reservationUid,
+            'property_id' => '1707', // Mismatched property
+            'check_in' => '2027-07-20',
+            'check_out' => '2027-07-24',
+            'guest_name' => 'Mismatch Guest',
+            'guest_email' => 'mismatch@example.com',
+            'guest_phone' => '+573001112233',
+            'payment_method_id' => 'visa',
+            'privacy_consent' => true,
+        ]);
+
+        $mismatchResult = $this->engine->settleDirectCheckout($mismatchedReq);
+        $this->assertFalse($mismatchResult->success);
+        $this->assertSame(400, $mismatchResult->httpStatusCode);
+        $this->assertEmpty($this->paymentGateway->getRecordedIntents());
+
+        // Cancel the hold and verify settlement fails closed with 409
+        $this->engine->cancel(
+            $hold->reservation->reservationUid,
+            CancellationRequest::create('Cancelled before payment', RefundInstruction::none())
+        );
+
+        $cancelledReq = BookingPaymentRequest::fromArray([
+            'reservation_uid' => $hold->reservation->reservationUid,
+            'property_id' => '1606',
+            'check_in' => '2027-07-20',
+            'check_out' => '2027-07-24',
+            'guest_name' => 'Mismatch Guest',
+            'guest_email' => 'mismatch@example.com',
+            'guest_phone' => '+573001112233',
+            'payment_method_id' => 'visa',
+            'privacy_consent' => true,
+        ]);
+
+        $cancelledResult = $this->engine->settleDirectCheckout($cancelledReq);
+        $this->assertFalse($cancelledResult->success);
+        $this->assertSame(409, $cancelledResult->httpStatusCode);
+
+        // Nonexistent reservation_uid must fail closed with 409
+        $nonexistentReq = BookingPaymentRequest::fromArray([
+            'reservation_uid' => 'ovf_does_not_exist',
+            'property_id' => '1606',
+            'check_in' => '2027-07-20',
+            'check_out' => '2027-07-24',
+            'guest_name' => 'Ghost Guest',
+            'guest_email' => 'ghost@example.com',
+            'guest_phone' => '+573001112233',
+            'payment_method_id' => 'visa',
+            'privacy_consent' => true,
+        ]);
+        $nonexistentResult = $this->engine->settleDirectCheckout($nonexistentReq);
+        $this->assertFalse($nonexistentResult->success);
+        $this->assertSame(409, $nonexistentResult->httpStatusCode);
+        $this->assertEmpty($this->paymentGateway->getRecordedIntents());
+
+        // Concluded reservation_uid must fail closed with 409
+        $this->persistenceAdapter->save(Reservation::create(
+            reservationUid: 'ovf_concluded_hold',
+            propertyId: '1606',
+            guestName: 'Past Guest',
+            guestEmail: 'past@example.com',
+            guestPhone: '+573001112233',
+            checkIn: '2020-02-01',
+            checkOut: '2020-02-05',
+            totalPrice: 1480000.0,
+            status: ReservationStatus::PENDING_PAYMENT
+        ));
+        $concludedReq = BookingPaymentRequest::fromArray([
+            'reservation_uid' => 'ovf_concluded_hold',
+            'property_id' => '1606',
+            'check_in' => '2020-02-01',
+            'check_out' => '2020-02-05',
+            'guest_name' => 'Past Guest',
+            'guest_email' => 'past@example.com',
+            'guest_phone' => '+573001112233',
+            'payment_method_id' => 'visa',
+            'privacy_consent' => true,
+        ]);
+        $concludedResult = $this->engine->settleDirectCheckout($concludedReq);
+        $this->assertFalse($concludedResult->success);
+        $this->assertSame(400, $concludedResult->httpStatusCode);
+    }
+
+    public function testSettleDirectCheckoutExpiredHoldProceedsWhenDatesRemainFree(): void
+    {
+        $expiredHold = Reservation::create(
+            reservationUid: 'ovf_expired_free',
+            propertyId: '1606',
+            guestName: 'Delayed Guest',
+            guestEmail: 'delayed@example.com',
+            guestPhone: '+573001112233',
+            checkIn: '2027-08-20',
+            checkOut: '2027-08-24',
+            totalPrice: 1480000.0,
+            status: ReservationStatus::PENDING_PAYMENT,
+            createdAt: (new DateTimeImmutable('now', $this->tz))->modify('-2 hours')
+        );
+        $this->persistenceAdapter->save($expiredHold);
+
+        $req = BookingPaymentRequest::fromArray([
+            'reservation_uid' => 'ovf_expired_free',
+            'property_id' => '1606',
+            'check_in' => '2027-08-20',
+            'check_out' => '2027-08-24',
+            'guest_name' => 'Delayed Guest',
+            'guest_email' => 'delayed@example.com',
+            'guest_phone' => '+573001112233',
+            'payment_method_id' => 'visa',
+            'token' => 'tok_expired_ok',
+            'privacy_consent' => true,
+        ]);
+
+        $result = $this->engine->settleDirectCheckout($req);
+        $this->assertTrue($result->success);
+        $this->assertSame('ovf_expired_free', $result->reservationUid);
+        $this->assertSame(
+            ReservationStatus::CONFIRMED,
+            $this->persistenceAdapter->getReservation('ovf_expired_free')?->status
+        );
+    }
+
+    public function testSettleDirectCheckoutExpiredHoldRevalidatesAvailability(): void
+    {
+        // Save an expired Pending Reservation (>30 minutes old)
+        $expiredHold = Reservation::create(
+            reservationUid: 'ovf_expired_hold',
+            propertyId: '1606',
+            guestName: 'Slow Guest',
+            guestEmail: 'slow@example.com',
+            guestPhone: '+573001112233',
+            checkIn: '2027-08-01',
+            checkOut: '2027-08-05',
+            totalPrice: 1480000.0,
+            status: ReservationStatus::PENDING_PAYMENT,
+            createdAt: (new DateTimeImmutable('now', $this->tz))->modify('-2 hours')
+        );
+        $this->persistenceAdapter->save($expiredHold);
+
+        // Another guest confirms overlapping dates after hold expired
+        $this->persistenceAdapter->save(Reservation::create(
+            reservationUid: 'ovf_competitor',
+            propertyId: '1606',
+            guestName: 'Fast Guest',
+            guestEmail: 'fast@example.com',
+            guestPhone: '+573009998877',
+            checkIn: '2027-08-02',
+            checkOut: '2027-08-06',
+            totalPrice: 1480000.0,
+            status: ReservationStatus::CONFIRMED
+        ));
+
+        $req = BookingPaymentRequest::fromArray([
+            'reservation_uid' => 'ovf_expired_hold',
+            'property_id' => '1606',
+            'check_in' => '2027-08-01',
+            'check_out' => '2027-08-05',
+            'guest_name' => 'Slow Guest',
+            'guest_email' => 'slow@example.com',
+            'guest_phone' => '+573001112233',
+            'payment_method_id' => 'visa',
+            'privacy_consent' => true,
+        ]);
+
+        $result = $this->engine->settleDirectCheckout($req);
+        $this->assertFalse($result->success);
+        $this->assertSame(409, $result->httpStatusCode);
+        $this->assertEmpty($this->paymentGateway->getRecordedIntents());
+    }
+
+    public function testSettleDirectCheckoutEnforcesIdempotencyKeyReplayGuard(): void
+    {
+        $req = BookingPaymentRequest::fromArray([
+            'property_id' => '1606',
+            'check_in' => '2027-08-10',
+            'check_out' => '2027-08-14',
+            'guest_name' => 'Idem Guest',
+            'guest_email' => 'idem@example.com',
+            'guest_phone' => '+573001112233',
+            'payment_method_id' => 'visa',
+            'idempotency_key' => 'idem-checkout-001',
+            'privacy_consent' => true,
+        ]);
+
+        $first = $this->engine->settleDirectCheckout($req);
+        $this->assertTrue($first->success);
+        $this->assertCount(1, $this->paymentGateway->getRecordedIntents());
+
+        $replay = $this->engine->settleDirectCheckout($req);
+        $this->assertTrue($replay->success);
+        $this->assertSame('Payment already processed.', $replay->message);
+        $this->assertCount(1, $this->paymentGateway->getRecordedIntents());
+    }
+
+    // =========================================================================
+    // 6. WEBHOOK RECONCILIATION (APPROVED, RESURRECTION, FULL & PARTIAL REFUNDS)
+    // =========================================================================
+
+    public function testReconcileWebhookPaymentConfirmsPendingReservationAndGuardsIntegrity(): void
+    {
+        $pending = Reservation::create(
+            reservationUid: 'ovf_wh_pending',
+            propertyId: '1707',
+            guestName: 'Webhook Guest',
+            guestEmail: 'wh@example.com',
+            guestPhone: '+573001112233',
+            checkIn: '2027-09-01',
+            checkOut: '2027-09-04',
+            totalPrice: 1450000.0,
+            status: ReservationStatus::PENDING_PAYMENT,
+            paymentMethodId: 'efecty'
+        );
+        $this->persistenceAdapter->save($pending);
+
+        // Wrong currency must fail closed with 422
+        $this->paymentGateway->stagePaymentArray([
+            'id' => 'pay_bad_currency',
+            'status' => 'approved',
+            'currency_id' => 'USD',
+            'external_reference' => 'ovf_wh_pending',
+            'transaction_amount' => 1450000.0,
+            'payment_method_id' => 'efecty',
+        ]);
+        $badCurrency = $this->engine->reconcileWebhookPayment('pay_bad_currency');
+        $this->assertFalse($badCurrency->success);
+        $this->assertSame(422, $badCurrency->httpStatusCode);
+
+        // Underpaid COP amount must fail closed with 422
+        $this->paymentGateway->stagePaymentArray([
+            'id' => 'pay_underpaid',
+            'status' => 'approved',
+            'currency_id' => 'COP',
+            'external_reference' => 'ovf_wh_pending',
+            'transaction_amount' => 500000.0,
+            'payment_method_id' => 'efecty',
+        ]);
+        $underpaid = $this->engine->reconcileWebhookPayment('pay_underpaid');
+        $this->assertFalse($underpaid->success);
+        $this->assertSame(422, $underpaid->httpStatusCode);
+
+        // Valid COP payment confirms reservation
+        $this->paymentGateway->stagePaymentArray([
+            'id' => 'pay_wh_ok',
+            'status' => 'approved',
+            'currency_id' => 'COP',
+            'external_reference' => 'ovf_wh_pending',
+            'transaction_amount' => 1450000.0,
+            'payment_method_id' => 'efecty',
+        ]);
+        $ok = $this->engine->reconcileWebhookPayment('pay_wh_ok');
+        $this->assertTrue($ok->success);
+        $this->assertSame('confirmed', $ok->status);
+        $this->assertSame(
+            ReservationStatus::CONFIRMED,
+            $this->persistenceAdapter->getReservation('ovf_wh_pending')?->status
+        );
+        $this->assertTrue($this->eventPublisherAdapter->hasConfirmed('ovf_wh_pending'));
+
+        // Replay is idempotent
+        $replay = $this->engine->reconcileWebhookPayment('pay_wh_ok');
+        $this->assertTrue($replay->success);
+        $this->assertSame('already_confirmed', $replay->status);
+    }
+
+    public function testReconcileWebhookPaymentPartialAndFullRefundsWithoutRawSql(): void
+    {
+        $confirmed = Reservation::create(
+            reservationUid: 'ovf_wh_ref',
+            propertyId: '1606',
+            guestName: 'Refund Webhook Guest',
+            guestEmail: 'refwh@example.com',
+            guestPhone: '+573001112233',
+            checkIn: '2027-10-10',
+            checkOut: '2027-10-14',
+            totalPrice: 1000000.0,
+            status: ReservationStatus::CONFIRMED,
+            paymentMethodId: 'visa',
+            mercadopagoPaymentId: 'pay_wh_ref_1',
+            paymentStatus: 'approved'
+        );
+        $this->persistenceAdapter->save($confirmed);
+
+        // 1. Partial refund webhook updates status, records refund item & audit log
+        $this->paymentGateway->stagePaymentArray([
+            'id' => 'pay_wh_ref_1',
+            'status' => 'partially_refunded',
+            'currency_id' => 'COP',
+            'external_reference' => 'ovf_wh_ref',
+            'transaction_amount' => 1000000.0,
+            'transaction_amount_refunded' => 300000.0,
+            'payment_method_id' => 'visa',
+            'refunds' => [
+                ['id' => 'mp_ref_part_1', 'payment_id' => 'pay_wh_ref_1', 'amount' => 300000.0, 'status' => 'approved'],
+            ],
+        ]);
+
+        $partial = $this->engine->reconcileWebhookPayment('pay_wh_ref_1');
+        $this->assertTrue($partial->success);
+        $this->assertSame('partial_refund_synced', $partial->status);
+        $afterPartial = $this->persistenceAdapter->getReservation('ovf_wh_ref');
+        $this->assertNotNull($afterPartial);
+        $this->assertSame(ReservationStatus::CONFIRMED, $afterPartial->status);
+        $this->assertSame('partially_refunded', $afterPartial->paymentStatus);
+        $this->assertSame(300000.0, $afterPartial->refundedAmount);
+        $this->assertCount(1, $this->persistenceAdapter->getRefunds());
+        $partialAuditRecords = array_filter(
+            $this->auditAdapter->getRecords(),
+            static fn(array $r): bool => $r['action'] === 'external_partial_refund'
+        );
+        $this->assertCount(1, $partialAuditRecords);
+
+        // 2. Subsequent full refund webhook cancels reservation for remaining 700,000 COP and deduplicates prior refund item
+        $this->paymentGateway->stagePaymentArray([
+            'id' => 'pay_wh_ref_1',
+            'status' => 'refunded',
+            'currency_id' => 'COP',
+            'external_reference' => 'ovf_wh_ref',
+            'transaction_amount' => 1000000.0,
+            'transaction_amount_refunded' => 1000000.0,
+            'payment_method_id' => 'visa',
+            'refunds' => [
+                ['id' => 'mp_ref_part_1', 'payment_id' => 'pay_wh_ref_1', 'amount' => 300000.0, 'status' => 'approved'],
+                ['id' => 'mp_ref_full_2', 'payment_id' => 'pay_wh_ref_1', 'amount' => 700000.0, 'status' => 'approved'],
+            ],
+        ]);
+
+        $full = $this->engine->reconcileWebhookPayment('pay_wh_ref_1');
+        $this->assertTrue($full->success);
+        $this->assertSame('refund_cancelled', $full->status);
+        $afterFull = $this->persistenceAdapter->getReservation('ovf_wh_ref');
+        $this->assertNotNull($afterFull);
+        $this->assertSame(ReservationStatus::CANCELLED, $afterFull->status);
+        $this->assertSame('refunded', $afterFull->paymentStatus);
+        $this->assertSame(1000000.0, $afterFull->refundedAmount);
+        $this->assertCount(2, $this->persistenceAdapter->getRefunds());
+        $this->assertTrue($this->eventPublisherAdapter->hasCancelled('ovf_wh_ref'));
+
+        // 3. Replaying full refund webhook on already-cancelled reservation is idempotent (still 2 refund rows)
+        $fullReplay = $this->engine->reconcileWebhookPayment('pay_wh_ref_1');
+        $this->assertTrue($fullReplay->success);
+        $this->assertSame('refund_cancelled', $fullReplay->status);
+        $this->assertCount(2, $this->persistenceAdapter->getRefunds());
+
+        // 4. Multi-item full refund on an active stay must record exact line-item amounts without double counting
+        $multiStay = Reservation::create(
+            reservationUid: 'ovf_wh_multi_ref',
+            propertyId: '1707',
+            guestName: 'Multi Refund Guest',
+            guestEmail: 'multi@example.com',
+            guestPhone: '+573001112233',
+            checkIn: '2027-10-20',
+            checkOut: '2027-10-24',
+            totalPrice: 1000000.0,
+            status: ReservationStatus::CONFIRMED,
+            paymentMethodId: 'visa',
+            mercadopagoPaymentId: 'pay_wh_multi_1',
+            paymentStatus: 'approved'
+        );
+        $this->persistenceAdapter->save($multiStay);
+        $this->paymentGateway->stagePaymentArray([
+            'id' => 'pay_wh_multi_1',
+            'status' => 'refunded',
+            'currency_id' => 'COP',
+            'external_reference' => 'ovf_wh_multi_ref',
+            'transaction_amount' => 1000000.0,
+            'transaction_amount_refunded' => 1000000.0,
+            'payment_method_id' => 'visa',
+            'refunds' => [
+                ['id' => 'mp_multi_1', 'payment_id' => 'pay_wh_multi_1', 'amount' => 300000.0, 'status' => 'approved'],
+                ['id' => 'mp_multi_2', 'payment_id' => 'pay_wh_multi_1', 'amount' => 700000.0, 'status' => 'approved'],
+            ],
+        ]);
+        $multiRes = $this->engine->reconcileWebhookPayment('pay_wh_multi_1');
+        $this->assertTrue($multiRes->success);
+        $multiRefundRows = array_values(array_filter(
+            $this->persistenceAdapter->getRefunds(),
+            static fn(array $r): bool => $r['reservation_uid'] === 'ovf_wh_multi_ref'
+        ));
+        $this->assertCount(2, $multiRefundRows);
+        $this->assertSame(1000000.0, array_sum(array_column($multiRefundRows, 'amount')));
+    }
+
+    public function testReconcileWebhookPaymentHandlesFullRefundOnConcludedStayWithout500(): void
+    {
+        $concluded = Reservation::create(
+            reservationUid: 'ovf_wh_concluded_ref',
+            propertyId: '1606',
+            guestName: 'Concluded Refund Guest',
+            guestEmail: 'concref@example.com',
+            guestPhone: '+573001112233',
+            checkIn: '2020-01-10',
+            checkOut: '2020-01-14',
+            totalPrice: 1000000.0,
+            status: ReservationStatus::CONFIRMED,
+            paymentMethodId: 'visa',
+            mercadopagoPaymentId: 'pay_wh_conc_1',
+            paymentStatus: 'approved'
+        );
+        $this->persistenceAdapter->save($concluded);
+
+        $this->paymentGateway->stagePaymentArray([
+            'id' => 'pay_wh_conc_1',
+            'status' => 'refunded',
+            'currency_id' => 'COP',
+            'external_reference' => 'ovf_wh_concluded_ref',
+            'transaction_amount' => 1000000.0,
+            'transaction_amount_refunded' => 1000000.0,
+            'payment_method_id' => 'visa',
+            'refunds' => [
+                ['id' => 'mp_conc_1', 'payment_id' => 'pay_wh_conc_1', 'amount' => 1000000.0, 'status' => 'approved'],
+            ],
+        ]);
+
+        $res = $this->engine->reconcileWebhookPayment('pay_wh_conc_1');
+        $this->assertTrue($res->success);
+        $this->assertSame(200, $res->httpStatusCode);
+        $after = $this->persistenceAdapter->getReservation('ovf_wh_concluded_ref');
+        $this->assertNotNull($after);
+        $this->assertSame('refunded', $after->paymentStatus);
+        $this->assertSame(1000000.0, $after->refundedAmount);
+    }
+
+    public function testReconcileWebhookPaymentEnforcesResurrectionDefenseAndGatewayErrorHandling(): void
+    {
+        $cancelled = Reservation::create(
+            reservationUid: 'ovf_wh_cancelled',
+            propertyId: '1606',
+            guestName: 'Cancelled Guest',
+            guestEmail: 'c@example.com',
+            guestPhone: '+573001112233',
+            checkIn: '2027-11-01',
+            checkOut: '2027-11-05',
+            totalPrice: 1000000.0,
+            status: ReservationStatus::CANCELLED
+        );
+        $this->persistenceAdapter->save($cancelled);
+
+        $this->paymentGateway->stagePaymentArray([
+            'id' => 'pay_late_approved',
+            'status' => 'approved',
+            'currency_id' => 'COP',
+            'external_reference' => 'ovf_wh_cancelled',
+            'transaction_amount' => 1000000.0,
+        ]);
+
+        $res = $this->engine->reconcileWebhookPayment('pay_late_approved');
+        $this->assertTrue($res->success);
+        $this->assertSame('ignored_cancelled_terminal', $res->status);
+        $this->assertSame(
+            ReservationStatus::CANCELLED,
+            $this->persistenceAdapter->getReservation('ovf_wh_cancelled')?->status
+        );
+
+        // Gateway failure returns 502 cleanly
+        $this->paymentGateway->stageException(new PaymentGatewayException('Mercado Pago timeout', 504, 'network_timeout'));
+        $err = $this->engine->reconcileWebhookPayment('pay_timeout');
+        $this->assertFalse($err->success);
+        $this->assertSame(502, $err->httpStatusCode);
     }
 }

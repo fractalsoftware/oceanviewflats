@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace OceanViewFlats\Tests\Integration\Api;
 
 use OceanViewFlats\Domain\Fulfillment\InMemoryEmailSender;
-use OceanViewFlats\Domain\Payment\BookingPaymentProcessor;
 use OceanViewFlats\Domain\Payment\BookingPaymentRequest;
 use OceanViewFlats\Domain\Payment\InMemoryPaymentGateway;
 use OceanViewFlats\Domain\Payment\PaymentGatewayResult;
+use OceanViewFlats\Domain\Reservation\ReservationLifecycleEngineInterface;
 use OceanViewFlats\Domain\Reservation\ReservationStatus;
 use OceanViewFlats\Domain\Security\CaptchaChallengeService;
+use OceanViewFlats\Infrastructure\Reservation\ReservationLifecycleEngineFactory;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -21,7 +22,7 @@ final class BookingPaymentEndpointTest extends TestCase
     private PDO $pdo;
     private InMemoryPaymentGateway $gateway;
     private InMemoryEmailSender $emailSender;
-    private BookingPaymentProcessor $processor;
+    private ReservationLifecycleEngineInterface $engine;
     private string $nonceStorePath;
 
     protected function setUp(): void
@@ -40,8 +41,8 @@ final class BookingPaymentEndpointTest extends TestCase
         $this->gateway = new InMemoryPaymentGateway();
         $this->emailSender = new InMemoryEmailSender();
 
-        $this->processor = BookingPaymentProcessor::createDefault($this->pdo, [
-            'gateway' => $this->gateway,
+        $this->engine = ReservationLifecycleEngineFactory::create($this->pdo, [
+            'paymentGateway' => $this->gateway,
             'emailSender' => $this->emailSender,
             'publicSiteUrl' => 'https://oceanviewflats.com',
             'hostNotificationEmail' => 'reservas@oceanviewflats.com',
@@ -183,7 +184,7 @@ final class BookingPaymentEndpointTest extends TestCase
             'lang' => 'en',
         ]);
 
-        $result = $this->processor->processBookingPayment($request);
+        $result = $this->engine->settleDirectCheckout($request);
 
         $this->assertTrue($result->success);
         $this->assertSame(200, $result->httpStatusCode);
@@ -259,7 +260,7 @@ final class BookingPaymentEndpointTest extends TestCase
             'lang' => 'es',
         ]);
 
-        $result = $this->processor->processBookingPayment($request);
+        $result = $this->engine->settleDirectCheckout($request);
 
         $this->assertTrue($result->success);
         $this->assertSame(200, $result->httpStatusCode);
@@ -319,7 +320,7 @@ final class BookingPaymentEndpointTest extends TestCase
             'check_out' => '2027-11-14',
         ]);
 
-        $result = $this->processor->processBookingPayment($request);
+        $result = $this->engine->settleDirectCheckout($request);
 
         $this->assertFalse($result->success);
         $this->assertSame(409, $result->httpStatusCode);
@@ -342,7 +343,7 @@ final class BookingPaymentEndpointTest extends TestCase
             'check_out' => '2027-11-11', // 1 night
         ]);
 
-        $result = $this->processor->processBookingPayment($request);
+        $result = $this->engine->settleDirectCheckout($request);
 
         $this->assertFalse($result->success);
         $this->assertSame(422, $result->httpStatusCode);
@@ -359,49 +360,49 @@ final class BookingPaymentEndpointTest extends TestCase
     public function testInvalidInputValidationRejectsInvalidParametersWith400(): void
     {
         // 1. Invalid property
-        $resInvalidProp = $this->processor->processBookingPayment(
+        $resInvalidProp = $this->engine->settleDirectCheckout(
             $this->createValidRequest(['property_id' => '9999'])
         );
         $this->assertFalse($resInvalidProp->success);
         $this->assertSame(400, $resInvalidProp->httpStatusCode);
 
         // 2. Short guest name (< 3 characters)
-        $resShortName = $this->processor->processBookingPayment(
+        $resShortName = $this->engine->settleDirectCheckout(
             $this->createValidRequest(['guest_name' => 'Al'])
         );
         $this->assertFalse($resShortName->success);
         $this->assertSame(400, $resShortName->httpStatusCode);
 
         // 3. Invalid guest email
-        $resBadEmail = $this->processor->processBookingPayment(
+        $resBadEmail = $this->engine->settleDirectCheckout(
             $this->createValidRequest(['guest_email' => 'invalid-not-an-email'])
         );
         $this->assertFalse($resBadEmail->success);
         $this->assertSame(400, $resBadEmail->httpStatusCode);
 
         // 4. Missing / empty phone
-        $resBadPhone = $this->processor->processBookingPayment(
+        $resBadPhone = $this->engine->settleDirectCheckout(
             $this->createValidRequest(['guest_phone' => '12'])
         );
         $this->assertFalse($resBadPhone->success);
         $this->assertSame(400, $resBadPhone->httpStatusCode);
 
         // 5. Check-out date before or equal to check-in
-        $resReversedDates = $this->processor->processBookingPayment(
+        $resReversedDates = $this->engine->settleDirectCheckout(
             $this->createValidRequest(['check_in' => '2027-11-15', 'check_out' => '2027-11-10'])
         );
         $this->assertFalse($resReversedDates->success);
         $this->assertSame(400, $resReversedDates->httpStatusCode);
 
         // 6. Past check-in date
-        $resPastDate = $this->processor->processBookingPayment(
+        $resPastDate = $this->engine->settleDirectCheckout(
             $this->createValidRequest(['check_in' => '2020-01-01', 'check_out' => '2020-01-05'])
         );
         $this->assertFalse($resPastDate->success);
         $this->assertSame(400, $resPastDate->httpStatusCode);
 
         // 7. Missing privacy consent (Ley 1581 of 2012)
-        $resMissingConsent = $this->processor->processBookingPayment(
+        $resMissingConsent = $this->engine->settleDirectCheckout(
             $this->createValidRequest(['privacy_consent' => false])
         );
         $this->assertFalse($resMissingConsent->success);
@@ -424,7 +425,7 @@ final class BookingPaymentEndpointTest extends TestCase
             'idempotency_key' => 'idem_replay_key_777',
         ]);
 
-        $result = $this->processor->processBookingPayment($request);
+        $result = $this->engine->settleDirectCheckout($request);
 
         $this->assertTrue($result->success);
         $this->assertSame(200, $result->httpStatusCode);
@@ -445,7 +446,7 @@ final class BookingPaymentEndpointTest extends TestCase
             'idempotency_key' => $idempotencyKey,
         ]);
 
-        $result = $this->processor->processBookingPayment($request);
+        $result = $this->engine->settleDirectCheckout($request);
 
         $this->assertTrue($result->success);
         $this->assertSame('confirmed', $result->status);
@@ -467,7 +468,7 @@ final class BookingPaymentEndpointTest extends TestCase
             'idempotency_key' => $idempotencyKey,
         ]);
 
-        $result = $this->processor->processBookingPayment($request);
+        $result = $this->engine->settleDirectCheckout($request);
 
         $this->assertTrue($result->success);
         $this->assertSame('pending_payment', $result->status);
@@ -779,7 +780,7 @@ PHP;
             'check_in' => '2027-11-10',
             'check_out' => '2027-11-13',
         ]);
-        $shortResult = $this->processor->processBookingPayment($shortPaymentReq);
+        $shortResult = $this->engine->settleDirectCheckout($shortPaymentReq);
         $this->assertFalse($shortResult->success);
         $this->assertSame(422, $shortResult->httpStatusCode);
         $this->assertStringContainsString('4', $shortResult->message);
@@ -803,7 +804,7 @@ PHP;
             'check_in' => '2027-11-10',
             'check_out' => '2027-11-14',
         ]);
-        $validResult = $this->processor->processBookingPayment($validPaymentReq);
+        $validResult = $this->engine->settleDirectCheckout($validPaymentReq);
         $this->assertTrue($validResult->success);
         $intents = $this->gateway->getRecordedIntents();
         $this->assertCount(1, $intents);
@@ -1078,5 +1079,190 @@ PHP;
             'stderr' => (string) $stderr,
             'json' => json_decode((string) $stdout, true),
         ];
+    }
+
+    public function testTwoStepBookRequestHoldSettlesInPlaceViaPaymentEndpointWithoutSelfCollision(): void
+    {
+        $tempDir = sys_get_temp_dir() . '/ovf_two_step_' . bin2hex(random_bytes(6));
+        mkdir($tempDir, 0755, true);
+        $dbFile = $tempDir . '/checkout.sqlite';
+        $cacheDir = $tempDir . '/cache';
+        mkdir($cacheDir, 0755, true);
+        file_put_contents($cacheDir . '/avail_1606.json', json_encode([]));
+
+        $sharedPdo = new PDO('sqlite:' . $dbFile);
+        $sharedPdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $sharedPdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+        $sharedPdo->exec("
+            CREATE TABLE reservations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                reservation_uid TEXT UNIQUE,
+                property_id TEXT,
+                guest_name TEXT,
+                guest_email TEXT,
+                guest_phone TEXT,
+                check_in TEXT,
+                check_out TEXT,
+                total_price REAL,
+                refunded_amount REAL DEFAULT 0.0,
+                status TEXT,
+                payment_method_id TEXT,
+                mercadopago_preference_id TEXT,
+                mercadopago_payment_id TEXT,
+                payment_status TEXT,
+                payment_detail TEXT,
+                notes TEXT,
+                source TEXT DEFAULT 'web',
+                external_confirmation_code TEXT DEFAULT NULL,
+                channel_block_uid TEXT DEFAULT NULL,
+                lang TEXT,
+                registry_completed INTEGER DEFAULT 0,
+                registry_completed_at TEXT,
+                door_code TEXT,
+                max_guests INTEGER DEFAULT 6,
+                privacy_policy_version TEXT DEFAULT NULL,
+                privacy_consent_at TEXT DEFAULT NULL,
+                privacy_consent_ip TEXT DEFAULT NULL,
+                pii_redacted_at TEXT DEFAULT NULL,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE payment_idempotency (
+                idempotency_key TEXT PRIMARY KEY,
+                payment_id TEXT,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE admin_audit_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                admin_user_id INTEGER,
+                action TEXT,
+                entity_type TEXT,
+                entity_id TEXT,
+                payload_before TEXT,
+                payload_after TEXT,
+                ip_address TEXT,
+                user_agent TEXT,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE property_rates (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                property_id TEXT NOT NULL,
+                start_date TEXT NOT NULL,
+                end_date TEXT NOT NULL,
+                season_name TEXT NOT NULL,
+                price_per_night REAL NOT NULL,
+                min_stay INTEGER NOT NULL DEFAULT 2,
+                cleaning_fee REAL NOT NULL DEFAULT 0.0,
+                resort_fee REAL NOT NULL DEFAULT 0.0,
+                created_by INTEGER DEFAULT NULL,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE calendar_blocks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                property_id TEXT NOT NULL,
+                start_date TEXT NOT NULL,
+                end_date TEXT NOT NULL,
+                reason TEXT,
+                created_by INTEGER DEFAULT NULL,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            );
+        ");
+
+        $autoloadExport = var_export(dirname(__DIR__, 3) . '/vendor/autoload.php', true);
+        $dbFileExport = var_export($dbFile, true);
+        $cacheDirExport = var_export($cacheDir, true);
+
+        $step1Prepend = <<<PHP
+require_once {$autoloadExport};
+\$pdo = new PDO('sqlite:' . {$dbFileExport});
+\$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+\$pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+\$GLOBALS['TEST_PDO'] = \$pdo;
+\$GLOBALS['TEST_CACHE_DIR'] = {$cacheDirExport};
+\$GLOBALS['TEST_EMAIL_SENDER'] = new OceanViewFlats\\Domain\\Fulfillment\\InMemoryEmailSender();
+\$mockTransport = new class implements \\OceanViewFlats\\Domain\\Reservation\\HttpTransportInterface {
+    public function get(string \$url, array \$options = []): array {
+        return ['statusCode' => 200, 'body' => "BEGIN:VCALENDAR\\nVERSION:2.0\\nEND:VCALENDAR", 'error' => null];
+    }
+};
+\$GLOBALS['TEST_CHANNEL_SYNC_SERVICE'] = new \\OceanViewFlats\\Domain\\Reservation\\InboundChannelSyncService(
+    ['1606' => 'https://example.com/1606.ics'],
+    {$cacheDirExport},
+    \$mockTransport
+);
+PHP;
+
+        try {
+            // Step 1: book-request.php creates Pending Reservation hold and issues payment_token
+            $step1 = $this->callBookRequestEndpoint([
+                'property_id' => '1606',
+                'guest_name' => 'Maria TwoStep',
+                'guest_email' => 'maria.twostep@example.com',
+                'guest_phone' => '+573001112233',
+                'check_in' => '2027-09-10',
+                'check_out' => '2027-09-14',
+                'total_price_cop' => '1480000',
+                'lang' => 'en',
+                'privacy_consent' => '1',
+                'privacy_policy_version' => '2026-11',
+            ], $step1Prepend);
+
+            $this->assertIsArray($step1['json'], 'Step 1 stdout: ' . $step1['stdout'] . ' stderr: ' . $step1['stderr']);
+            $this->assertTrue($step1['json']['success'] ?? false, 'Step 1 failed: ' . $step1['stdout']);
+            $heldUid = (string) ($step1['json']['reservation_uid'] ?? '');
+            $paymentToken = (string) ($step1['json']['payment_token'] ?? '');
+            $this->assertStringStartsWith('ovf_', $heldUid);
+            $this->assertNotEmpty($paymentToken);
+
+            // Step 2: payment.php settles the EXACT held reservation_uid with payment_token without 409 self-collision
+            $step2Prepend = <<<PHP
+require_once {$autoloadExport};
+\$pdo = new PDO('sqlite:' . {$dbFileExport});
+\$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+\$pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+\$GLOBALS['TEST_PDO'] = \$pdo;
+\$GLOBALS['TEST_CACHE_DIR'] = {$cacheDirExport};
+\$GLOBALS['TEST_PAYMENT_GATEWAY'] = new OceanViewFlats\\Domain\\Payment\\InMemoryPaymentGateway();
+\$GLOBALS['TEST_EMAIL_SENDER'] = new OceanViewFlats\\Domain\\Fulfillment\\InMemoryEmailSender();
+PHP;
+
+            $step2 = $this->callPaymentEndpoint([
+                'reservation_uid' => $heldUid,
+                'payment_token' => $paymentToken,
+                'property_id' => '1606',
+                'guest_name' => 'Maria TwoStep',
+                'guest_email' => 'maria.twostep@example.com',
+                'guest_phone' => '+573001112233',
+                'check_in' => '2027-09-10',
+                'check_out' => '2027-09-14',
+                'payment_method_id' => 'visa',
+                'token' => 'tok_twostep_card_123',
+                'installments' => 1,
+                'lang' => 'en',
+                'privacy_consent' => true,
+                'privacy_policy_version' => '2026-11',
+            ], 'POST', [], $step2Prepend);
+
+            $this->assertIsArray($step2['json'], 'Step 2 stdout: ' . $step2['stdout'] . ' stderr: ' . $step2['stderr']);
+            $this->assertTrue($step2['json']['success'] ?? false, 'Step 2 failed: ' . $step2['stdout']);
+            $this->assertSame($heldUid, $step2['json']['reservation_code'] ?? null);
+            $this->assertSame('approved', $step2['json']['status'] ?? null);
+
+            // Verify only ONE row exists in reservations and it was promoted in place to confirmed
+            $stmt = $sharedPdo->query('SELECT reservation_uid, status, payment_status, mercadopago_payment_id FROM reservations');
+            $this->assertNotFalse($stmt);
+            $rows = $stmt->fetchAll();
+            $this->assertCount(1, $rows);
+            $this->assertSame($heldUid, $rows[0]['reservation_uid']);
+            $this->assertSame('confirmed', $rows[0]['status']);
+            $this->assertSame('approved', $rows[0]['payment_status']);
+            $this->assertNotEmpty($rows[0]['mercadopago_payment_id']);
+        } finally {
+            @unlink($cacheDir . '/avail_1606.json');
+            @rmdir($cacheDir);
+            @unlink($dbFile);
+            @rmdir($tempDir);
+        }
     }
 }

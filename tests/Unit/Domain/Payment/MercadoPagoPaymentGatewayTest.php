@@ -10,6 +10,7 @@ use OceanViewFlats\Domain\Payment\PaymentGatewayException;
 use OceanViewFlats\Domain\Payment\PaymentGatewayResult;
 use OceanViewFlats\Domain\Payment\PaymentIntent;
 use OceanViewFlats\Domain\Payment\RefundLineItem;
+use OceanViewFlats\Domain\Reservation\GatewayRefundException;
 use PHPUnit\Framework\TestCase;
 
 final class MercadoPagoPaymentGatewayTest extends TestCase
@@ -444,5 +445,91 @@ final class MercadoPagoPaymentGatewayTest extends TestCase
             $this->assertArrayHasKey('curl_errno', $e->getContext());
             throw $e;
         }
+    }
+
+    public function testIssueRefundDispatchesPostRequestAndReturnsReceipt(): void
+    {
+        $mockResponseBody = json_encode([
+            'id' => 987654,
+            'payment_id' => 11223344,
+            'amount' => 500000.0,
+            'status' => 'approved',
+            'date_created' => '2026-10-01T12:00:00Z',
+        ], JSON_THROW_ON_ERROR);
+
+        $recorded = [];
+        $transport = function (string $method, string $url, array $headers, ?string $body) use (&$recorded, $mockResponseBody): array {
+            $recorded = compact('method', 'url', 'headers', 'body');
+            return [201, $mockResponseBody];
+        };
+
+        $gateway = new MercadoPagoPaymentGateway('TEST_TOKEN_XYZ', 'https://api.mercadopago.com', 15, $transport);
+        $receipt = $gateway->issueRefund('11223344', 500000.0, 'ref-idem-1');
+
+        $this->assertSame('POST', $recorded['method']);
+        $this->assertSame('https://api.mercadopago.com/v1/payments/11223344/refunds', $recorded['url']);
+        $this->assertIsArray($recorded['headers']);
+        $this->assertContains('Authorization: Bearer TEST_TOKEN_XYZ', $recorded['headers']);
+        $this->assertContains('X-Idempotency-Key: ref-idem-1', $recorded['headers']);
+        $this->assertSame('{"amount":500000}', $recorded['body']);
+
+        $this->assertSame('987654', $receipt->refundId);
+        $this->assertSame('11223344', $receipt->paymentId);
+        $this->assertSame(500000.0, $receipt->amountCop);
+        $this->assertSame('approved', $receipt->status);
+        $this->assertSame('ref-idem-1', $receipt->idempotencyKey);
+    }
+
+    public function testIssueRefundRejectsEmptyPaymentIdAndIdempotencyKey(): void
+    {
+        $gateway = new MercadoPagoPaymentGateway('TEST_TOKEN_XYZ');
+
+        try {
+            $gateway->issueRefund('   ', 100.0, 'idem-1');
+            $this->fail('Expected GatewayRefundException for empty payment ID');
+        } catch (GatewayRefundException $e) {
+            $this->assertStringContainsString('Payment ID cannot be empty', $e->getMessage());
+        }
+
+        try {
+            $gateway->issueRefund('pay-123', 100.0, '   ');
+            $this->fail('Expected GatewayRefundException for empty idempotency key');
+        } catch (GatewayRefundException $e) {
+            $this->assertStringContainsString('Idempotency key cannot be empty', $e->getMessage());
+        }
+    }
+
+    public function testIssueRefundMapsFriendlyDiagnosticMessages(): void
+    {
+        $this->assertStringContainsString(
+            'Insufficient merchant balance',
+            MercadoPagoPaymentGateway::formatRefundErrorMessage('insufficient', 428, 'insufficient_money_for_refund')
+        );
+        $this->assertStringContainsString(
+            'refund window for this payment has expired',
+            MercadoPagoPaymentGateway::formatRefundErrorMessage('expired', 422, 'refund_period_exceeded')
+        );
+        $this->assertStringContainsString(
+            'active chargeback or dispute',
+            MercadoPagoPaymentGateway::formatRefundErrorMessage('disputed', 409, 'active_dispute')
+        );
+        $this->assertStringContainsString(
+            'Network Error: Connection timed out',
+            MercadoPagoPaymentGateway::formatRefundErrorMessage('timeout', 504, 'network_timeout')
+        );
+    }
+
+    public function testIssueRefundHttp428ThrowsFriendlyGatewayRefundException(): void
+    {
+        $transport = fn () => [428, (string) json_encode([
+            'message' => 'Collector has insufficient balance',
+            'error' => 'insufficient_money_for_refund',
+        ])];
+        $gateway = new MercadoPagoPaymentGateway('TEST_TOKEN_XYZ', transport: $transport);
+
+        $this->expectException(GatewayRefundException::class);
+        $this->expectExceptionMessage('Insufficient merchant balance');
+
+        $gateway->issueRefund('pay-428', 250000.0, 'idem-428');
     }
 }

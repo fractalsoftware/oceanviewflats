@@ -650,6 +650,50 @@ final class Reservation
     }
 
     /**
+     * Creates an updated clone setting the authoritative cumulative refunded amount
+     * and payment status (used during external webhook refund reconciliation).
+     */
+    public function withTotalRefundedAmount(
+        float $totalRefundedAmount,
+        string $paymentStatus,
+        ?DateTimeImmutable $updatedAt = null
+    ): self {
+        return new self(
+            reservationUid: $this->reservationUid,
+            propertyId: $this->propertyId,
+            guestName: $this->guestName,
+            guestEmail: $this->guestEmail,
+            guestPhone: $this->guestPhone,
+            checkIn: $this->checkIn,
+            checkOut: $this->checkOut,
+            totalPrice: $this->totalPrice,
+            status: $this->status,
+            paymentMethodId: $this->paymentMethodId,
+            id: $this->id,
+            mercadopagoPreferenceId: $this->mercadopagoPreferenceId,
+            mercadopagoPaymentId: $this->mercadopagoPaymentId,
+            paymentStatus: $paymentStatus,
+            paymentDetail: $this->paymentDetail,
+            lang: $this->lang,
+            createdAt: $this->createdAt,
+            updatedAt: $updatedAt ?? new DateTimeImmutable(),
+            registryCompleted: $this->registryCompleted,
+            registryCompletedAt: $this->registryCompletedAt,
+            doorCode: $this->doorCode,
+            source: $this->source,
+            notes: $this->notes,
+            refundedAmount: round(max(0.0, $totalRefundedAmount), 2),
+            externalConfirmationCode: $this->externalConfirmationCode,
+            channelBlockUid: $this->channelBlockUid,
+            maxGuests: $this->maxGuests,
+            privacyPolicyVersion: $this->privacyPolicyVersion,
+            privacyConsentAt: $this->privacyConsentAt,
+            privacyConsentIp: $this->privacyConsentIp,
+            piiRedactedAt: $this->piiRedactedAt
+        );
+    }
+
+    /**
      * Creates an updated clone with updated notes.
      */
     public function withNotes(?string $notes): self

@@ -10,9 +10,9 @@ use OceanViewFlats\Admin\Audit\AuditLogger;
 use OceanViewFlats\Admin\Http\Request;
 use OceanViewFlats\Admin\Http\Response;
 use OceanViewFlats\Admin\Service\AdminReservationUpdateService;
-use OceanViewFlats\Admin\Service\MercadoPagoRefundClientInterface;
 use OceanViewFlats\Admin\Service\PublicUrlBuilder;
 use OceanViewFlats\Admin\Views\ViewRenderer;
+use OceanViewFlats\Domain\Payment\PaymentGatewayInterface;
 use OceanViewFlats\Domain\Fulfillment\AdminContext;
 use OceanViewFlats\Domain\Fulfillment\BookingFulfillment;
 use OceanViewFlats\Domain\Fulfillment\BookingFulfillmentInterface;
@@ -86,7 +86,7 @@ final class ReservationController
         private readonly EmailSenderInterface $emailSender,
         private readonly GuestLifecycleFulfillmentServiceInterface $lifecycleService,
         private readonly string $publicSiteUrl = 'https://oceanviewflats.com',
-        private readonly ?MercadoPagoRefundClientInterface $refundClient = null,
+        private readonly ?PaymentGatewayInterface $paymentGateway = null,
         ?CancellationEmailRendererInterface $cancellationEmailRenderer = null,
         private readonly ?PDO $pdo = null,
         ?PublicUrlBuilder $urlBuilder = null,
@@ -1404,13 +1404,14 @@ final class ReservationController
 
         return ReservationLifecycleEngineFactory::create($this->pdo, [
             'repository' => $this->repository,
-            'mpRefundClient' => $this->refundClient,
+            'paymentGateway' => $this->paymentGateway,
             'auditPort' => $auditPort,
             'bookingFulfillment' => $this->bookingFulfillment ?? BookingFulfillment::createDefault(emailSender: $this->emailSender),
             'cancellationRenderer' => $this->cancellationEmailRenderer,
             'emailSender' => $this->emailSender,
             'ledger' => $this->ledger,
             'quoteEngine' => $this->quoteEngine,
+            'publicSiteUrl' => $this->publicSiteUrl,
         ]);
     }
 }

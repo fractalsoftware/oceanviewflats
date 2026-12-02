@@ -7,24 +7,54 @@ namespace OceanViewFlats\Infrastructure\Reservation;
 use Throwable;
 use OceanViewFlats\Domain\Fulfillment\BookingFulfillmentInterface;
 use OceanViewFlats\Domain\Fulfillment\CancellationEmailRendererInterface;
+use OceanViewFlats\Domain\Fulfillment\DirectHoldEmailRenderer;
+use OceanViewFlats\Domain\Fulfillment\DirectHoldEmailRendererInterface;
 use OceanViewFlats\Domain\Fulfillment\EmailSenderInterface;
+use OceanViewFlats\Domain\Payment\PendingPaymentEmailRenderer;
+use OceanViewFlats\Domain\Payment\PendingPaymentEmailRendererInterface;
+use OceanViewFlats\Domain\Reservation\Event\DirectHoldCreatedEvent;
+use OceanViewFlats\Domain\Reservation\Event\PendingPaymentCreatedEvent;
 use OceanViewFlats\Domain\Reservation\Event\ReservationCancelledEvent;
 use OceanViewFlats\Domain\Reservation\Event\ReservationConfirmedEvent;
 use OceanViewFlats\Domain\Reservation\Port\AuditPort;
 use OceanViewFlats\Domain\Reservation\Port\LifecycleEventPublisherPort;
+use OceanViewFlats\Domain\Support\PathResolver;
 
 /**
  * Production transactional lifecycle event publisher adapter.
- * Dispatches confirmation emails via booking fulfillment and cancellation notices via email sender.
+ * Dispatches confirmation emails via booking fulfillment, cancellation notices,
+ * direct hold receipts, and pending-payment instructions via email sender.
  */
 final class TransactionalLifecycleEventPublisherAdapter implements LifecycleEventPublisherPort
 {
+    private readonly DirectHoldEmailRendererInterface $directHoldRenderer;
+    private readonly PendingPaymentEmailRendererInterface $pendingPaymentRenderer;
+    private readonly string $hostNotificationEmail;
+    /**
+     * @var array<string, array<string, mixed>>
+     */
+    private readonly array $translations;
+
+    /**
+     * @param array<string, array<string, mixed>>|null $translations
+     */
     public function __construct(
         private readonly ?CancellationEmailRendererInterface $cancellationRenderer = null,
         private readonly ?EmailSenderInterface $emailSender = null,
         private readonly ?BookingFulfillmentInterface $bookingFulfillment = null,
-        private readonly ?AuditPort $auditPort = null
+        private readonly ?AuditPort $auditPort = null,
+        ?DirectHoldEmailRendererInterface $directHoldRenderer = null,
+        ?PendingPaymentEmailRendererInterface $pendingPaymentRenderer = null,
+        ?string $hostNotificationEmail = null,
+        ?array $translations = null
     ) {
+        $this->translations = $translations ?? PathResolver::loadTranslations();
+        $this->directHoldRenderer = $directHoldRenderer ?? new DirectHoldEmailRenderer($this->translations);
+        $this->pendingPaymentRenderer = $pendingPaymentRenderer ?? new PendingPaymentEmailRenderer($this->translations);
+        $this->hostNotificationEmail = $hostNotificationEmail
+            ?? (defined('RECIPIENT_EMAIL') && is_string(RECIPIENT_EMAIL) && trim(RECIPIENT_EMAIL) !== ''
+                ? trim(RECIPIENT_EMAIL)
+                : 'rentals@oceanviewflats.com');
     }
 
     /**
@@ -133,6 +163,68 @@ final class TransactionalLifecycleEventPublisherAdapter implements LifecycleEven
                     );
                 }
             }
+        } catch (Throwable) {
+            // Best effort post-commit notification resilience
+        }
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function publishHoldCreated(DirectHoldCreatedEvent $event): void
+    {
+        try {
+            if (!$event->sendHoldEmail || $this->emailSender === null) {
+                return;
+            }
+
+            $reservation = $event->reservation;
+            $htmlMessage = $this->directHoldRenderer->renderHoldEmailHtml($reservation, $event->quote);
+
+            $subjectHost = $this->directHoldRenderer->renderHostSubject($reservation);
+            $this->emailSender->send($this->hostNotificationEmail, $subjectHost, $htmlMessage);
+
+            $subjectGuest = $this->directHoldRenderer->renderGuestSubject($reservation);
+            $this->emailSender->send($reservation->guestEmail, $subjectGuest, $htmlMessage);
+        } catch (Throwable) {
+            // Best effort post-commit notification resilience
+        }
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function publishPendingPayment(PendingPaymentCreatedEvent $event): void
+    {
+        try {
+            if ($this->emailSender === null) {
+                return;
+            }
+
+            $reservation = $event->reservation;
+            $lang = $reservation->lang;
+            $htmlMessage = $this->pendingPaymentRenderer->renderPendingEmailHtml(
+                $reservation,
+                $event->quote,
+                $event->gatewayResult
+            );
+
+            $subjectHost = sprintf(
+                'BOOKING INQUIRY: Prop %s (%s) - [%s]',
+                $reservation->propertyId,
+                $reservation->guestName,
+                strtoupper($lang)
+            );
+            $this->emailSender->send($this->hostNotificationEmail, $subjectHost, $htmlMessage);
+
+            $guestSubjectTpl = 'Your Booking Inquiry for OceanViewFlats %s';
+            if (isset($this->translations[$lang]['booking']['email_subject_guest']) && is_string($this->translations[$lang]['booking']['email_subject_guest'])) {
+                $guestSubjectTpl = $this->translations[$lang]['booking']['email_subject_guest'];
+            } elseif (isset($this->translations['en']['booking']['email_subject_guest']) && is_string($this->translations['en']['booking']['email_subject_guest'])) {
+                $guestSubjectTpl = $this->translations['en']['booking']['email_subject_guest'];
+            }
+            $subjectGuest = sprintf($guestSubjectTpl, $reservation->propertyId);
+            $this->emailSender->send($reservation->guestEmail, $subjectGuest, $htmlMessage);
         } catch (Throwable) {
             // Best effort post-commit notification resilience
         }

@@ -10,9 +10,9 @@ require_once dirname(__DIR__, 2) . '/vendor/autoload.php';
 require_once __DIR__ . '/utils.php';
 
 use OceanViewFlats\Domain\Fulfillment\MaskedLogEmailSender;
-use OceanViewFlats\Domain\Payment\BookingPaymentProcessor;
 use OceanViewFlats\Domain\Payment\BookingPaymentRequest;
 use OceanViewFlats\Domain\Support\AppEnvironment;
+use OceanViewFlats\Infrastructure\Reservation\ReservationLifecycleEngineFactory;
 
 // Enforce security headers & CORS policy dynamically
 enforce_security_headers_and_cors(['POST', 'OPTIONS']);
@@ -96,19 +96,26 @@ try {
     $pdo = $GLOBALS['TEST_PDO'] ?? get_db_connection($config['db']);
 
     $request = BookingPaymentRequest::fromArray($data, $lang, $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
-    $processorOptions = [];
+    $engineOptions = [];
+    if (isset($config['mercadopago']['access_token']) && is_string($config['mercadopago']['access_token'])) {
+        $engineOptions['mpAccessToken'] = $config['mercadopago']['access_token'];
+    }
     if (isset($GLOBALS['TEST_PAYMENT_GATEWAY'])) {
-        $processorOptions['gateway'] = $GLOBALS['TEST_PAYMENT_GATEWAY'];
+        $engineOptions['paymentGateway'] = $GLOBALS['TEST_PAYMENT_GATEWAY'];
     }
 
     if (isset($GLOBALS['TEST_EMAIL_SENDER'])) {
-        $processorOptions['emailSender'] = $GLOBALS['TEST_EMAIL_SENDER'];
+        $engineOptions['emailSender'] = $GLOBALS['TEST_EMAIL_SENDER'];
     } elseif (AppEnvironment::isNonProduction(allowPhpUnit: false)) {
-        $processorOptions['emailSender'] = new MaskedLogEmailSender();
+        $engineOptions['emailSender'] = new MaskedLogEmailSender();
     }
 
-    $processor = BookingPaymentProcessor::createDefault($pdo, $processorOptions);
-    $result = $processor->processBookingPayment($request);
+    if (isset($GLOBALS['TEST_CACHE_DIR']) && is_string($GLOBALS['TEST_CACHE_DIR'])) {
+        $engineOptions['cacheDir'] = $GLOBALS['TEST_CACHE_DIR'];
+    }
+
+    $engine = ReservationLifecycleEngineFactory::create($pdo, $engineOptions);
+    $result = $engine->settleDirectCheckout($request);
 
     http_response_code($result->httpStatusCode);
     send_json_response($result->success, $result->message, $result->extra);

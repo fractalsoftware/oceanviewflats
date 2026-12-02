@@ -10,6 +10,7 @@ use OceanViewFlats\Domain\Payment\PaymentGatewayException;
 use OceanViewFlats\Domain\Payment\PaymentGatewayResult;
 use OceanViewFlats\Domain\Payment\PaymentIntent;
 use OceanViewFlats\Domain\Payment\RefundLineItem;
+use OceanViewFlats\Domain\Reservation\GatewayRefundException;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
@@ -203,5 +204,23 @@ final class InMemoryPaymentGatewayTest extends TestCase
         $this->expectException(PaymentGatewayException::class);
         $this->expectExceptionCode(404);
         $this->gateway->getPayment('staged');
+    }
+
+    public function testIssueRefundTracksCallsAndSupportsFailureSimulation(): void
+    {
+        $receipt = $this->gateway->issueRefund('mp-pay-123', 250000.0, 'idem-ref-1');
+        $this->assertSame('mp-pay-123', $receipt->paymentId);
+        $this->assertSame(250000.0, $receipt->amountCop);
+        $this->assertSame('approved', $receipt->status);
+        $this->assertSame('idem-ref-1', $receipt->idempotencyKey);
+
+        $calls = $this->gateway->getRefundCalls();
+        $this->assertCount(1, $calls);
+        $this->assertSame('mp-pay-123', $calls[0]['paymentId']);
+
+        $this->gateway->simulateRefundFailure('Insufficient balance', 428, 'insufficient_money_for_refund');
+        $this->expectException(GatewayRefundException::class);
+        $this->expectExceptionMessage('Insufficient merchant balance');
+        $this->gateway->issueRefund('mp-pay-999', 100000.0, 'idem-ref-fail');
     }
 }

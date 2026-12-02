@@ -9,7 +9,8 @@ declare(strict_types=1);
 require_once dirname(__DIR__, 2) . '/vendor/autoload.php';
 require_once __DIR__ . '/utils.php';
 
-use OceanViewFlats\Domain\Payment\WebhookSettlementProcessor;
+use OceanViewFlats\Domain\Reservation\ActorContext;
+use OceanViewFlats\Infrastructure\Reservation\ReservationLifecycleEngineFactory;
 
 // Enforce security headers & CORS policy dynamically
 enforce_security_headers_and_cors(['GET', 'POST', 'OPTIONS']);
@@ -99,16 +100,26 @@ if (empty($paymentId)) {
 try {
     $pdo = $GLOBALS['TEST_PDO'] ?? get_db_connection($config['db']);
 
-    $processorOptions = [];
+    $engineOptions = [];
+    if (isset($config['mercadopago']['access_token']) && is_string($config['mercadopago']['access_token'])) {
+        $engineOptions['mpAccessToken'] = $config['mercadopago']['access_token'];
+    }
     if (isset($GLOBALS['TEST_PAYMENT_GATEWAY'])) {
-        $processorOptions['gateway'] = $GLOBALS['TEST_PAYMENT_GATEWAY'];
+        $engineOptions['paymentGateway'] = $GLOBALS['TEST_PAYMENT_GATEWAY'];
     }
     if (isset($GLOBALS['TEST_EMAIL_SENDER'])) {
-        $processorOptions['email_sender'] = $GLOBALS['TEST_EMAIL_SENDER'];
+        $engineOptions['emailSender'] = $GLOBALS['TEST_EMAIL_SENDER'];
     }
 
-    $processor = WebhookSettlementProcessor::createDefault($pdo, $processorOptions);
-    $result = $processor->settlePayment((string) $paymentId);
+    $ip = isset($_SERVER['REMOTE_ADDR']) && is_string($_SERVER['REMOTE_ADDR'])
+        ? $_SERVER['REMOTE_ADDR']
+        : '127.0.0.1';
+    $ua = isset($_SERVER['HTTP_USER_AGENT']) && is_string($_SERVER['HTTP_USER_AGENT'])
+        ? $_SERVER['HTTP_USER_AGENT']
+        : null;
+
+    $engine = ReservationLifecycleEngineFactory::create($pdo, $engineOptions);
+    $result = $engine->reconcileWebhookPayment((string) $paymentId, ActorContext::webhook($ip, $ua));
 
     http_response_code($result->httpStatusCode);
     header('Content-Type: application/json; charset=UTF-8');
