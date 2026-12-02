@@ -212,6 +212,9 @@ export const dict = {
 		nextPhoto: "Next photo",
 		prevPhoto: "Previous photo",
 		imageCounter: "Image {current} of {total}",
+		lightboxAnnounceFormat: "Showing image {current} of {total}: {caption}",
+		calendarBookedTitle: "Already Booked",
+		calendarBookedAriaLabel: "{day} {month}, Booked",
 		gallery1707_1:
 			"Spectacular Caribbean Sea views from the high-floor balcony.",
 		gallery1707_2:
@@ -1059,6 +1062,9 @@ export const dict = {
 		nextPhoto: "Foto siguiente",
 		prevPhoto: "Foto anterior",
 		imageCounter: "Imagen {current} de {total}",
+		lightboxAnnounceFormat: "Mostrando imagen {current} de {total}: {caption}",
+		calendarBookedTitle: "Ya reservado",
+		calendarBookedAriaLabel: "{day} {month}, Reservado",
 		gallery1707_1:
 			"Espectaculares vistas al mar Caribe desde el balcón en un piso alto.",
 		gallery1707_2:
@@ -1926,6 +1932,10 @@ export const dict = {
 		nextPhoto: "Photo suivante",
 		prevPhoto: "Photo précédente",
 		imageCounter: "Image {current} sur {total}",
+		lightboxAnnounceFormat:
+			"Affichage de l'image {current} sur {total} : {caption}",
+		calendarBookedTitle: "Déjà réservé",
+		calendarBookedAriaLabel: "{day} {month}, Réservé",
 		gallery1707_1:
 			"Vues spectaculaires sur la mer des Caraïbes depuis le balcon au dernier étage.",
 		gallery1707_2:
@@ -2800,6 +2810,10 @@ export const dict = {
 		nextPhoto: "Foto successiva",
 		prevPhoto: "Foto precedente",
 		imageCounter: "Immagine {current} di {total}",
+		lightboxAnnounceFormat:
+			"Visualizzazione immagine {current} di {total}: {caption}",
+		calendarBookedTitle: "Già prenotato",
+		calendarBookedAriaLabel: "{day} {month}, Prenotato",
 		gallery1707_1:
 			"Spettacolare vista sul Mar Caraibico dal balcone ad un piano alto.",
 		gallery1707_2:
@@ -3667,6 +3681,9 @@ export const dict = {
 		nextPhoto: "Nächstes Foto",
 		prevPhoto: "Vorheriges Foto",
 		imageCounter: "Bild {current} von {total}",
+		lightboxAnnounceFormat: "Zeige Bild {current} von {total}: {caption}",
+		calendarBookedTitle: "Bereits gebucht",
+		calendarBookedAriaLabel: "{day} {month}, Gebucht",
 		gallery1707_1:
 			"Spektakulärer Blick auf das Karibische Meer vom Balkon in der oberen Etage.",
 		gallery1707_2:
@@ -4540,6 +4557,9 @@ export const dict = {
 		nextPhoto: "次の写真",
 		prevPhoto: "前の写真",
 		imageCounter: "写真 {current} / {total}",
+		lightboxAnnounceFormat: "写真 {current} / {total} を表示中: {caption}",
+		calendarBookedTitle: "予約済み",
+		calendarBookedAriaLabel: "{month} {day}日、予約済み",
 		gallery1707_1: "高層階のバルコニーから望むカリブ海の絶景。",
 		gallery1707_2:
 			"海風を感じながらモーニングコーヒーを楽しむ、居心地の良い場所。",

@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import React, { useState } from "react";
+import { CALENDAR_DAY_NAMES, CALENDAR_MONTH_NAMES } from "../constants/config";
 import { THEMES } from "../constants/theme";
 import type { CalendarWidgetProps } from "../types";
 
@@ -23,101 +24,6 @@ export const CalendarWidget = ({
 		viewDate.getMonth(),
 		1,
 	).getDay();
-
-	const monthNames = {
-		en: [
-			"January",
-			"February",
-			"March",
-			"April",
-			"May",
-			"June",
-			"July",
-			"August",
-			"September",
-			"October",
-			"November",
-			"December",
-		],
-		es: [
-			"Enero",
-			"Febrero",
-			"Marzo",
-			"Abril",
-			"Mayo",
-			"Junio",
-			"Julio",
-			"Agosto",
-			"Septiembre",
-			"Octubre",
-			"Noviembre",
-			"Diciembre",
-		],
-		fr: [
-			"Janvier",
-			"Février",
-			"Mars",
-			"Avril",
-			"Mai",
-			"Juin",
-			"Juillet",
-			"Août",
-			"Septembre",
-			"Octobre",
-			"Novembre",
-			"Décembre",
-		],
-		it: [
-			"Gennaio",
-			"Febbraio",
-			"Marzo",
-			"Aprile",
-			"Maggio",
-			"Giugno",
-			"Luglio",
-			"Agosto",
-			"Settembre",
-			"Octobre",
-			"Novembre",
-			"Dicembre",
-		],
-		de: [
-			"Januar",
-			"Februar",
-			"März",
-			"April",
-			"Mai",
-			"Juni",
-			"Juli",
-			"August",
-			"September",
-			"Oktober",
-			"November",
-			"Dezember",
-		],
-		ja: [
-			"1月",
-			"2月",
-			"3月",
-			"4月",
-			"5月",
-			"6月",
-			"7月",
-			"8月",
-			"9月",
-			"10月",
-			"11月",
-			"12月",
-		],
-	};
-	const dayNames = {
-		en: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"],
-		es: ["Do", "Lu", "Ma", "Mi", "Ju", "Vi", "Sa"],
-		fr: ["Di", "Lu", "Ma", "Me", "Je", "Vi", "Sa"],
-		it: ["Do", "Lu", "Ma", "Me", "Gi", "Ve", "Sa"],
-		de: ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"],
-		ja: ["日", "月", "火", "水", "木", "金", "土"],
-	};
 
 	const nextMonth = () => {
 		setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() + 1, 1));
@@ -160,7 +66,7 @@ export const CalendarWidget = ({
 				key={`day-${i}`}
 				disabled={isPast}
 				type="button"
-				onClick={() => onSelectDate && onSelectDate(thisDate)}
+				onClick={() => onSelectDate?.(thisDate)}
 				className={`calendar-day w-8 h-8 md:w-10 md:h-10 rounded-full flex items-center justify-center text-sm transition-all font-medium ${bgClass}`}
 			>
 				{i}
@@ -169,13 +75,7 @@ export const CalendarWidget = ({
 	}
 
 	return (
-		<div
-			className="w-full max-w-sm mx-auto select-none"
-			id="calendar-widget"
-			data-lang={lang}
-			data-month-names={JSON.stringify(monthNames)}
-			data-day-names={JSON.stringify(dayNames)}
-		>
+		<div className="w-full max-w-sm mx-auto select-none" id="calendar-widget">
 			<div className="flex items-center justify-between mb-4">
 				<button
 					id="btn-prev-month"
@@ -189,7 +89,8 @@ export const CalendarWidget = ({
 					id="month-label"
 					className={`font-bold text-lg ${theme.textColor}`}
 				>
-					{monthNames[lang][viewDate.getMonth()]} {viewDate.getFullYear()}
+					{CALENDAR_MONTH_NAMES[lang][viewDate.getMonth()]}{" "}
+					{viewDate.getFullYear()}
 				</div>
 				<button
 					id="btn-next-month"
@@ -201,7 +102,7 @@ export const CalendarWidget = ({
 				</button>
 			</div>
 			<div className="grid grid-cols-7 gap-1 mb-2">
-				{dayNames[lang].map((day) => (
+				{CALENDAR_DAY_NAMES[lang].map((day) => (
 					<div
 						key={day}
 						className={`text-center text-xs font-bold ${theme.calendarDayNamesHeader} py-2`}

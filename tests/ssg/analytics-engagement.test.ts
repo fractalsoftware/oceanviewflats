@@ -69,6 +69,18 @@ function runEngagementSandbox(options: AnalyticsEngagementHarnessOptions) {
 	const mainScript = options.includeMainJs
 		? fs.readFileSync(path.join(PUBLIC_DIR, "js", "main.js"), "utf-8")
 		: null;
+	const bookingScript =
+		options.includeMainJs &&
+		(options.pageConfig?.pageId === "Oceanview1707" ||
+			options.pageConfig?.pageId === "Oceanview1606")
+			? fs.readFileSync(path.join(PUBLIC_DIR, "js", "booking.js"), "utf-8")
+			: null;
+	const lightboxScript =
+		options.includeMainJs &&
+		(options.pageConfig?.pageId === "Oceanview1707" ||
+			options.pageConfig?.pageId === "Oceanview1606")
+			? fs.readFileSync(path.join(PUBLIC_DIR, "js", "lightbox.js"), "utf-8")
+			: null;
 
 	const winListeners: Record<string, ScrollListenerEntry[]> = {};
 	const docListeners: Record<
@@ -210,6 +222,12 @@ function runEngagementSandbox(options: AnalyticsEngagementHarnessOptions) {
 	vm.runInContext(analyticsScript, sandbox);
 	if (mainScript) {
 		vm.runInContext(mainScript, sandbox);
+	}
+	if (bookingScript) {
+		vm.runInContext(bookingScript, sandbox);
+	}
+	if (lightboxScript) {
+		vm.runInContext(lightboxScript, sandbox);
 	}
 
 	const triggerDomContentLoaded = () => {

@@ -213,7 +213,7 @@ pages.forEach((page) => {
 			lang,
 			assetPrefix,
 			apiBase,
-			...getClientExtraConfigForPage(page.id),
+			...getClientExtraConfigForPage(page.id, lang),
 			i18n: i18nSlice,
 		};
 

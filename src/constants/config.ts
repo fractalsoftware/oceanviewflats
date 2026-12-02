@@ -1,6 +1,31 @@
 import type { Lang } from "../types";
+import {
+	AIRBNB_URLS,
+	BOOKING_PENDING_PATHS,
+	BOOKING_SUCCESS_PATHS,
+	DEFAULT_MIN_STAY,
+	DEFAULT_PROPERTY_RATES_COP,
+	GUIDE_PAGE_PATHS,
+	LANGUAGES,
+	PRIVACY_POLICY_VERSION,
+	PROPERTY_CLEANING_FEES_COP,
+	type PropertyId,
+	REGISTRY_PAGE_PATHS,
+} from "./shared";
 
-export const LANGUAGES: readonly Lang[] = ["en", "es", "fr", "it", "de", "ja"];
+export {
+	AIRBNB_URLS,
+	BOOKING_PENDING_PATHS,
+	BOOKING_SUCCESS_PATHS,
+	DEFAULT_MIN_STAY,
+	DEFAULT_PROPERTY_RATES_COP,
+	GUIDE_PAGE_PATHS,
+	LANGUAGES,
+	PRIVACY_POLICY_VERSION,
+	PROPERTY_CLEANING_FEES_COP,
+	type PropertyId,
+	REGISTRY_PAGE_PATHS,
+};
 
 export const getCanonicalUrl = (
 	baseUrl: string,
@@ -17,11 +42,6 @@ export const getCanonicalUrl = (
 		? `${normalizedBase}/${pagePath.replace(/^\/+|\/+$/g, "")}`
 		: normalizedBase;
 	return lang === "en" ? `${dirBase}/` : `${dirBase}/${lang}.html`;
-};
-
-export const AIRBNB_URLS: Readonly<Record<PropertyId, string>> = {
-	"1707": "https://www.airbnb.com/rooms/1500108514798091235",
-	"1606": "https://www.airbnb.com/rooms/1584825560087571592",
 };
 
 export interface ExternalEntityUrlsConfig {
@@ -81,8 +101,6 @@ export const MERCADOPAGO_PUBLIC_KEY =
 	process.env.MERCADOPAGO_PUBLIC_KEY ||
 	"APP_USR-d820875d-6c1a-4f51-b997-7fc6f15779c6"; // Official MercadoPago Public Key (or Sandbox)
 
-export const PRIVACY_POLICY_VERSION = "2026-11";
-
 export const MINOR_DOC_TYPES = [
 	"Tarjeta de Identidad",
 	"Registro Civil",
@@ -122,42 +140,6 @@ export const CONTACT_PAGE_PATHS: Record<string, string> = {
 	ja: "contact/ja.html",
 };
 
-export const GUIDE_PAGE_PATHS: Record<string, string> = {
-	en: "guide/",
-	es: "guide/es.html",
-	fr: "guide/fr.html",
-	it: "guide/it.html",
-	de: "guide/de.html",
-	ja: "guide/ja.html",
-};
-
-export const REGISTRY_PAGE_PATHS: Record<string, string> = {
-	en: "registry/",
-	es: "registry/es.html",
-	fr: "registry/fr.html",
-	it: "registry/it.html",
-	de: "registry/de.html",
-	ja: "registry/ja.html",
-};
-
-export const BOOKING_SUCCESS_PATHS: Record<string, string> = {
-	en: "booking-success/",
-	es: "booking-success/es.html",
-	fr: "booking-success/fr.html",
-	it: "booking-success/it.html",
-	de: "booking-success/de.html",
-	ja: "booking-success/ja.html",
-};
-
-export const BOOKING_PENDING_PATHS: Record<string, string> = {
-	en: "booking-pending/",
-	es: "booking-pending/es.html",
-	fr: "booking-pending/fr.html",
-	it: "booking-pending/it.html",
-	de: "booking-pending/de.html",
-	ja: "booking-pending/ja.html",
-};
-
 export const HOME_PAGE_PATHS: Record<string, string> = {
 	en: "",
 	es: "es.html",
@@ -194,9 +176,100 @@ export const DESTINATION_GUIDES_HUB_PATHS: Record<string, string> = {
 	ja: "santa-marta/ja.html",
 };
 
-export const PROPERTY_CLEANING_FEES_COP: Record<PropertyId, number> = {
-	"1707": 100000,
-	"1606": 80000,
+export const CALENDAR_MONTH_NAMES: Record<Lang, readonly string[]> = {
+	en: [
+		"January",
+		"February",
+		"March",
+		"April",
+		"May",
+		"June",
+		"July",
+		"August",
+		"September",
+		"October",
+		"November",
+		"December",
+	],
+	es: [
+		"Enero",
+		"Febrero",
+		"Marzo",
+		"Abril",
+		"Mayo",
+		"Junio",
+		"Julio",
+		"Agosto",
+		"Septiembre",
+		"Octubre",
+		"Noviembre",
+		"Diciembre",
+	],
+	fr: [
+		"Janvier",
+		"Février",
+		"Mars",
+		"Avril",
+		"Mai",
+		"Juin",
+		"Juillet",
+		"Août",
+		"Septembre",
+		"Octobre",
+		"Novembre",
+		"Décembre",
+	],
+	it: [
+		"Gennaio",
+		"Febbraio",
+		"Marzo",
+		"Aprile",
+		"Maggio",
+		"Giugno",
+		"Luglio",
+		"Agosto",
+		"Settembre",
+		"Ottobre",
+		"Novembre",
+		"Dicembre",
+	],
+	de: [
+		"Januar",
+		"Februar",
+		"März",
+		"April",
+		"Mai",
+		"Juni",
+		"Juli",
+		"August",
+		"September",
+		"Oktober",
+		"November",
+		"Dezember",
+	],
+	ja: [
+		"1月",
+		"2月",
+		"3月",
+		"4月",
+		"5月",
+		"6月",
+		"7月",
+		"8月",
+		"9月",
+		"10月",
+		"11月",
+		"12月",
+	],
+};
+
+export const CALENDAR_DAY_NAMES: Record<Lang, readonly string[]> = {
+	en: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"],
+	es: ["Do", "Lu", "Ma", "Mi", "Ju", "Vi", "Sa"],
+	fr: ["Di", "Lu", "Ma", "Me", "Je", "Vi", "Sa"],
+	it: ["Do", "Lu", "Ma", "Me", "Gi", "Ve", "Sa"],
+	de: ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"],
+	ja: ["日", "月", "火", "水", "木", "金", "土"],
 };
 
 export const BUILDING_REGISTRATION_FEE_COP = 20000;
@@ -670,8 +743,6 @@ export const PLAYA_SALGUERO_LANDMARKS: readonly PlayaSalgueroLandmarkConfig[] =
 	];
 
 // #301 per-Property FAQ & verified review configs (shared with #303 JSON-LD)
-export type PropertyId = "1707" | "1606";
-
 export type PropertyFaq1707QKey =
 	| "faq1707Q1"
 	| "faq1707Q2"

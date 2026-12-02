@@ -1,6 +1,7 @@
 {
 	"compilerOptions": {
-		"target": "ES2022",
+		"target": "ES2023",
+		"lib": ["ES2023", "DOM", "DOM.Iterable"],
 		"module": "ESNext",
 		"moduleResolution": "bundler",
 		"jsx": "react-jsx",
@@ -11,6 +12,6 @@
 		"resolveJsonModule": true,
 		"noEmit": true
 	},
-	"include": ["src/**/*", "render.tsx", "vite.config.ts"],
+	"include": ["src/**/*", "scripts/**/*.ts", "render.tsx", "vite.config.ts"],
 	"exclude": ["node_modules", "dist", "vendor"]
 }
