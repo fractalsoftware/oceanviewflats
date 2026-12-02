@@ -6,7 +6,8 @@ namespace OceanViewFlats\Tests\Integration\Api;
 
 use OceanViewFlats\Domain\Fulfillment\InMemoryEmailSender;
 use OceanViewFlats\Domain\Payment\InMemoryPaymentGateway;
-use OceanViewFlats\Domain\Payment\WebhookSettlementProcessor;
+use OceanViewFlats\Domain\Reservation\ActorContext;
+use OceanViewFlats\Infrastructure\Reservation\ReservationLifecycleEngineFactory;
 use OceanViewFlats\Domain\Payment\WebhookSettlementResult;
 use OceanViewFlats\Tests\Support\PdoQueryAssertionsTrait;
 use PDO;
@@ -827,11 +828,11 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
         $gateway = new InMemoryPaymentGateway();
         $gateway->stagePaymentArray($paymentData);
 
-        $processor = WebhookSettlementProcessor::createDefault($this->pdo, [
-            'gateway' => $gateway,
-            'email_sender' => new InMemoryEmailSender(),
+        $engine = ReservationLifecycleEngineFactory::create($this->pdo, [
+            'paymentGateway' => $gateway,
+            'emailSender' => new InMemoryEmailSender(),
         ]);
-        $result = $processor->settlePayment($paymentId);
+        $result = $engine->reconcileWebhookPayment($paymentId, ActorContext::webhook());
 
         return [
             'exitCode' => $result->httpStatusCode < 500 ? 0 : 1,

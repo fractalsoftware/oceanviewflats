@@ -283,7 +283,10 @@ final class PdoReservationRepository implements ReservationRepositoryInterface
         int $standardHoldMinutes = Reservation::DEFAULT_STANDARD_HOLD_MINUTES,
         int $voucherHoldHours = Reservation::DEFAULT_VOUCHER_HOLD_HOURS
     ): Reservation {
-        $this->pdo->beginTransaction();
+        $alreadyInTransaction = $this->pdo->inTransaction();
+        if (!$alreadyInTransaction) {
+            $this->pdo->beginTransaction();
+        }
         try {
             $overlapping = $this->findOverlappingActive(
                 propertyId: $reservation->propertyId,
@@ -292,6 +295,7 @@ final class PdoReservationRepository implements ReservationRepositoryInterface
                 now: $now,
                 standardHoldMinutes: $standardHoldMinutes,
                 voucherHoldHours: $voucherHoldHours,
+                excludeReservationUid: $reservation->reservationUid,
                 forUpdate: true
             );
 
@@ -305,11 +309,29 @@ final class PdoReservationRepository implements ReservationRepositoryInterface
                 );
             }
 
+            $existing = $this->findByUid($reservation->reservationUid);
             $saved = $this->save($reservation);
-            $this->pdo->commit();
+
+            if (
+                $existing !== null
+                && $reservation->status === ReservationStatus::PENDING_PAYMENT
+            ) {
+                $stmt = $this->pdo->prepare('UPDATE `reservations` SET `created_at` = CURRENT_TIMESTAMP WHERE `reservation_uid` = :uid');
+                $stmt->execute([
+                    ':uid' => $reservation->reservationUid,
+                ]);
+                $refreshed = $this->findByUid($reservation->reservationUid);
+                if ($refreshed !== null) {
+                    $saved = $refreshed;
+                }
+            }
+
+            if (!$alreadyInTransaction) {
+                $this->pdo->commit();
+            }
             return $saved;
         } catch (\Throwable $e) {
-            if ($this->pdo->inTransaction()) {
+            if (!$alreadyInTransaction && $this->pdo->inTransaction()) {
                 $this->pdo->rollBack();
             }
             throw $e;

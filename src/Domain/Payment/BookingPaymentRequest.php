@@ -7,18 +7,6 @@ namespace OceanViewFlats\Domain\Payment;
 use JsonSerializable;
 use OceanViewFlats\Domain\Reservation\Reservation;
 use OceanViewFlats\Domain\Security\PiiMasker;
-use OceanViewFlats\Domain\Support\PathResolver;
-
-if (!function_exists('clean_input')) {
-    $utilsFile = PathResolver::resolveIfExists('api/utils.php');
-    if ($utilsFile !== null) {
-        require_once $utilsFile;
-    } else {
-        function clean_input(string $data): string {
-            return htmlspecialchars(trim(stripslashes($data)), ENT_QUOTES, 'UTF-8');
-        }
-    }
-}
 
 /**
  * Immutable typed Data Transfer Object representing a booking payment checkout request.
@@ -43,7 +31,8 @@ final class BookingPaymentRequest implements JsonSerializable
         public readonly ?string $clientIp = null,
         public readonly ?string $idempotencyKey = null,
         public readonly bool $privacyConsent = false,
-        public readonly ?string $privacyPolicyVersion = null
+        public readonly ?string $privacyPolicyVersion = null,
+        public readonly ?string $reservationUid = null
     ) {
     }
 
@@ -57,16 +46,16 @@ final class BookingPaymentRequest implements JsonSerializable
      */
     public static function fromArray(array $data, string $lang = 'en', ?string $clientIp = null): self
     {
-        $propertyId = clean_input((string) ($data['property_id'] ?? ''));
-        $checkIn = clean_input((string) ($data['check_in'] ?? ''));
-        $checkOut = clean_input((string) ($data['check_out'] ?? ''));
-        $guestName = clean_input((string) ($data['guest_name'] ?? ''));
-        $guestEmail = clean_input((string) ($data['guest_email'] ?? ($data['payer']['email'] ?? '')));
-        $guestPhone = clean_input((string) ($data['guest_phone'] ?? ''));
-        $paymentMethodId = clean_input((string) ($data['payment_method_id'] ?? ''));
+        $propertyId = self::sanitize((string) ($data['property_id'] ?? ''));
+        $checkIn = self::sanitize((string) ($data['check_in'] ?? ''));
+        $checkOut = self::sanitize((string) ($data['check_out'] ?? ''));
+        $guestName = self::sanitize((string) ($data['guest_name'] ?? ''));
+        $guestEmail = self::sanitize((string) ($data['guest_email'] ?? ($data['payer']['email'] ?? '')));
+        $guestPhone = self::sanitize((string) ($data['guest_phone'] ?? ''));
+        $paymentMethodId = self::sanitize((string) ($data['payment_method_id'] ?? ''));
 
         $token = isset($data['token']) && is_string($data['token']) && trim($data['token']) !== ''
-            ? clean_input($data['token'])
+            ? self::sanitize($data['token'])
             : null;
         if ($token === '') {
             $token = null;
@@ -78,7 +67,7 @@ final class BookingPaymentRequest implements JsonSerializable
         }
 
         $issuerId = isset($data['issuer_id']) && (is_string($data['issuer_id']) || is_numeric($data['issuer_id']))
-            ? clean_input((string) $data['issuer_id'])
+            ? self::sanitize((string) $data['issuer_id'])
             : null;
         if ($issuerId === '') {
             $issuerId = null;
@@ -86,9 +75,9 @@ final class BookingPaymentRequest implements JsonSerializable
 
         $idType = null;
         if (isset($data['payer']['identification']['type']) && is_string($data['payer']['identification']['type'])) {
-            $idType = clean_input($data['payer']['identification']['type']);
+            $idType = self::sanitize($data['payer']['identification']['type']);
         } elseif (isset($data['identification_type']) && is_string($data['identification_type'])) {
-            $idType = clean_input($data['identification_type']);
+            $idType = self::sanitize($data['identification_type']);
         }
         if ($idType === '') {
             $idType = null;
@@ -96,9 +85,9 @@ final class BookingPaymentRequest implements JsonSerializable
 
         $idNumber = null;
         if (isset($data['payer']['identification']['number']) && (is_string($data['payer']['identification']['number']) || is_numeric($data['payer']['identification']['number']))) {
-            $idNumber = clean_input((string) $data['payer']['identification']['number']);
+            $idNumber = self::sanitize((string) $data['payer']['identification']['number']);
         } elseif (isset($data['identification_number']) && (is_string($data['identification_number']) || is_numeric($data['identification_number']))) {
-            $idNumber = clean_input((string) $data['identification_number']);
+            $idNumber = self::sanitize((string) $data['identification_number']);
         }
         if ($idNumber === '') {
             $idNumber = null;
@@ -106,30 +95,38 @@ final class BookingPaymentRequest implements JsonSerializable
 
         $financialInstitution = null;
         if (isset($data['transaction_details']['financial_institution']) && is_string($data['transaction_details']['financial_institution'])) {
-            $financialInstitution = clean_input($data['transaction_details']['financial_institution']);
+            $financialInstitution = self::sanitize($data['transaction_details']['financial_institution']);
         } elseif (isset($data['financial_institution']) && is_string($data['financial_institution'])) {
-            $financialInstitution = clean_input($data['financial_institution']);
+            $financialInstitution = self::sanitize($data['financial_institution']);
         }
         if ($financialInstitution === '') {
             $financialInstitution = null;
         }
 
         $effectiveLang = isset($data['lang']) && is_string($data['lang']) && trim($data['lang']) !== ''
-            ? strtolower(clean_input($data['lang']))
-            : strtolower(clean_input($lang));
+            ? strtolower(self::sanitize($data['lang']))
+            : strtolower(self::sanitize($lang));
 
         $effectiveClientIp = isset($data['client_ip']) && is_string($data['client_ip']) && trim($data['client_ip']) !== ''
-            ? clean_input($data['client_ip'])
-            : ($clientIp !== null ? clean_input($clientIp) : null);
+            ? self::sanitize($data['client_ip'])
+            : ($clientIp !== null ? self::sanitize($clientIp) : null);
         if ($effectiveClientIp === '') {
             $effectiveClientIp = null;
         }
 
         $idempotencyKey = null;
         if (isset($data['idempotency_key']) && is_string($data['idempotency_key']) && trim($data['idempotency_key']) !== '') {
-            $idempotencyKey = clean_input($data['idempotency_key']);
+            $idempotencyKey = self::sanitize($data['idempotency_key']);
             if ($idempotencyKey === '') {
                 $idempotencyKey = null;
+            }
+        }
+
+        $reservationUid = null;
+        if (isset($data['reservation_uid']) && is_string($data['reservation_uid']) && trim($data['reservation_uid']) !== '') {
+            $reservationUid = self::sanitize($data['reservation_uid']);
+            if ($reservationUid === '') {
+                $reservationUid = null;
             }
         }
 
@@ -138,7 +135,7 @@ final class BookingPaymentRequest implements JsonSerializable
 
         $rawPolicyVersion = $data['privacy_policy_version'] ?? $data['privacyPolicyVersion'] ?? null;
         $privacyPolicyVersion = is_string($rawPolicyVersion) && trim($rawPolicyVersion) !== ''
-            ? clean_input($rawPolicyVersion)
+            ? self::sanitize($rawPolicyVersion)
             : ($privacyConsent ? Reservation::DEFAULT_PRIVACY_POLICY_VERSION : null);
         if ($privacyPolicyVersion === '') {
             $privacyPolicyVersion = $privacyConsent ? Reservation::DEFAULT_PRIVACY_POLICY_VERSION : null;
@@ -162,8 +159,14 @@ final class BookingPaymentRequest implements JsonSerializable
             clientIp: $effectiveClientIp,
             idempotencyKey: $idempotencyKey,
             privacyConsent: $privacyConsent,
-            privacyPolicyVersion: $privacyPolicyVersion
+            privacyPolicyVersion: $privacyPolicyVersion,
+            reservationUid: $reservationUid
         );
+    }
+
+    private static function sanitize(string $value): string
+    {
+        return htmlspecialchars(trim(stripslashes($value)), ENT_QUOTES, 'UTF-8');
     }
 
     /**
@@ -190,6 +193,7 @@ final class BookingPaymentRequest implements JsonSerializable
             'idempotency_key' => $this->idempotencyKey,
             'privacy_consent' => $this->privacyConsent,
             'privacy_policy_version' => $this->privacyPolicyVersion,
+            'reservation_uid' => $this->reservationUid,
         ];
     }
 

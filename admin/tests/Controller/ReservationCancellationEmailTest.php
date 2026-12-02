@@ -8,8 +8,8 @@ use Exception;
 use OceanViewFlats\Admin\Audit\AuditLogger;
 use OceanViewFlats\Admin\Controller\ReservationController;
 use OceanViewFlats\Admin\Http\Request;
-use OceanViewFlats\Admin\Service\InMemoryMercadoPagoRefundClient;
 use OceanViewFlats\Admin\Tests\Support\AdminDatabaseTestHelper;
+use OceanViewFlats\Domain\Payment\InMemoryPaymentGateway;
 use OceanViewFlats\Admin\Views\ViewRenderer;
 use OceanViewFlats\Domain\Fulfillment\CancellationEmailRenderer;
 use OceanViewFlats\Domain\Fulfillment\CancellationEmailRendererInterface;
@@ -41,7 +41,7 @@ final class ReservationCancellationEmailTest extends TestCase
     /** @var MockObject&ConfirmationEmailRendererInterface */
     private MockObject $confirmationEmailRenderer;
     private InMemoryEmailSender $emailSender;
-    private InMemoryMercadoPagoRefundClient $refundClient;
+    private InMemoryPaymentGateway $paymentGateway;
     private CancellationEmailRenderer $cancellationEmailRenderer;
     private GuestLifecycleFulfillmentServiceInterface $lifecycleService;
     private ReservationController $controller;
@@ -65,7 +65,7 @@ final class ReservationCancellationEmailTest extends TestCase
         $this->quoteEngine = $this->createMock(QuoteEngineInterface::class);
         $this->confirmationEmailRenderer = $this->createMock(ConfirmationEmailRendererInterface::class);
         $this->emailSender = new InMemoryEmailSender();
-        $this->refundClient = new InMemoryMercadoPagoRefundClient();
+        $this->paymentGateway = new InMemoryPaymentGateway();
         $this->cancellationEmailRenderer = new CancellationEmailRenderer('https://oceanviewflats.com');
 
         $this->lifecycleService = GuestLifecycleFulfillmentService::createDefault($this->pdo, [
@@ -85,7 +85,7 @@ final class ReservationCancellationEmailTest extends TestCase
             emailSender: $this->emailSender,
             lifecycleService: $this->lifecycleService,
             publicSiteUrl: 'https://oceanviewflats.com',
-            refundClient: $this->refundClient,
+            paymentGateway: $this->paymentGateway,
             cancellationEmailRenderer: $this->cancellationEmailRenderer,
             pdo: $this->pdo
         );
@@ -282,7 +282,7 @@ final class ReservationCancellationEmailTest extends TestCase
             emailSender: $this->emailSender,
             lifecycleService: $this->lifecycleService,
             publicSiteUrl: 'https://oceanviewflats.com',
-            refundClient: $this->refundClient,
+            paymentGateway: $this->paymentGateway,
             cancellationEmailRenderer: $mockRenderer,
             pdo: $this->pdo
         );

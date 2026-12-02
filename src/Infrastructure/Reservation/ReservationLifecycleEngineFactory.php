@@ -4,18 +4,21 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Infrastructure\Reservation;
 
-use OceanViewFlats\Admin\Service\MercadoPagoRefundClientInterface;
 use OceanViewFlats\Domain\Fulfillment\BookingFulfillment;
 use OceanViewFlats\Domain\Fulfillment\BookingFulfillmentInterface;
+use OceanViewFlats\Domain\Fulfillment\CancellationEmailRenderer;
 use OceanViewFlats\Domain\Fulfillment\CancellationEmailRendererInterface;
+use OceanViewFlats\Domain\Fulfillment\DirectHoldEmailRendererInterface;
 use OceanViewFlats\Domain\Fulfillment\EmailSenderInterface;
+use OceanViewFlats\Domain\Fulfillment\PhpMailSender;
+use OceanViewFlats\Domain\Payment\MercadoPagoPaymentGateway;
+use OceanViewFlats\Domain\Payment\PaymentGatewayInterface;
+use OceanViewFlats\Domain\Payment\PendingPaymentEmailRendererInterface;
 use OceanViewFlats\Domain\Quote\QuoteEngine;
 use OceanViewFlats\Domain\Quote\QuoteEngineInterface;
-use OceanViewFlats\Domain\Reservation\InMemoryReservationRepository;
 use OceanViewFlats\Domain\Reservation\MaintenanceBlockSourceInterface;
 use OceanViewFlats\Domain\Reservation\Port\AuditPort;
 use OceanViewFlats\Domain\Reservation\Port\LifecycleEventPublisherPort;
-use OceanViewFlats\Domain\Reservation\Port\PaymentRefundPort;
 use OceanViewFlats\Domain\Reservation\Port\ReservationPersistencePort;
 use OceanViewFlats\Domain\Reservation\ReservationLedger;
 use OceanViewFlats\Domain\Reservation\ReservationLedgerInterface;
@@ -28,7 +31,7 @@ use PDO;
 
 /**
  * Infrastructure factory for composing ReservationLifecycleEngine with production
- * or in-memory adapters, preventing Hexagonal architecture port boundary inversion.
+ * or in-memory adapters, preserving strict downward Hexagonal dependencies.
  */
 final class ReservationLifecycleEngineFactory
 {
@@ -50,16 +53,19 @@ final class ReservationLifecycleEngineFactory
                 ? new PdoReservationPersistenceAdapter($pdo, $repository)
                 : new InMemoryReservationPersistenceAdapter([], $repository));
 
-        $paymentRefund = isset($options['paymentRefundPort']) && $options['paymentRefundPort'] instanceof PaymentRefundPort
-            ? $options['paymentRefundPort']
-            : new MercadoPagoPaymentRefundAdapter(
-                isset($options['mpRefundClient']) && $options['mpRefundClient'] instanceof MercadoPagoRefundClientInterface
-                    ? $options['mpRefundClient']
-                    : null,
-                isset($options['mpAccessToken']) && is_string($options['mpAccessToken'])
-                    ? $options['mpAccessToken']
-                    : null
-            );
+        $paymentGateway = null;
+        if (isset($options['paymentGateway']) && $options['paymentGateway'] instanceof PaymentGatewayInterface) {
+            $paymentGateway = $options['paymentGateway'];
+        } elseif (isset($options['gateway']) && $options['gateway'] instanceof PaymentGatewayInterface) {
+            $paymentGateway = $options['gateway'];
+        }
+
+        if ($paymentGateway === null) {
+            $accessToken = isset($options['mpAccessToken']) && is_string($options['mpAccessToken'])
+                ? $options['mpAccessToken']
+                : self::resolveMercadoPagoAccessToken();
+            $paymentGateway = new MercadoPagoPaymentGateway($accessToken);
+        }
 
         $audit = isset($options['auditPort']) && $options['auditPort'] instanceof AuditPort
             ? $options['auditPort']
@@ -67,23 +73,58 @@ final class ReservationLifecycleEngineFactory
                 ? new PdoAuditAdapter($pdo)
                 : new InMemoryAuditAdapter());
 
-        $emailSender = isset($options['emailSender']) && $options['emailSender'] instanceof EmailSenderInterface
-            ? $options['emailSender']
+        $publicSiteUrl = isset($options['publicSiteUrl']) && is_string($options['publicSiteUrl'])
+            ? $options['publicSiteUrl']
+            : self::resolvePublicSiteUrl();
+
+        $hostNotificationEmail = isset($options['hostNotificationEmail']) && is_string($options['hostNotificationEmail'])
+            ? $options['hostNotificationEmail']
             : null;
+
+        $emailSender = null;
+        if (isset($options['emailSender']) && $options['emailSender'] instanceof EmailSenderInterface) {
+            $emailSender = $options['emailSender'];
+        } elseif (isset($options['email_sender']) && $options['email_sender'] instanceof EmailSenderInterface) {
+            $emailSender = $options['email_sender'];
+        }
+
+        $effectiveEmailSender = $emailSender ?? new PhpMailSender();
 
         $bookingFulfillment = isset($options['bookingFulfillment']) && $options['bookingFulfillment'] instanceof BookingFulfillmentInterface
             ? $options['bookingFulfillment']
-            : BookingFulfillment::createDefault(emailSender: $emailSender);
+            : BookingFulfillment::createDefault(
+                hostEmail: $hostNotificationEmail,
+                emailSender: $effectiveEmailSender
+            );
+
+        $cancellationRenderer = isset($options['cancellationRenderer']) && $options['cancellationRenderer'] instanceof CancellationEmailRendererInterface
+            ? $options['cancellationRenderer']
+            : new CancellationEmailRenderer($publicSiteUrl);
+
+        $directHoldRenderer = isset($options['directHoldRenderer']) && $options['directHoldRenderer'] instanceof DirectHoldEmailRendererInterface
+            ? $options['directHoldRenderer']
+            : null;
+
+        $pendingPaymentRenderer = isset($options['pendingPaymentRenderer']) && $options['pendingPaymentRenderer'] instanceof PendingPaymentEmailRendererInterface
+            ? $options['pendingPaymentRenderer']
+            : null;
+
+        /** @var array<string, array<string, mixed>>|null $translations */
+        $translations = isset($options['translations']) && is_array($options['translations'])
+            ? $options['translations']
+            : null;
 
         $eventPublisher = isset($options['eventPublisherPort']) && $options['eventPublisherPort'] instanceof LifecycleEventPublisherPort
             ? $options['eventPublisherPort']
             : new TransactionalLifecycleEventPublisherAdapter(
-                cancellationRenderer: isset($options['cancellationRenderer']) && $options['cancellationRenderer'] instanceof CancellationEmailRendererInterface
-                    ? $options['cancellationRenderer']
-                    : null,
-                emailSender: $emailSender,
+                cancellationRenderer: $cancellationRenderer,
+                emailSender: $effectiveEmailSender,
                 bookingFulfillment: $bookingFulfillment,
-                auditPort: $audit
+                auditPort: $audit,
+                directHoldRenderer: $directHoldRenderer,
+                pendingPaymentRenderer: $pendingPaymentRenderer,
+                hostNotificationEmail: $hostNotificationEmail,
+                translations: $translations
             );
 
         $cacheDir = isset($options['cacheDir']) && is_string($options['cacheDir']) ? $options['cacheDir'] : null;
@@ -109,11 +150,37 @@ final class ReservationLifecycleEngineFactory
 
         return new ReservationLifecycleEngine(
             persistencePort: $persistence,
-            paymentRefundPort: $paymentRefund,
+            paymentGateway: $paymentGateway,
             eventPublisherPort: $eventPublisher,
             auditPort: $audit,
             ledger: $ledger,
-            quoteEngine: $quoteEngine
+            quoteEngine: $quoteEngine,
+            publicSiteUrl: $publicSiteUrl,
+            translations: $translations
         );
+    }
+
+    private static function resolveMercadoPagoAccessToken(): string
+    {
+        $raw = $_ENV['MERCADOPAGO_ACCESS_TOKEN']
+            ?? $_SERVER['MERCADOPAGO_ACCESS_TOKEN']
+            ?? getenv('MERCADOPAGO_ACCESS_TOKEN')
+            ?: '';
+
+        return is_string($raw) ? trim($raw) : '';
+    }
+
+    private static function resolvePublicSiteUrl(): string
+    {
+        $raw = $_ENV['PUBLIC_SITE_URL']
+            ?? $_SERVER['PUBLIC_SITE_URL']
+            ?? getenv('PUBLIC_SITE_URL')
+            ?: '';
+
+        if (is_string($raw) && trim($raw) !== '') {
+            return rtrim(trim($raw), '/');
+        }
+
+        return 'https://oceanviewflats.com';
     }
 }

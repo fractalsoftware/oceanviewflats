@@ -20,7 +20,8 @@ final class CancellationRequest
         public readonly bool $dispatchGatewayRefund = true,
         public readonly ?string $externalRefundId = null,
         ?float $refundAmountCop = null,
-        public readonly ?string $idempotencyKey = null
+        public readonly ?string $idempotencyKey = null,
+        public readonly bool $recordRefundItem = true
     ) {
         $this->refundAmountCop = $refundAmountCop ?? $refundInstruction?->amountCop;
         if ($refundInstruction !== null) {

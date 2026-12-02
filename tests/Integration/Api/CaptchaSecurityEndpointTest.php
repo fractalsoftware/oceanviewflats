@@ -349,11 +349,7 @@ final class CaptchaSecurityEndpointTest extends TestCase
         $this->assertSame(400, $expiredTokenRes['httpCode']);
         $this->assertFalse($expiredTokenRes['json']['success'] ?? true);
 
-        // Step 5: Valid payment_token succeeds once (HTTP 200)
-        // Clear pending hold first so InMemoryPaymentGateway checkout in payment.php can acquire the clean dates
-        $pdo = new PDO('sqlite:' . $this->dbPath);
-        $pdo->exec("DELETE FROM reservations WHERE reservation_uid = " . $pdo->quote($reservationUid));
-
+        // Step 5: Valid payment_token settles the held reservation in place (HTTP 200)
         $payOk = $this->invokePaymentPost([], [
             'reservation_uid' => $reservationUid,
             'payment_token' => $paymentToken,
@@ -363,6 +359,7 @@ final class CaptchaSecurityEndpointTest extends TestCase
         ]);
         $this->assertSame(200, $payOk['httpCode'], $payOk['stdout']);
         $this->assertTrue($payOk['json']['success'] ?? false);
+        $this->assertSame($reservationUid, $payOk['json']['reservation_code'] ?? null);
 
         // Step 6: Replaying the same payment_token a second time must fail with 400 and never mint a replacement token
         $payReplay = $this->invokePaymentPost([], [

@@ -24,7 +24,8 @@ final class DirectHoldRequest
         public readonly ?DraftPaymentDetails $payment = null,
         public readonly ?string $privacyPolicyVersion = null,
         public readonly ?DateTimeImmutable $privacyConsentAt = null,
-        public readonly ?string $privacyConsentIp = null
+        public readonly ?string $privacyConsentIp = null,
+        public readonly bool $sendHoldEmail = false
     ) {
     }
 
@@ -41,7 +42,8 @@ final class DirectHoldRequest
         ?DraftPaymentDetails $payment = null,
         ?string $privacyPolicyVersion = null,
         ?DateTimeImmutable $privacyConsentAt = null,
-        ?string $privacyConsentIp = null
+        ?string $privacyConsentIp = null,
+        bool $sendHoldEmail = false
     ): self {
         return new self(
             $propertyId,
@@ -56,7 +58,8 @@ final class DirectHoldRequest
             $payment,
             $privacyPolicyVersion,
             $privacyConsentAt,
-            $privacyConsentIp
+            $privacyConsentIp,
+            $sendHoldEmail
         );
     }
 }

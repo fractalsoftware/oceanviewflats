@@ -18,6 +18,11 @@ interface ReservationPersistencePort
     public function getReservation(string $reservationUid): ?Reservation;
 
     /**
+     * Retrieves a reservation by its external payment gateway transaction ID.
+     */
+    public function findByPaymentId(string $paymentId): ?Reservation;
+
+    /**
      * Persists a reservation entity (insert or update).
      */
     public function save(Reservation $reservation): Reservation;
@@ -37,6 +42,25 @@ interface ReservationPersistencePort
      * @param array<string, mixed> $data
      */
     public function recordRefund(array $data): void;
+
+    /**
+     * Checks whether a refund entry already exists (for idempotent webhook reconciliation).
+     */
+    public function hasRefund(
+        string $reservationUid,
+        ?string $mercadopagoRefundId = null,
+        ?string $source = null
+    ): bool;
+
+    /**
+     * Looks up a previously processed gateway payment ID by Idempotency Key.
+     */
+    public function findPaymentIdByIdempotencyKey(string $key): ?string;
+
+    /**
+     * Records a processed Idempotency Key → payment ID mapping.
+     */
+    public function recordIdempotencyKey(string $key, string $paymentId): void;
 
     /**
      * Executes the given callable within a database transaction.

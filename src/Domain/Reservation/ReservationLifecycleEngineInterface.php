@@ -4,10 +4,15 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Domain\Reservation;
 
+use OceanViewFlats\Domain\Payment\BookingPaymentRequest;
+use OceanViewFlats\Domain\Payment\BookingPaymentResult;
+use OceanViewFlats\Domain\Payment\WebhookSettlementResult;
+
 /**
  * Authoritative Reservation Lifecycle Engine domain contract.
  * Encapsulates all lifecycle state invariants, calendar availability,
- * quote computation, channel block absorption, and refund orchestration.
+ * quote computation, direct checkout settlement, webhook reconciliation,
+ * channel block absorption, and refund orchestration (ADR 0011).
  */
 interface ReservationLifecycleEngineInterface
 {
@@ -29,6 +34,24 @@ interface ReservationLifecycleEngineInterface
      * @throws InvalidReservationStateException If state transition is invalid.
      */
     public function confirmOrRecord(ReservationDraft $draft): ReservationResult;
+
+    /**
+     * Orchestrates Direct Reservation payment checkout (Instant Settlement or Asynchronous Settlement).
+     * Reuses an existing Pending Reservation when reservation_uid is supplied, enforces idempotency,
+     * validates calendar availability and authoritative Quote (COP), dispatches payment to the
+     * unified payment gateway port, and transitions reservation state atomically.
+     */
+    public function settleDirectCheckout(BookingPaymentRequest $request): BookingPaymentResult;
+
+    /**
+     * Reconciles an asynchronous payment or refund notification from Mercado Pago.
+     * Enforces Resurrection Defense, idempotency, settlement currency/amount integrity,
+     * and full/partial refund ledger synchronization without raw SQL outside ports.
+     */
+    public function reconcileWebhookPayment(
+        string $paymentId,
+        ?ActorContext $actor = null
+    ): WebhookSettlementResult;
 
     /**
      * Side-effect-free dry-run calculating refundable balance, elapsed days, and

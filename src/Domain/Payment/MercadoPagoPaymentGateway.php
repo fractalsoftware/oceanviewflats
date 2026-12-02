@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace OceanViewFlats\Domain\Payment;
 
 use JsonException;
+use OceanViewFlats\Domain\Reservation\GatewayRefundException;
+use OceanViewFlats\Domain\Reservation\RefundReceipt;
 
 /**
  * Production cURL HTTP adapter for Mercado Pago Payment Gateway.
  * Endpoints:
  * - POST /v1/payments (Create payment)
  * - GET  /v1/payments/{id} (Fetch payment details)
+ * - POST /v1/payments/{id}/refunds (Issue payment refund)
  */
 final class MercadoPagoPaymentGateway implements PaymentGatewayInterface
 {
@@ -147,6 +150,138 @@ final class MercadoPagoPaymentGateway implements PaymentGatewayInterface
             $errorType,
             $decoded
         );
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function issueRefund(string $paymentId, float $amountCop, string $idempotencyKey): RefundReceipt
+    {
+        $cleanPaymentId = trim($paymentId);
+        if ($cleanPaymentId === '') {
+            throw GatewayRefundException::forPayment(
+                $paymentId,
+                $amountCop,
+                self::formatRefundErrorMessage('Payment ID cannot be empty', 400, 'invalid_payment_id')
+            );
+        }
+
+        $cleanIdempotencyKey = trim($idempotencyKey);
+        if ($cleanIdempotencyKey === '') {
+            throw GatewayRefundException::forPayment(
+                $cleanPaymentId,
+                $amountCop,
+                self::formatRefundErrorMessage('Idempotency key cannot be empty', 400, 'missing_idempotency_key')
+            );
+        }
+
+        $cleanToken = trim($this->accessToken);
+        if ($cleanToken === '') {
+            throw GatewayRefundException::forPayment(
+                $cleanPaymentId,
+                $amountCop,
+                self::formatRefundErrorMessage('Mercado Pago access token is missing or unconfigured', 500, 'missing_access_token')
+            );
+        }
+
+        $url = rtrim($this->baseUrl, '/') . '/v1/payments/' . rawurlencode($cleanPaymentId) . '/refunds';
+
+        $payload = [];
+        if ($amountCop > 0.0) {
+            $payload['amount'] = round($amountCop, 2);
+        }
+
+        try {
+            $jsonPayload = !empty($payload) ? json_encode($payload, JSON_THROW_ON_ERROR) : '{}';
+        } catch (JsonException $e) {
+            throw GatewayRefundException::forPayment(
+                $cleanPaymentId,
+                $amountCop,
+                self::formatRefundErrorMessage('Failed to serialize refund payload: ' . $e->getMessage(), 400, 'json_encode_error'),
+                $e
+            );
+        }
+
+        $headers = [
+            'Authorization: Bearer ' . $cleanToken,
+            'X-Idempotency-Key: ' . $cleanIdempotencyKey,
+            'Content-Type: application/json',
+            'Accept: application/json',
+            'User-Agent: OceanViewFlats-PaymentGateway/1.0',
+        ];
+
+        try {
+            [$httpCode, $responseBody] = $this->executeHttpRequest('POST', $url, $headers, $jsonPayload);
+        } catch (PaymentGatewayException $e) {
+            throw GatewayRefundException::forPayment(
+                $cleanPaymentId,
+                $amountCop,
+                self::formatRefundErrorMessage($e->getMessage(), $e->httpCode, $e->errorType),
+                $e
+            );
+        }
+
+        try {
+            $decoded = $this->decodeResponseBody($responseBody);
+        } catch (PaymentGatewayException) {
+            $decoded = ['raw' => $responseBody];
+        }
+
+        if ($httpCode >= 200 && $httpCode < 300 && isset($decoded['id'])) {
+            $normalizedRaw = [
+                'id' => $decoded['id'],
+                'payment_id' => $decoded['payment_id'] ?? $cleanPaymentId,
+                'amount' => (float) ($decoded['amount'] ?? ($amountCop > 0.0 ? $amountCop : 0.0)),
+                'status' => (string) ($decoded['status'] ?? 'approved'),
+                'date_created' => (string) ($decoded['date_created'] ?? date('c')),
+            ];
+
+            return new RefundReceipt(
+                refundId: (string) $normalizedRaw['id'],
+                paymentId: (string) $normalizedRaw['payment_id'],
+                amountCop: (float) $normalizedRaw['amount'],
+                status: (string) $normalizedRaw['status'],
+                idempotencyKey: $cleanIdempotencyKey,
+                rawResponse: $normalizedRaw
+            );
+        }
+
+        $errorMessage = $this->extractErrorMessage($decoded, $httpCode, 'Gateway returned HTTP ' . $httpCode);
+        $errorCode = isset($decoded['error']) && is_string($decoded['error']) ? $decoded['error'] : null;
+
+        throw GatewayRefundException::forPayment(
+            $cleanPaymentId,
+            $amountCop,
+            self::formatRefundErrorMessage($errorMessage, $httpCode, $errorCode)
+        );
+    }
+
+    /**
+     * Maps Mercado Pago refund HTTP / error codes to operator-friendly diagnostic text.
+     */
+    public static function formatRefundErrorMessage(string $message, int $statusCode, ?string $errorCode = null): string
+    {
+        if ($statusCode === 428 || $errorCode === 'insufficient_money_for_refund') {
+            return 'Mercado Pago Error: Insufficient merchant balance to issue this refund. Please deposit funds or collect a balance before retrying.';
+        }
+
+        if ($statusCode === 422 || $errorCode === 'refund_period_exceeded') {
+            return 'Mercado Pago Error: The refund window for this payment has expired. Coordinate a manual wire transfer instead.';
+        }
+
+        if ($statusCode === 409 || $errorCode === 'active_dispute') {
+            return 'Mercado Pago Error: This payment is locked due to an active chargeback or dispute. Resolve the dispute in Mercado Pago first.';
+        }
+
+        if ($statusCode === 404 || $errorCode === 'payment_not_found') {
+            return 'Mercado Pago Error: Payment ID was not found on Mercado Pago.';
+        }
+
+        if ($statusCode === 0 || $statusCode === 504 || $errorCode === 'network_timeout') {
+            return 'Mercado Pago Network Error: Connection timed out or gateway unreachable. Please retry.';
+        }
+
+        return 'Mercado Pago Gateway Error: ' . $message;
     }
 
     /**

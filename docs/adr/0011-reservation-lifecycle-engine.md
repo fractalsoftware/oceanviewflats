@@ -20,33 +20,39 @@ We establish an authoritative, deep **Reservation Lifecycle Engine** (`Reservati
 ┌────────────────────────────────────────────────────────────────────────────────┐
 │                   ReservationLifecycleEngine (Public Seam)                     │
 │                                                                                │
-│  holdDirect()     confirmOrRecord()     cancel()     previewCancellation()     │
+│  holdDirect()    confirmOrRecord()    settleDirectCheckout()                   │
+│  reconcileWebhookPayment()    previewCancellation()    cancel()                │
 └──────────────────────────────────────┬─────────────────────────────────────────┘
                                        │ Coordinates:
      ┌─────────────────────────────────┼────────────────────────────────┐
      ▼                                 ▼                                ▼
-[Authoritative Quote]        [PaymentRefundPort]             [ReservationPersistencePort]
-- Dynamic night rates        - Mercado Pago client           - Atomic hold locks (FOR UPDATE)
-- Mandatory Cleaning Fee     - Deterministic idempotency     - State machine validation
-- Seasonal minimum stay      - Pre-DB commit dispatch        - Terminal status defense
+[Authoritative Quote]        [PaymentGatewayInterface]       [ReservationPersistencePort]
+- Dynamic night rates        - Mercado Pago capture/get      - Atomic hold locks (FOR UPDATE)
+- Mandatory Cleaning Fee     - Pre-DB commit refunds         - Idempotency key persistence
+- Seasonal minimum stay      - Deterministic idempotency     - Idempotent refund ledger sync
      │                                 │                                │
      ▼                                 ▼                                ▼
 [Channel Absorption]        [AuditPort]                     [LifecycleEventPublisherPort]
-- Ephemeral iCal checks      - Immutable admin audit logs    - Guest confirmation emails
-- ADR 0007 Airbnb absorption - Attribution tracking          - Cancellation notifications
+- Ephemeral iCal checks      - Immutable admin audit logs    - Hold receipt & pending emails
+- ADR 0007 Airbnb absorption - Attribution tracking          - Confirmation & cancellation emails
 ```
 
 ### 1. Unified Domain Interface (`ReservationLifecycleEngineInterface`)
 
-The public interface replaces scattered procedural orchestration with four cohesive entry points:
+The public interface replaces scattered procedural orchestration (`BookingPaymentProcessor`, `WebhookSettlementProcessor`, and inline endpoint email scripts) with six cohesive entry points:
 
 ```php
 namespace OceanViewFlats\Domain\Reservation;
 
+use OceanViewFlats\Domain\Payment\BookingPaymentRequest;
+use OceanViewFlats\Domain\Payment\BookingPaymentResult;
+use OceanViewFlats\Domain\Payment\WebhookSettlementResult;
+
 interface ReservationLifecycleEngineInterface
 {
     /**
-     * Places a temporary concurrency-safe hold for direct web checkout.
+     * Places a temporary concurrency-safe hold for direct web checkout
+     * and dispatches localized hold-receipt notifications when requested.
      */
     public function holdDirect(DirectHoldRequest $request): DirectHoldResult;
 
@@ -56,6 +62,21 @@ interface ReservationLifecycleEngineInterface
      * authoritative Quote calculation (COP), and access credential allocation.
      */
     public function confirmOrRecord(ReservationDraft $draft): ReservationResult;
+
+    /**
+     * Direct Reservation checkout seam: settles an existing Pending Reservation by
+     * reservation_uid (or creates a new one), enforces Idempotency Key replay protection,
+     * dispatches payment to the unified payment gateway port, promotes Instant Settlement
+     * to Confirmed Reservation, or extends Asynchronous Settlement holds (Cash Voucher / PSE).
+     */
+    public function settleDirectCheckout(BookingPaymentRequest $request): BookingPaymentResult;
+
+    /**
+     * Asynchronous webhook reconciliation seam: fetches authoritative payment state from
+     * Mercado Pago, enforces Resurrection Defense and COP/amount integrity, confirms approved
+     * holds, and reconciles full/partial refunds through persistence and audit ports.
+     */
+    public function reconcileWebhookPayment(string $paymentId, ?ActorContext $actor = null): WebhookSettlementResult;
 
     /**
      * Side-effect-free dry-run calculating refundable balance, elapsed days, and
@@ -76,38 +97,41 @@ interface ReservationLifecycleEngineInterface
 The engine owns all business logic and orchestration, interacting with infrastructure strictly through four explicit ports:
 
 1. **`ReservationPersistencePort`** (`Local-substitutable`):
-   - Handles atomic concurrency holds (`holdAtomic`), state retrieval, and atomic database transaction execution (`executeInTransaction`).
+   - Handles atomic concurrency holds (`holdAtomic`, self-excluding the held `reservation_uid`), state retrieval (`getReservation`, `findByPaymentId`), `Idempotency Key` tracking (`findPaymentIdByIdempotencyKey`, `recordIdempotencyKey`), idempotent refund ledger tracking (`recordRefund`, `hasRefund`), and database transaction execution (`executeInTransaction`).
    - Production adapter: `PdoReservationPersistenceAdapter`.
    - Test adapter: `InMemoryReservationPersistenceAdapter`.
-2. **`PaymentRefundPort`** (`True external`):
-   - Dispatches monetary refunds to the external payment gateway (`issueRefund(string $paymentId, float $amountCop, string $idempotencyKey): RefundReceipt`).
-   - Production adapter: `MercadoPagoPaymentRefundAdapter`.
-   - Test adapter: `InMemoryPaymentRefundAdapter` (supports simulated approvals, declines, network timeouts).
+2. **`PaymentGatewayInterface`** (`True external`):
+   - Unified Mercado Pago gateway seam owning payment capture (`createPayment`), authoritative status/refund retrieval (`getPayment`), and pre-transaction monetary refunds (`issueRefund`) using `MERCADOPAGO_ACCESS_TOKEN` and `CurlSecurityOptions` — eliminating duplicate refund HTTP clients and upward imports into `admin/src/`.
+   - Production adapter: `MercadoPagoPaymentGateway`.
+   - Test adapter: `InMemoryPaymentGateway` (supports simulated approvals, declines, pending vouchers/PSE, webhook payloads, and refund failures).
 3. **`LifecycleEventPublisherPort`** (`Remote but owned`):
-   - Publishes domain lifecycle events post-commit (`ReservationConfirmedEvent`, `ReservationCancelledEvent`).
-   - Production adapter: `QueuedEventPublisherAdapter` / `TransactionalEmailPublisherAdapter`.
-   - Test adapter: `InMemoryEventPublisherAdapter`.
+   - Publishes post-commit domain lifecycle events (`DirectHoldCreatedEvent`, `PendingPaymentCreatedEvent`, `ReservationConfirmedEvent`, `ReservationCancelledEvent`).
+   - Production adapter: `TransactionalLifecycleEventPublisherAdapter`.
+   - Test adapter: `InMemoryLifecycleEventPublisherAdapter`.
 4. **`AuditPort`** (`Local-substitutable`):
-   - Records immutable administrative audit entries capturing actor identity, IP, user-agent, and before/after state diffs.
+   - Records immutable administrative and webhook audit entries capturing actor identity, IP, user-agent, and before/after state diffs.
    - Production adapter: `PdoAuditAdapter`.
    - Test adapter: `InMemoryAuditAdapter`.
 
 ### 3. Core Invariants Enforced at the Seam
 
-1. **Pre-Transaction Gateway Refund Dispatch**:
+1. **Two-Step `Direct Reservation` Hold Continuity**:
+   - `book-request.php` secures a `Pending Reservation` via `holdDirect()` and issues a stay-bound `payment_token`.
+   - `payment.php` delegates to `settleDirectCheckout()` carrying `reservation_uid`: the engine promotes the held reservation in place on `Instant Settlement`, updates its `Payment Method` and refreshes the `Voucher Hold Window` on `Asynchronous Settlement`, preserves the hold on declined payment attempts so the `Primary Guest` can retry, re-checks availability (excluding only the held `reservation_uid`) if the hold expired, and fails closed on terminal states or property/date mismatches.
+2. **Pre-Transaction Gateway Refund Dispatch**:
    - Any external Gateway Refund (Mercado Pago) MUST be executed **BEFORE** acquiring the local database transaction lock.
-   - A deterministic `Idempotency Key` (`ref_{reservationUid}_{amountCop}_{timestamp}`) protects against duplicate charges.
+   - A deterministic `Idempotency Key` (`ref_{reservationUid}_{amountCop}`) protects against duplicate refunds.
    - If the gateway fails or times out, the local database remains unmutated; database row locks are never held across external network hops.
-2. **Channel Block Absorption ([ADR 0007](0007-external-platform-reservations-and-guest-onboarding.md))**:
+3. **Channel Block Absorption ([ADR 0007](0007-external-platform-reservations-and-guest-onboarding.md))**:
    - Availability validation blocks conflicting reservations, active holds, and maintenance blocks.
    - When onboarding an External Reservation originating from Airbnb, overlapping ephemeral Channel Blocks from 'airbnb' are absorbed rather than reported as conflicts.
-3. **Resurrection Defense & Terminal States**:
+4. **Resurrection Defense & Terminal States**:
    - `CANCELLED` and `CONCLUDED` ([ADR 0009](0009-concluded-reservation-credential-and-metadata-redaction.md)) are strictly terminal.
    - Delayed asynchronous webhooks (e.g. late Mercado Pago IPN approvals) are rejected and logged to prevent resurrecting voided or departed stays.
-4. **Statutory Access Credential Shielding ([ADR 0001](0001-mandatory-registry-before-access.md))**:
+5. **Statutory Access Credential Shielding ([ADR 0001](0001-mandatory-registry-before-access.md))**:
    - Access Credentials (door PINs) are generated at confirmation but strictly suppressed from guest communications until statutory Guest Registry verification is submitted.
-5. **Eradication of the 26-Argument Constructor**:
-   - External callers never instantiate `Reservation` directly. Intention-revealing parameter DTOs (`ReservationDraft::direct()`, `ReservationDraft::manual()`, `ReservationDraft::external()`, `CancellationRequest`) cleanly encapsulate caller parameters.
+6. **Eradication of the 26-Argument Constructor & Procedural Bypasses**:
+   - External callers never instantiate `Reservation` directly, never run raw SQL for webhook refunds, and never format HTML hold/pending emails inside HTTP endpoints. Intention-revealing DTOs (`DirectHoldRequest`, `BookingPaymentRequest`, `ReservationDraft`, `CancellationRequest`) cleanly encapsulate caller parameters.
 
 ---
 

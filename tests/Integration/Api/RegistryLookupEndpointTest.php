@@ -43,13 +43,13 @@ $pdo->exec("CREATE TABLE reservations (
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP
 )");
 $pdo->exec("INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, registry_completed, door_code, created_at)
-    VALUES ('res-man-pending1', '1606', 'Pending User', 'pending@example.com', '+573001112233', '2026-11-20', '2026-11-23', 1500000, 'pending_payment', 0, '123456#', datetime('now'))");
+    VALUES ('res-man-pending1', '1606', 'Pending User', 'pending@example.com', '+573001112233', '2027-11-20', '2027-11-23', 1500000, 'pending_payment', 0, '123456#', datetime('now'))");
 $pdo->exec("INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, registry_completed, door_code, max_guests, created_at)
-    VALUES ('res-man-123456789abc', '1707', 'Manual Guest', 'manual@example.com', '+573009998877', '2026-11-24', '2026-11-28', 1800000, 'confirmed', 0, '998877#', 6, datetime('now'))");
+    VALUES ('res-man-123456789abc', '1707', 'Manual Guest', 'manual@example.com', '+573009998877', '2027-11-24', '2027-11-28', 1800000, 'confirmed', 0, '998877#', 6, datetime('now'))");
 $pdo->exec("INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, registry_completed, door_code, max_guests, created_at)
-    VALUES ('res-man-override10', '1707', 'Large Group Guest', 'group@example.com', '+573009998877', '2026-11-24', '2026-11-28', 2500000, 'confirmed', 0, '887766#', 10, datetime('now'))");
+    VALUES ('res-man-override10', '1707', 'Large Group Guest', 'group@example.com', '+573009998877', '2027-11-24', '2027-11-28', 2500000, 'confirmed', 0, '887766#', 10, datetime('now'))");
 $pdo->exec("INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, registry_completed, registry_completed_at, door_code, created_at)
-    VALUES ('res-man-completed1', '1606', 'Registered Guest', 'completed@example.com', '+573004445566', '2026-12-01', '2026-12-05', 2200000, 'confirmed', 1, datetime('now'), '0160600#', datetime('now'))");
+    VALUES ('res-man-completed1', '1606', 'Registered Guest', 'completed@example.com', '+573004445566', '2027-12-01', '2027-12-05', 2200000, 'confirmed', 1, datetime('now'), '0160600#', datetime('now'))");
 $pdo->exec("INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, registry_completed, door_code, created_at)
     VALUES ('res-man-concluded1', '1606', 'Concluded Guest', 'concluded@example.com', '+573005556677', '2020-01-01', '2020-01-05', 1000000, 'confirmed', 0, '112233#', datetime('now'))");
 $GLOBALS['TEST_PDO'] = $pdo;
@@ -109,8 +109,8 @@ PHP;
         $reservation = $res['json']['reservation'];
         $this->assertSame('res-man-123456789abc', $reservation['reservation_uid']);
         $this->assertSame('1707', $reservation['property_id']);
-        $this->assertSame('2026-11-24', $reservation['check_in']);
-        $this->assertSame('2026-11-28', $reservation['check_out']);
+        $this->assertSame('2027-11-24', $reservation['check_in']);
+        $this->assertSame('2027-11-28', $reservation['check_out']);
         $this->assertSame('Manual Guest', $reservation['guest_name']);
         $this->assertSame('confirmed', $reservation['status']);
         $this->assertFalse($reservation['registry_completed']);

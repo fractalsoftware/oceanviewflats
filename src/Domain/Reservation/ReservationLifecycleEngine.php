@@ -8,19 +8,30 @@ use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
 use OceanViewFlats\Domain\Access\DoorCodeGenerator;
+use OceanViewFlats\Domain\Payment\BookingPaymentRequest;
+use OceanViewFlats\Domain\Payment\BookingPaymentResult;
+use OceanViewFlats\Domain\Payment\PaymentGatewayException;
+use OceanViewFlats\Domain\Payment\PaymentGatewayInterface;
+use OceanViewFlats\Domain\Payment\PaymentIntent;
+use OceanViewFlats\Domain\Payment\RefundLineItem;
+use OceanViewFlats\Domain\Payment\WebhookSettlementResult;
 use OceanViewFlats\Domain\Quote\Quote;
 use OceanViewFlats\Domain\Quote\QuoteEngine;
 use OceanViewFlats\Domain\Quote\QuoteEngineInterface;
+use OceanViewFlats\Domain\Reservation\Event\DirectHoldCreatedEvent;
+use OceanViewFlats\Domain\Reservation\Event\PendingPaymentCreatedEvent;
 use OceanViewFlats\Domain\Reservation\Event\ReservationCancelledEvent;
 use OceanViewFlats\Domain\Reservation\Event\ReservationConfirmedEvent;
 use OceanViewFlats\Domain\Reservation\Port\AuditPort;
 use OceanViewFlats\Domain\Reservation\Port\LifecycleEventPublisherPort;
-use OceanViewFlats\Domain\Reservation\Port\PaymentRefundPort;
 use OceanViewFlats\Domain\Reservation\Port\ReservationPersistencePort;
+use OceanViewFlats\Domain\Support\PathResolver;
+use Throwable;
 
 /**
- * Authoritative, deep Reservation Lifecycle Engine domain service.
+ * Authoritative, deep Reservation Lifecycle Engine domain module.
  * Enforces calendar availability, dynamic hold windows, seasonal minimum stays,
+ * two-step Direct Reservation checkout settlement, asynchronous webhook reconciliation,
  * channel block absorption (ADR 0007), pre-transaction gateway refund dispatch (ADR 0011),
  * resurrection defense against cancelled/concluded bookings (ADR 0009),
  * and statutory access credential withholding (ADR 0001).
@@ -29,17 +40,27 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
 {
     private readonly ReservationLedgerInterface $ledger;
     private readonly QuoteEngineInterface $quoteEngine;
+    /**
+     * @var array<string, array<string, mixed>>
+     */
+    private readonly array $translations;
 
+    /**
+     * @param array<string, array<string, mixed>>|null $translations
+     */
     public function __construct(
         private readonly ReservationPersistencePort $persistencePort,
-        private readonly PaymentRefundPort $paymentRefundPort,
+        private readonly PaymentGatewayInterface $paymentGateway,
         private readonly LifecycleEventPublisherPort $eventPublisherPort,
         private readonly AuditPort $auditPort,
         ?ReservationLedgerInterface $ledger = null,
-        ?QuoteEngineInterface $quoteEngine = null
+        ?QuoteEngineInterface $quoteEngine = null,
+        private readonly string $publicSiteUrl = 'https://oceanviewflats.com',
+        ?array $translations = null
     ) {
         $this->ledger = $ledger ?? ReservationLedger::createDefault();
         $this->quoteEngine = $quoteEngine ?? QuoteEngine::createDefault();
+        $this->translations = $translations ?? PathResolver::loadTranslations();
     }
 
     /**
@@ -121,6 +142,7 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
         $persisted = $this->persistencePort->holdAtomic($reservation, $now);
 
         // 5. Immutable audit logging
+        $actor = $request->actor ?? ActorContext::guest();
         $this->auditPort->record(
             action: 'direct_hold_created',
             entityType: 'reservation',
@@ -136,8 +158,20 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
                 'payment_status' => $persisted->paymentStatus,
                 'hold_expires_at' => $holdExpiresAt->format('c'),
             ],
-            actor: $request->actor ?? ActorContext::guest()
+            actor: $actor
         );
+
+        // 6. Post-commit hold receipt notification
+        if ($request->sendHoldEmail) {
+            $this->eventPublisherPort->publishHoldCreated(
+                new DirectHoldCreatedEvent(
+                    reservation: $persisted,
+                    quote: $quote,
+                    actorContext: $actor,
+                    sendHoldEmail: true
+                )
+            );
+        }
 
         return new DirectHoldResult(
             reservation: $persisted,
@@ -247,11 +281,12 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
         } else {
             // Disregard self-conflict when transitioning an existing reservation
             $otherConflict = $this->ledger->findReservationConflict(
-                $draft->propertyId,
-                $draft->checkIn,
-                $draft->checkOut
+                propertyId: $draft->propertyId,
+                checkIn: $draft->checkIn,
+                checkOut: $draft->checkOut,
+                excludeReservationUid: $existing->reservationUid
             );
-            if ($otherConflict !== null && $otherConflict->reservationUid !== $existing->reservationUid) {
+            if ($otherConflict !== null) {
                 throw ReservationConflictException::forDates(
                     $draft->propertyId,
                     $draft->checkIn,
@@ -365,6 +400,808 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
     /**
      * @inheritDoc
      */
+    public function settleDirectCheckout(BookingPaymentRequest $request): BookingPaymentResult
+    {
+        $lang = $request->lang;
+
+        // 1. Input validation
+        $propertyId = trim($request->propertyId);
+        if (!in_array($propertyId, ['1707', '1606'], true)) {
+            return BookingPaymentResult::error(
+                $this->trans($lang, 'booking', 'err_property', 'Invalid property selected.'),
+                400
+            );
+        }
+
+        if (trim($request->checkIn) === '' || trim($request->checkOut) === '') {
+            return BookingPaymentResult::error(
+                $this->trans($lang, 'booking', 'err_dates_empty', 'Please select valid check-in and check-out dates.'),
+                400
+            );
+        }
+
+        $tz = new DateTimeZone('America/Bogota');
+        $todayStr = (new DateTimeImmutable('today', $tz))->format('Y-m-d');
+        $inTs = strtotime($request->checkIn);
+        $outTs = strtotime($request->checkOut);
+        if ($inTs === false || $outTs === false || $request->checkIn >= $request->checkOut || $request->checkIn < $todayStr) {
+            return BookingPaymentResult::error(
+                $this->trans($lang, 'booking', 'err_dates_invalid', 'Invalid stay dates selected.'),
+                400
+            );
+        }
+
+        $guestName = trim($request->guestName);
+        if ($guestName === '' || mb_strlen($guestName) < 3) {
+            return BookingPaymentResult::error(
+                $this->trans($lang, 'booking', 'err_guest_name', 'Please provide your full name.'),
+                400
+            );
+        }
+
+        $guestEmail = trim($request->guestEmail);
+        if ($guestEmail === '' || !filter_var($guestEmail, FILTER_VALIDATE_EMAIL)) {
+            return BookingPaymentResult::error(
+                $this->trans($lang, 'booking', 'err_guest_email', 'Please provide a valid email address.'),
+                400
+            );
+        }
+
+        $guestPhone = trim($request->guestPhone);
+        if ($guestPhone === '' || mb_strlen($guestPhone) < 6) {
+            return BookingPaymentResult::error(
+                $this->trans($lang, 'booking', 'err_guest_phone', 'Please provide a contact phone number or WhatsApp.'),
+                400
+            );
+        }
+
+        $paymentMethodId = trim($request->paymentMethodId);
+        if ($paymentMethodId === '') {
+            return BookingPaymentResult::error('Missing payment method.', 400);
+        }
+
+        // Law 1581 Personal Data Authorization check (ADR 0012)
+        if (!$request->privacyConsent) {
+            return BookingPaymentResult::error(
+                $this->trans(
+                    $lang,
+                    'booking',
+                    'err_privacy_consent',
+                    'You must authorize the processing of your personal data under our Data Processing Policy to proceed.'
+                ),
+                400
+            );
+        }
+
+        // 2. Idempotency replay protection (ADR 0011)
+        if ($request->idempotencyKey !== null && trim($request->idempotencyKey) !== '') {
+            $cleanIdempotencyKey = trim($request->idempotencyKey);
+            $existingPaymentId = $this->persistencePort->findPaymentIdByIdempotencyKey($cleanIdempotencyKey);
+            if ($existingPaymentId !== null) {
+                $existingReservation = $this->persistencePort->findByPaymentId($existingPaymentId);
+                $resolvedUid = $existingReservation !== null
+                    ? $existingReservation->reservationUid
+                    : ($request->reservationUid !== null && trim($request->reservationUid) !== ''
+                        ? trim($request->reservationUid)
+                        : $cleanIdempotencyKey);
+
+                if ($existingReservation !== null && $existingReservation->status === ReservationStatus::PENDING_PAYMENT) {
+                    return BookingPaymentResult::pendingPayment(
+                        reservationUid: $resolvedUid,
+                        message: 'Payment already processed.',
+                        extra: [
+                            'payment_id' => $existingPaymentId,
+                            'reservation_code' => $resolvedUid,
+                            'status' => 'pending_payment',
+                        ]
+                    );
+                }
+
+                return BookingPaymentResult::confirmed(
+                    reservationUid: $resolvedUid,
+                    message: 'Payment already processed.',
+                    extra: [
+                        'payment_id' => $existingPaymentId,
+                        'reservation_code' => $resolvedUid,
+                        'status' => 'confirmed',
+                    ]
+                );
+            }
+        }
+
+        // 3. Two-step Pending Reservation continuity validation (book-request.php -> payment.php)
+        $requestedUid = ($request->reservationUid !== null && trim($request->reservationUid) !== '')
+            ? trim($request->reservationUid)
+            : null;
+        $heldReservation = $requestedUid !== null
+            ? $this->persistencePort->getReservation($requestedUid)
+            : null;
+
+        if ($requestedUid !== null && $heldReservation === null) {
+            return BookingPaymentResult::conflict(
+                'Reservation hold not found. Please start a new reservation.'
+            );
+        }
+
+        if ($heldReservation !== null) {
+            if ($heldReservation->status === ReservationStatus::CANCELLED || $heldReservation->isConcluded()) {
+                return BookingPaymentResult::conflict(
+                    'This reservation hold is no longer active. Please start a new reservation.'
+                );
+            }
+
+            if ($heldReservation->status === ReservationStatus::CONFIRMED) {
+                return BookingPaymentResult::conflict(
+                    'This reservation has already been confirmed.'
+                );
+            }
+
+            if (
+                $heldReservation->propertyId !== $propertyId
+                || $heldReservation->checkIn !== $request->checkIn
+                || $heldReservation->checkOut !== $request->checkOut
+            ) {
+                return BookingPaymentResult::error(
+                    'Reservation dates or property do not match the active hold.',
+                    400
+                );
+            }
+        }
+
+        // 4. Calendar availability verification via ReservationLedger (excluding held reservation UID)
+        $channelConflict = $this->ledger->findChannelConflict($propertyId, $request->checkIn, $request->checkOut);
+        if ($channelConflict !== null) {
+            $msgTpl = $this->trans(
+                $lang,
+                'booking',
+                'err_overlap_airbnb',
+                'The selected dates overlap with an existing Airbnb booking (%s). Please choose other dates.'
+            );
+            return BookingPaymentResult::conflict(sprintf($msgTpl, $channelConflict->startDate));
+        }
+
+        $maintenanceConflict = $this->ledger->findMaintenanceConflict($propertyId, $request->checkIn, $request->checkOut);
+        if ($maintenanceConflict !== null) {
+            return BookingPaymentResult::conflict(
+                'The selected dates overlap with scheduled maintenance. Please select another range.'
+            );
+        }
+
+        $resConflict = $this->ledger->findReservationConflict(
+            propertyId: $propertyId,
+            checkIn: $request->checkIn,
+            checkOut: $request->checkOut,
+            excludeReservationUid: $heldReservation?->reservationUid
+        );
+        if ($resConflict !== null) {
+            return BookingPaymentResult::conflict(
+                $this->trans(
+                    $lang,
+                    'booking',
+                    'err_overlap_db',
+                    'The selected dates are already locked in our direct booking system. Please select another range.'
+                )
+            );
+        }
+
+        // 5. Authoritative Quote computation via QuoteEngine (ADR 0004)
+        try {
+            $quote = $this->quoteEngine->quote($propertyId, $request->checkIn, $request->checkOut);
+        } catch (InvalidArgumentException $e) {
+            return BookingPaymentResult::error(
+                $this->trans($lang, 'booking', 'err_dates_invalid', $e->getMessage()),
+                400
+            );
+        }
+
+        if (!$quote->isValid()) {
+            $msgTpl = $this->trans(
+                $lang,
+                'booking',
+                'err_min_stay',
+                'The minimum stay for the selected season is %d nights. Your requested stay is %d nights.'
+            );
+            return BookingPaymentResult::error(
+                sprintf($msgTpl, $quote->minimumStayRequired(), $quote->nightsCount()),
+                422
+            );
+        }
+
+        // 6. Resolve Reservation UID & Idempotency Key
+        $uid = $heldReservation !== null
+            ? $heldReservation->reservationUid
+            : ('ovf_' . bin2hex(random_bytes(6)));
+        $effectiveIdempotencyKey = ($request->idempotencyKey !== null && trim($request->idempotencyKey) !== '')
+            ? trim($request->idempotencyKey)
+            : $uid;
+
+        // 7. Build PaymentIntent and dispatch to unified PaymentGatewayInterface
+        $intent = new PaymentIntent(
+            reservationUid: $uid,
+            transactionAmount: $quote->totalCop(),
+            paymentMethodId: $paymentMethodId,
+            payerEmail: $guestEmail,
+            token: $request->token,
+            installments: $request->installments,
+            issuerId: $request->issuerId,
+            identificationType: $request->identificationType,
+            identificationNumber: $request->identificationNumber,
+            financialInstitution: $request->financialInstitution,
+            description: 'Reserva OceanViewFlats Apto ' . $propertyId,
+            notificationUrl: rtrim($this->publicSiteUrl, '/') . '/api/mercadopago-webhook.php',
+            idempotencyKey: $effectiveIdempotencyKey,
+            ipAddress: $request->clientIp,
+            payerEntityType: ($paymentMethodId === 'pse' ? 'individual' : null)
+        );
+
+        try {
+            $gatewayResult = $this->paymentGateway->createPayment($intent);
+        } catch (PaymentGatewayException $e) {
+            error_log('[Booking Payment Gateway Exception] ' . $e->getMessage());
+            return BookingPaymentResult::error(
+                'Payment gateway declined or rejected the transaction.',
+                $e->httpCode >= 400 && $e->httpCode < 600 ? $e->httpCode : 502
+            );
+        } catch (Throwable $e) {
+            error_log('[Booking Payment Error] ' . $e->getMessage());
+            return BookingPaymentResult::error(
+                'Payment gateway communication error. Please try again later.',
+                500
+            );
+        }
+
+        // 8. Gateway rejection handling — preserves existing Pending Reservation hold for retry
+        if ($gatewayResult->isRejected()) {
+            $errorMsg = $gatewayResult->errorMessage ?? 'Payment was declined or rejected';
+            return BookingPaymentResult::rejected(
+                message: $errorMsg,
+                statusDetail: $gatewayResult->statusDetail,
+                extra: array_filter([
+                    'payment_id' => $gatewayResult->paymentId,
+                ], static fn($v): bool => $v !== null),
+                httpStatusCode: 400
+            );
+        }
+
+        $tz = new DateTimeZone('America/Bogota');
+        $now = new DateTimeImmutable('now', $tz);
+        $consentPolicyVersion = ($request->privacyPolicyVersion !== null && trim($request->privacyPolicyVersion) !== '')
+            ? trim($request->privacyPolicyVersion)
+            : Reservation::DEFAULT_PRIVACY_POLICY_VERSION;
+        $consentIp = ($request->clientIp !== null && trim($request->clientIp) !== '')
+            ? trim($request->clientIp)
+            : '127.0.0.1';
+        $actor = ActorContext::guest(ipAddress: $consentIp);
+
+        // 9. Instant Settlement (approved) -> promote hold or create Confirmed Reservation
+        if ($gatewayResult->isApproved()) {
+            $draft = ReservationDraft::direct(
+                propertyId: $propertyId,
+                checkIn: $request->checkIn,
+                checkOut: $request->checkOut,
+                primaryGuest: PrimaryGuest::create(
+                    name: $guestName,
+                    email: $guestEmail,
+                    phone: $guestPhone,
+                    lang: $lang
+                ),
+                totalPrice: $quote->totalCop(),
+                payment: DraftPaymentDetails::direct(
+                    paymentMethodId: $gatewayResult->paymentMethodId ?? $paymentMethodId,
+                    mercadopagoPaymentId: (string) $gatewayResult->paymentId,
+                    paymentStatus: 'approved',
+                    paymentDetail: $gatewayResult->statusDetail
+                ),
+                reservationUid: $uid,
+                actor: $actor,
+                privacyPolicyVersion: $consentPolicyVersion,
+                privacyConsentAt: $heldReservation !== null && $heldReservation->privacyConsentAt !== null
+                    ? $heldReservation->privacyConsentAt
+                    : $now,
+                privacyConsentIp: $heldReservation !== null && $heldReservation->privacyConsentIp !== null
+                    ? $heldReservation->privacyConsentIp
+                    : $consentIp
+            );
+
+            try {
+                $this->confirmOrRecord($draft);
+            } catch (ReservationConflictException $e) {
+                return BookingPaymentResult::conflict($e->getMessage());
+            }
+
+            $paymentIdStr = (string) ($gatewayResult->paymentId ?? $uid);
+            $this->persistencePort->recordIdempotencyKey($effectiveIdempotencyKey, $paymentIdStr);
+            if ($effectiveIdempotencyKey !== $uid) {
+                $this->persistencePort->recordIdempotencyKey($uid, $paymentIdStr);
+            }
+
+            return BookingPaymentResult::confirmed(
+                reservationUid: $uid,
+                message: 'Payment request processed successfully',
+                extra: [
+                    'payment_id' => $gatewayResult->paymentId,
+                    'status' => 'approved',
+                ]
+            );
+        }
+
+        // 10. Asynchronous Settlement (Cash Voucher / PSE pending) -> extend/create Pending Reservation
+        if ($gatewayResult->isPending()) {
+            $resolvedMethod = $gatewayResult->paymentMethodId ?? $paymentMethodId;
+            $isEfecty = strtolower($resolvedMethod) === 'efecty';
+            $holdExpiresAt = $isEfecty
+                ? $now->modify('+' . Reservation::DEFAULT_VOUCHER_HOLD_HOURS . ' hours')
+                : $now->modify('+' . Reservation::DEFAULT_STANDARD_HOLD_MINUTES . ' minutes');
+
+            $pendingReservation = Reservation::create(
+                reservationUid: $uid,
+                propertyId: $propertyId,
+                guestName: $guestName,
+                guestEmail: $guestEmail,
+                guestPhone: $guestPhone,
+                checkIn: $request->checkIn,
+                checkOut: $request->checkOut,
+                totalPrice: $quote->totalCop(),
+                status: ReservationStatus::PENDING_PAYMENT,
+                paymentMethodId: $resolvedMethod,
+                id: $heldReservation?->id,
+                mercadopagoPreferenceId: $heldReservation?->mercadopagoPreferenceId,
+                mercadopagoPaymentId: (string) $gatewayResult->paymentId,
+                paymentStatus: $gatewayResult->status,
+                paymentDetail: $gatewayResult->statusDetail,
+                lang: $lang,
+                createdAt: $now,
+                updatedAt: $now,
+                registryCompleted: false,
+                doorCode: $heldReservation !== null && $heldReservation->doorCode !== null
+                    ? $heldReservation->doorCode
+                    : DoorCodeGenerator::generateRandom(),
+                source: 'web',
+                notes: $heldReservation?->notes,
+                privacyPolicyVersion: $consentPolicyVersion,
+                privacyConsentAt: $heldReservation !== null && $heldReservation->privacyConsentAt !== null
+                    ? $heldReservation->privacyConsentAt
+                    : $now,
+                privacyConsentIp: $heldReservation !== null && $heldReservation->privacyConsentIp !== null
+                    ? $heldReservation->privacyConsentIp
+                    : $consentIp
+            );
+
+            try {
+                $persisted = $this->persistencePort->holdAtomic($pendingReservation, $now);
+            } catch (ReservationConflictException $e) {
+                return BookingPaymentResult::conflict($e->getMessage());
+            }
+
+            $this->auditPort->record(
+                action: $heldReservation !== null ? 'direct_hold_updated' : 'direct_hold_created',
+                entityType: 'reservation',
+                entityId: $persisted->reservationUid,
+                payloadBefore: $heldReservation?->toArray(),
+                payloadAfter: [
+                    'property_id' => $persisted->propertyId,
+                    'check_in' => $persisted->checkIn,
+                    'check_out' => $persisted->checkOut,
+                    'total_price' => $persisted->totalPrice,
+                    'payment_method_id' => $persisted->paymentMethodId,
+                    'mercadopago_payment_id' => $persisted->mercadopagoPaymentId,
+                    'payment_status' => $persisted->paymentStatus,
+                    'hold_expires_at' => $holdExpiresAt->format('c'),
+                ],
+                actor: $actor
+            );
+
+            $paymentIdStr = (string) ($gatewayResult->paymentId ?? $uid);
+            $this->persistencePort->recordIdempotencyKey($effectiveIdempotencyKey, $paymentIdStr);
+            if ($effectiveIdempotencyKey !== $uid) {
+                $this->persistencePort->recordIdempotencyKey($uid, $paymentIdStr);
+            }
+
+            $this->eventPublisherPort->publishPendingPayment(
+                new PendingPaymentCreatedEvent(
+                    reservation: $persisted,
+                    quote: $quote,
+                    gatewayResult: $gatewayResult,
+                    actorContext: $actor
+                )
+            );
+
+            $extra = [
+                'payment_id' => $gatewayResult->paymentId,
+                'status' => $gatewayResult->status,
+            ];
+
+            if ($gatewayResult->externalResourceUrl !== null && $gatewayResult->externalResourceUrl !== '') {
+                $extra['external_resource_url'] = $gatewayResult->externalResourceUrl;
+                if (strtolower($paymentMethodId) === 'efecty') {
+                    $extra['printable_voucher_url'] = $gatewayResult->externalResourceUrl;
+                }
+            }
+
+            if ($gatewayResult->barcode !== null && $gatewayResult->barcode !== '') {
+                $extra['barcode'] = $gatewayResult->barcode;
+            }
+
+            if ($gatewayResult->verificationCode !== null && $gatewayResult->verificationCode !== '') {
+                $extra['verification_code'] = $gatewayResult->verificationCode;
+            }
+
+            return BookingPaymentResult::pendingPayment(
+                reservationUid: $uid,
+                message: 'Payment request processed successfully',
+                extra: $extra
+            );
+        }
+
+        return BookingPaymentResult::error(
+            'Unhandled gateway transaction status: ' . $gatewayResult->status,
+            500
+        );
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function reconcileWebhookPayment(
+        string $paymentId,
+        ?ActorContext $actor = null
+    ): WebhookSettlementResult {
+        $cleanPaymentId = trim($paymentId);
+        if ($cleanPaymentId === '') {
+            return WebhookSettlementResult::gatewayError(
+                message: 'Missing payment ID.',
+                httpStatusCode: 400
+            );
+        }
+
+        // 1. Fetch authoritative payment status & refund history from PaymentGatewayInterface
+        try {
+            $details = $this->paymentGateway->getPayment($cleanPaymentId);
+        } catch (PaymentGatewayException $e) {
+            error_log('[Webhook Settlement Gateway Error] ' . $e->getMessage());
+            return WebhookSettlementResult::gatewayError(
+                message: 'Failed to retrieve payment from Mercado Pago: ' . $e->getMessage(),
+                httpStatusCode: 502,
+                data: ['payment_id' => $cleanPaymentId, 'error_type' => $e->errorType]
+            );
+        } catch (Throwable $e) {
+            error_log('[Webhook Settlement Error] ' . $e->getMessage());
+            return WebhookSettlementResult::gatewayError(
+                message: 'Unexpected gateway error retrieving payment.',
+                httpStatusCode: 502,
+                data: ['payment_id' => $cleanPaymentId]
+            );
+        }
+
+        // 2. Reservation External Reference Lookup via PersistencePort
+        $externalRef = trim($details->externalReference);
+        if ($externalRef === '') {
+            return WebhookSettlementResult::unknownReservation(
+                reservationUid: null,
+                data: ['payment_id' => $cleanPaymentId, 'status' => $details->status],
+                message: 'Payment does not contain external_reference.'
+            );
+        }
+
+        try {
+            $reservation = $this->persistencePort->getReservation($externalRef);
+        } catch (Throwable $e) {
+            error_log('[Webhook Settlement DB Error] ' . $e->getMessage());
+            return WebhookSettlementResult::databaseError(
+                message: 'Database query failure.',
+                httpStatusCode: 500,
+                data: ['payment_id' => $cleanPaymentId, 'reservation_uid' => $externalRef],
+                reservationUid: $externalRef
+            );
+        }
+
+        if ($reservation === null) {
+            return WebhookSettlementResult::unknownReservation(
+                reservationUid: $externalRef,
+                data: ['payment_id' => $cleanPaymentId, 'status' => $details->status],
+                message: sprintf('Reservation %s not found in database.', $externalRef)
+            );
+        }
+
+        $webhookActor = $actor ?? ActorContext::webhook();
+        $resStatus = $reservation->status->value;
+        $resTotalPrice = $reservation->totalPrice;
+        $totalRefundedAmount = $details->totalRefundedAmount;
+        $tz = new DateTimeZone('America/Bogota');
+        $now = new DateTimeImmutable('now', $tz);
+
+        // 3. Branch 1: Full Refund Synchronization
+        $isFullRefund = $details->isRefunded() || ($resTotalPrice > 0.0 && $totalRefundedAmount >= $resTotalPrice);
+        if ($isFullRefund) {
+            $actualRefundAmount = $totalRefundedAmount > 0.0 ? $totalRefundedAmount : $resTotalPrice;
+
+            if ($reservation->status !== ReservationStatus::CANCELLED && !$reservation->isConcluded()) {
+                try {
+                    $refunds = $details->refunds;
+                    $lastRefundId = !empty($refunds) ? end($refunds)->refundId : null;
+                    $remainingToRefund = max(0.0, round($actualRefundAmount - $reservation->refundedAmount, 2));
+                    $refundableBalance = max(0.0, round($resTotalPrice - $reservation->refundedAmount, 2));
+                    $cancelRefundAmount = min($remainingToRefund, $refundableBalance);
+
+                    $cancellationRequest = new CancellationRequest(
+                        reason: 'External Refund Sync: Mercado Pago full refund webhook',
+                        refundAmountCop: $cancelRefundAmount,
+                        dispatchGatewayRefund: false,
+                        externalRefundId: $lastRefundId,
+                        actor: $webhookActor,
+                        sendCancellationEmail: true,
+                        recordRefundItem: empty($refunds)
+                    );
+
+                    $this->cancel($externalRef, $cancellationRequest);
+
+                    if (!empty($refunds)) {
+                        $this->persistencePort->executeInTransaction(function () use (
+                            $externalRef,
+                            $cleanPaymentId,
+                            $refunds,
+                            $actualRefundAmount
+                        ): void {
+                            $this->syncExternalRefundItems($externalRef, $cleanPaymentId, $refunds, $actualRefundAmount);
+                        });
+                    }
+                } catch (Throwable $e) {
+                    error_log('[Webhook Full Refund Error] ' . $e->getMessage());
+                    return WebhookSettlementResult::databaseError(
+                        message: 'Failed to process full refund cancellation.',
+                        httpStatusCode: 500,
+                        data: ['payment_id' => $cleanPaymentId, 'reservation_uid' => $externalRef],
+                        reservationUid: $externalRef
+                    );
+                }
+
+                return WebhookSettlementResult::refundCancelled(
+                    reservationUid: $externalRef,
+                    data: [
+                        'payment_id' => $cleanPaymentId,
+                        'refunded_amount' => $actualRefundAmount,
+                        'reservation_status' => 'cancelled',
+                    ]
+                );
+            }
+
+            // Already cancelled or concluded: synchronize cumulative refunded amount & refund items via ports
+            try {
+                $this->persistencePort->executeInTransaction(function () use (
+                    $reservation,
+                    $externalRef,
+                    $cleanPaymentId,
+                    $details,
+                    $actualRefundAmount,
+                    $webhookActor,
+                    $now
+                ): void {
+                    $updated = $reservation->withTotalRefundedAmount(
+                        totalRefundedAmount: $actualRefundAmount,
+                        paymentStatus: 'refunded',
+                        updatedAt: $now
+                    );
+                    $this->persistencePort->save($updated);
+                    $this->syncExternalRefundItems($externalRef, $cleanPaymentId, $details->refunds, $actualRefundAmount);
+
+                    if ($reservation->isConcluded()) {
+                        $this->auditPort->record(
+                            action: 'external_post_stay_refund',
+                            entityType: 'reservation',
+                            entityId: $externalRef,
+                            payloadBefore: [
+                                'payment_status' => $reservation->paymentStatus,
+                                'refunded_amount' => $reservation->refundedAmount,
+                            ],
+                            payloadAfter: [
+                                'payment_status' => 'refunded',
+                                'refunded_amount' => $actualRefundAmount,
+                            ],
+                            actor: $webhookActor
+                        );
+                    }
+                });
+            } catch (Throwable $e) {
+                error_log('[Webhook Refund Sync Error] ' . $e->getMessage());
+                return WebhookSettlementResult::databaseError(
+                    message: 'Failed to sync refund items on terminal reservation.',
+                    httpStatusCode: 500,
+                    data: ['payment_id' => $cleanPaymentId, 'reservation_uid' => $externalRef],
+                    reservationUid: $externalRef
+                );
+            }
+
+            return WebhookSettlementResult::refundCancelled(
+                reservationUid: $externalRef,
+                data: [
+                    'payment_id' => $cleanPaymentId,
+                    'refunded_amount' => $actualRefundAmount,
+                    'reservation_status' => $resStatus,
+                ],
+                message: $reservation->isConcluded()
+                    ? 'Reservation has already concluded; synchronized financial refund ledger.'
+                    : 'Reservation was already cancelled; synchronized refund items.'
+            );
+        }
+
+        // 4. Branch 2: Partial Refund Synchronization
+        $isPartialRefund = $details->isPartiallyRefunded()
+            || ($totalRefundedAmount > 0.0 && $totalRefundedAmount < $resTotalPrice);
+        if ($isPartialRefund) {
+            try {
+                $this->persistencePort->executeInTransaction(function () use (
+                    $reservation,
+                    $externalRef,
+                    $cleanPaymentId,
+                    $details,
+                    $totalRefundedAmount,
+                    $webhookActor,
+                    $now
+                ): void {
+                    $updated = $reservation->withTotalRefundedAmount(
+                        totalRefundedAmount: $totalRefundedAmount,
+                        paymentStatus: 'partially_refunded',
+                        updatedAt: $now
+                    );
+                    $this->persistencePort->save($updated);
+                    $this->syncExternalRefundItems($externalRef, $cleanPaymentId, $details->refunds, $totalRefundedAmount);
+                    $this->auditPort->record(
+                        action: 'external_partial_refund',
+                        entityType: 'reservation',
+                        entityId: $externalRef,
+                        payloadBefore: [
+                            'payment_status' => $reservation->paymentStatus,
+                            'refunded_amount' => $reservation->refundedAmount,
+                        ],
+                        payloadAfter: [
+                            'payment_status' => 'partially_refunded',
+                            'refunded_amount' => $totalRefundedAmount,
+                        ],
+                        actor: $webhookActor
+                    );
+                });
+            } catch (Throwable $e) {
+                error_log('[Webhook Partial Refund Error] ' . $e->getMessage());
+                return WebhookSettlementResult::databaseError(
+                    message: 'Failed to synchronize partial refund.',
+                    httpStatusCode: 500,
+                    data: ['payment_id' => $cleanPaymentId, 'reservation_uid' => $externalRef],
+                    reservationUid: $externalRef
+                );
+            }
+
+            return WebhookSettlementResult::partialRefundSynced(
+                reservationUid: $externalRef,
+                data: [
+                    'payment_id' => $cleanPaymentId,
+                    'refunded_amount' => $totalRefundedAmount,
+                    'reservation_status' => $resStatus,
+                ]
+            );
+        }
+
+        // 5. Branch 3: Approved Payment
+        if ($details->isApproved()) {
+            // Resurrection Defense: cancelled and concluded reservations are strictly terminal
+            if ($reservation->status === ReservationStatus::CANCELLED || $reservation->isConcluded()) {
+                return WebhookSettlementResult::ignoredCancelled(
+                    reservationUid: $externalRef,
+                    data: [
+                        'payment_id' => $cleanPaymentId,
+                        'current_status' => $resStatus,
+                    ]
+                );
+            }
+
+            // Idempotency replay guard
+            if ($reservation->status === ReservationStatus::CONFIRMED) {
+                return WebhookSettlementResult::alreadyConfirmed(
+                    reservationUid: $externalRef,
+                    data: [
+                        'payment_id' => $cleanPaymentId,
+                        'current_status' => $resStatus,
+                    ]
+                );
+            }
+
+            // Settlement integrity check: fail closed unless currency is COP and amount covers Quote
+            $currencyId = strtoupper(trim($details->currencyId));
+            if ($currencyId !== 'COP') {
+                error_log(sprintf(
+                    '[Webhook Settlement Security] Currency mismatch or missing currency for %s (payment %s): expected COP, got %s',
+                    $externalRef,
+                    $cleanPaymentId,
+                    $currencyId !== '' ? $currencyId : '(empty)'
+                ));
+                return WebhookSettlementResult::gatewayError(
+                    message: 'Payment currency does not match settlement currency (COP).',
+                    httpStatusCode: 422,
+                    data: ['payment_id' => $cleanPaymentId, 'reservation_uid' => $externalRef]
+                );
+            }
+
+            if ($resTotalPrice <= 0.0 || $details->transactionAmount <= 0.0 || ($details->transactionAmount + 1.0) < $resTotalPrice) {
+                error_log(sprintf(
+                    '[Webhook Settlement Security] Amount mismatch for %s (payment %s): expected %.2f COP, got %.2f COP',
+                    $externalRef,
+                    $cleanPaymentId,
+                    $resTotalPrice,
+                    $details->transactionAmount
+                ));
+                return WebhookSettlementResult::gatewayError(
+                    message: 'Settled payment amount does not cover reservation quote.',
+                    httpStatusCode: 422,
+                    data: ['payment_id' => $cleanPaymentId, 'reservation_uid' => $externalRef]
+                );
+            }
+
+            try {
+                $paymentMethodId = $details->paymentMethodId !== ''
+                    ? $details->paymentMethodId
+                    : $reservation->paymentMethodId;
+
+                $draft = ReservationDraft::direct(
+                    propertyId: $reservation->propertyId,
+                    checkIn: $reservation->checkIn,
+                    checkOut: $reservation->checkOut,
+                    primaryGuest: PrimaryGuest::create(
+                        name: $reservation->guestName,
+                        email: $reservation->guestEmail,
+                        phone: $reservation->guestPhone,
+                        lang: $reservation->lang
+                    ),
+                    payment: DraftPaymentDetails::create(
+                        paymentMethodId: $paymentMethodId,
+                        mercadopagoPaymentId: $cleanPaymentId,
+                        paymentStatus: 'approved'
+                    ),
+                    totalPrice: $resTotalPrice,
+                    reservationUid: $externalRef,
+                    actor: $webhookActor,
+                    sendConfirmationEmail: true
+                );
+
+                $this->confirmOrRecord($draft);
+
+                return WebhookSettlementResult::confirmed(
+                    reservationUid: $externalRef,
+                    data: [
+                        'payment_id' => $cleanPaymentId,
+                        'fulfillment_success' => true,
+                        'fulfillment_errors' => [],
+                    ]
+                );
+            } catch (InvalidReservationStateException $e) {
+                return WebhookSettlementResult::ignoredCancelled(
+                    reservationUid: $externalRef,
+                    data: [
+                        'payment_id' => $cleanPaymentId,
+                        'current_status' => $resStatus,
+                        'reason' => $e->getMessage(),
+                    ]
+                );
+            } catch (Throwable $e) {
+                error_log('[Webhook Confirm Error] ' . $e->getMessage());
+                return WebhookSettlementResult::databaseError(
+                    message: 'Failed to confirm reservation.',
+                    httpStatusCode: 500,
+                    data: ['payment_id' => $cleanPaymentId, 'reservation_uid' => $externalRef],
+                    reservationUid: $externalRef
+                );
+            }
+        }
+
+        // 6. Default / Unrecognized Status
+        return WebhookSettlementResult::unhandledStatus(
+            status: $details->status,
+            reservationUid: $externalRef,
+            data: ['payment_id' => $cleanPaymentId]
+        );
+    }
+
+    /**
+     * @inheritDoc
+     */
     public function previewCancellation(string $reservationUid): CancellationPreview
     {
         $reservation = $this->persistencePort->getReservation($reservationUid);
@@ -471,7 +1308,7 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
         $dispatchGatewayRefund = $request->dispatchGatewayRefund;
         if ($isOnlinePayment && $refundAmount > 0.0 && $dispatchGatewayRefund) {
             $idempotencyKey = $request->idempotencyKey ?? sprintf('ref_%s_%d', $reservationUid, (int) $refundAmount);
-            $receipt = $this->paymentRefundPort->issueRefund((string) $mpPaymentId, $refundAmount, $idempotencyKey);
+            $receipt = $this->paymentGateway->issueRefund((string) $mpPaymentId, $refundAmount, $idempotencyKey);
             $mpRefundId = $receipt->refundId;
         } elseif (!$dispatchGatewayRefund && $request->externalRefundId !== null) {
             $mpRefundId = $request->externalRefundId;
@@ -534,17 +1371,23 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
                 $isOnlinePayment => 'admin_pms',
                 default => 'admin_manual',
             };
-            if ($refundAmount > 0.0) {
-                $this->persistencePort->recordRefund([
-                    'reservation_uid' => $reservationUid,
-                    'mercadopago_refund_id' => $mpRefundId,
-                    'mercadopago_payment_id' => $mpPaymentId ?? 'offline',
-                    'amount' => $refundAmount,
-                    'status' => 'approved',
-                    'reason' => $reason,
-                    'source' => $source,
-                    'admin_user_id' => $request->actor?->adminUserId,
-                ]);
+            if ($refundAmount > 0.0 && $request->recordRefundItem) {
+                $alreadyRecorded = $mpRefundId !== null
+                    && trim($mpRefundId) !== ''
+                    && $this->persistencePort->hasRefund($reservationUid, $mpRefundId);
+
+                if (!$alreadyRecorded) {
+                    $this->persistencePort->recordRefund([
+                        'reservation_uid' => $reservationUid,
+                        'mercadopago_refund_id' => $mpRefundId,
+                        'mercadopago_payment_id' => $mpPaymentId ?? 'offline',
+                        'amount' => $refundAmount,
+                        'status' => 'approved',
+                        'reason' => $reason,
+                        'source' => $source,
+                        'admin_user_id' => $request->actor?->adminUserId,
+                    ]);
+                }
             }
 
             $auditAction = $isWebhook ? 'refund_cancellation' : 'reservation_cancelled';
@@ -624,5 +1467,61 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
                 sprintf('Check-out date (%s) must be strictly after check-in date (%s)', $checkOut, $checkIn)
             );
         }
+    }
+
+    /**
+     * Synchronizes individual external refund line items idempotently via PersistencePort.
+     *
+     * @param array<int, RefundLineItem> $refunds
+     */
+    private function syncExternalRefundItems(
+        string $reservationUid,
+        string $paymentId,
+        array $refunds,
+        float $fallbackTotalAmount
+    ): void {
+        if (!empty($refunds)) {
+            foreach ($refunds as $item) {
+                if ($item->refundId !== '' && $this->persistencePort->hasRefund($reservationUid, $item->refundId)) {
+                    continue;
+                }
+
+                $this->persistencePort->recordRefund([
+                    'reservation_uid' => $reservationUid,
+                    'mercadopago_refund_id' => $item->refundId !== '' ? $item->refundId : null,
+                    'mercadopago_payment_id' => $paymentId,
+                    'amount' => $item->amount,
+                    'status' => $item->status,
+                    'reason' => 'External Refund Sync (Mercado Pago)',
+                    'source' => 'mercadopago_webhook',
+                    'admin_user_id' => null,
+                ]);
+            }
+            return;
+        }
+
+        if ($fallbackTotalAmount > 0.0 && !$this->persistencePort->hasRefund($reservationUid, null, 'mercadopago_webhook')) {
+            $this->persistencePort->recordRefund([
+                'reservation_uid' => $reservationUid,
+                'mercadopago_refund_id' => null,
+                'mercadopago_payment_id' => $paymentId,
+                'amount' => $fallbackTotalAmount,
+                'status' => 'approved',
+                'reason' => 'External Refund Sync (Mercado Pago)',
+                'source' => 'mercadopago_webhook',
+                'admin_user_id' => null,
+            ]);
+        }
+    }
+
+    private function trans(string $lang, string $section, string $key, string $fallback): string
+    {
+        if (isset($this->translations[$lang][$section][$key]) && is_string($this->translations[$lang][$section][$key])) {
+            return $this->translations[$lang][$section][$key];
+        }
+        if (isset($this->translations['en'][$section][$key]) && is_string($this->translations['en'][$section][$key])) {
+            return $this->translations['en'][$section][$key];
+        }
+        return $fallback;
     }
 }

@@ -45,13 +45,13 @@ $pdo->exec("CREATE TABLE reservations (
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP
 )");
 $pdo->exec("INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, check_in, check_out, total_price, status, registry_completed, created_at)
-    VALUES ('ovf_pending_1', '1606', 'Pending Guest', 'pending@example.com', '2026-11-20', '2026-11-23', 1500000, 'pending_payment', 0, datetime('now'))");
+    VALUES ('ovf_pending_1', '1606', 'Pending Guest', 'pending@example.com', '2027-11-20', '2027-11-23', 1500000, 'pending_payment', 0, datetime('now'))");
 $pdo->exec("INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, check_in, check_out, total_price, status, registry_completed, created_at)
-    VALUES ('ovf_unregistered_1', '1606', 'Unregistered Guest', 'unregistered@example.com', '2026-11-24', '2026-11-28', 1800000, 'confirmed', 0, datetime('now'))");
+    VALUES ('ovf_unregistered_1', '1606', 'Unregistered Guest', 'unregistered@example.com', '2027-11-24', '2027-11-28', 1800000, 'confirmed', 0, datetime('now'))");
 $pdo->exec("INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, check_in, check_out, total_price, status, registry_completed, registry_completed_at, created_at)
-    VALUES ('ovf_completed_1', '1707', 'Completed Guest', 'completed@example.com', '2026-12-01', '2026-12-05', 2200000, 'confirmed', 1, datetime('now'), datetime('now'))");
+    VALUES ('ovf_completed_1', '1707', 'Completed Guest', 'completed@example.com', '2027-12-01', '2027-12-05', 2200000, 'confirmed', 1, datetime('now'), datetime('now'))");
 $pdo->exec("INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, check_in, check_out, total_price, status, registry_completed, registry_completed_at, door_code, created_at)
-    VALUES ('ovf_dynamic_1', '1606', 'Dynamic Guest', 'dynamic@example.com', '2026-12-10', '2026-12-15', 2500000, 'confirmed', 1, datetime('now'), '0876543#', datetime('now'))");
+    VALUES ('ovf_dynamic_1', '1606', 'Dynamic Guest', 'dynamic@example.com', '2027-12-10', '2027-12-15', 2500000, 'confirmed', 1, datetime('now'), '0876543#', datetime('now'))");
 $pdo->exec("INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, check_in, check_out, total_price, status, registry_completed, registry_completed_at, door_code, created_at)
     VALUES ('ovf_concluded_1', '1606', 'Concluded Past Guest', 'past@example.com', '2020-01-01', '2020-01-05', 1200000, 'confirmed', 1, datetime('now'), '0987654#', datetime('now'))");
 $pdo->exec("INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, check_in, check_out, total_price, status, registry_completed, created_at)

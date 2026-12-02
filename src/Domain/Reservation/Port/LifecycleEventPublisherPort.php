@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Domain\Reservation\Port;
 
+use OceanViewFlats\Domain\Reservation\Event\DirectHoldCreatedEvent;
+use OceanViewFlats\Domain\Reservation\Event\PendingPaymentCreatedEvent;
 use OceanViewFlats\Domain\Reservation\Event\ReservationCancelledEvent;
 use OceanViewFlats\Domain\Reservation\Event\ReservationConfirmedEvent;
 
@@ -21,4 +23,14 @@ interface LifecycleEventPublisherPort
      * Publishes a reservation cancelled domain event.
      */
     public function publishCancelled(ReservationCancelledEvent $event): void;
+
+    /**
+     * Publishes a direct hold created domain event (step 1 checkout hold receipt).
+     */
+    public function publishHoldCreated(DirectHoldCreatedEvent $event): void;
+
+    /**
+     * Publishes a pending payment created domain event (Cash Voucher / PSE instructions).
+     */
+    public function publishPendingPayment(PendingPaymentCreatedEvent $event): void;
 }

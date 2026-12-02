@@ -47,7 +47,7 @@ final class ReservationUrlLocalizationTest extends TestCase
             emailSender: $emailSender,
             lifecycleService: $lifecycleService,
             publicSiteUrl: 'https://oceanviewflats.com',
-            refundClient: null,
+            paymentGateway: null,
             cancellationEmailRenderer: null,
             pdo: $this->pdo
         );

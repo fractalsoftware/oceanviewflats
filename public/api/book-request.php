@@ -178,8 +178,19 @@ try {
     error_log('[Book Request Channel Sync Warning] ' . $syncError->getMessage());
 }
 
+$mailSender = null;
+if (isset($GLOBALS['TEST_EMAIL_SENDER']) && $GLOBALS['TEST_EMAIL_SENDER'] instanceof EmailSenderInterface) {
+    $mailSender = $GLOBALS['TEST_EMAIL_SENDER'];
+} elseif (AppEnvironment::isNonProduction(allowPhpUnit: false)) {
+    $mailSender = new MaskedLogEmailSender();
+} else {
+    $mailSender = new PhpMailSender();
+}
+
 $lifecycleEngine = ReservationLifecycleEngineFactory::create($pdo, [
     'cacheDir' => $cacheDir,
+    'emailSender' => $mailSender,
+    'hostNotificationEmail' => RECIPIENT_EMAIL,
 ]);
 
 $holdRequest = DirectHoldRequest::create(
@@ -195,7 +206,8 @@ $holdRequest = DirectHoldRequest::create(
     actor: ActorContext::guest(ipAddress: $privacyConsentIp),
     privacyPolicyVersion: $privacyPolicyVersion,
     privacyConsentAt: $privacyConsentAt,
-    privacyConsentIp: $privacyConsentIp
+    privacyConsentIp: $privacyConsentIp,
+    sendHoldEmail: true
 );
 
 try {
@@ -220,10 +232,6 @@ try {
 $reservation = $holdResult->reservation;
 $quote = $holdResult->quote;
 $uid = $reservation->reservationUid;
-
-$datesCount = $quote->nightsCount();
-$accommodationTotal = $quote->accommodationTotalCop();
-$cleaningFee = $quote->cleaningFeeCop();
 $serverTotalCop = $quote->totalCop();
 
 // Security verification: compare computed total against client total
@@ -232,93 +240,8 @@ if (abs($serverTotalCop - $clientPriceCop) > 1.0) {
     error_log("Direct booking pricing audit mismatch: Client: $clientPriceCop, Server: $serverTotalCop.");
 }
 
-$dbLogged = $pdo !== null;
-
-// 10. Send Structured Emails (Host & Guest)
-$copFormatter = "$ " . number_format($serverTotalCop, 0, ',', '.') . " COP";
-$accommodationFormatted = "$ " . number_format($accommodationTotal, 0, ',', '.') . " COP";
-$cleaningFormatted = "$ " . number_format($cleaningFee, 0, ',', '.') . " COP";
-
-$stayNightsLabel = sprintf($t['email_nights'], $datesCount);
-
-// Email HTML content - fully localized for the guest!
-$html_message = "
-<html>
-<head>
-  <style>
-    body { font-family: sans-serif; color: #333; line-height: 1.6; }
-    .container { max-width: 600px; margin: 0 auto; border: 1px solid #eee; border-radius: 12px; overflow: hidden; }
-    .header { background-color: #f8fafc; padding: 24px; border-bottom: 1px solid #eee; text-align: center; }
-    .body { padding: 24px; }
-    .card { background-color: #f8fafc; padding: 16px; border-radius: 8px; margin-bottom: 20px; border: 1px solid #e2e8f0; }
-    .table { width: 100%; margin-top: 10px; border-collapse: collapse; }
-    .table td { padding: 8px 0; border-bottom: 1px solid #edf2f7; }
-    .table .bold { font-weight: bold; }
-    .text-right { text-align: right; }
-    .footer { font-size: 11px; color: #999; padding: 20px; text-align: center; border-top: 1px solid #eee; }
-  </style>
-</head>
-<body>
-  <div class='container'>
-    <div class='header'>
-      <h2 style='margin:0;color:#0f172a;'>{$t['email_title']}</h2>
-      <p style='margin:5px 0 0 0;color:#64748b;'>OceanViewFlats Santa Marta</p>
-    </div>
-    <div class='body'>
-      <p>" . sprintf($t['email_intro'], $guestName) . "</p>
-      <p>{$t['email_received']}</p>
-      
-      <div class='card'>
-        <h3 style='margin:0 0 10px 0;color:#0f172a;font-size:16px;'>{$t['email_summary']}</h3>
-        <table width='100%' class='table'>
-          <tr><td><strong>{$t['email_property']}:</strong></td><td class='text-right'>OceanViewFlats {$propertyId}</td></tr>
-          <tr><td><strong>{$t['email_code']}:</strong></td><td class='text-right'><code style='background:#f1f5f9;padding:2px 6px;border-radius:4px;'>{$uid}</code></td></tr>
-          <tr><td><strong>Check-In:</strong></td><td class='text-right'>{$checkInStr}</td></tr>
-          <tr><td><strong>Check-Out:</strong></td><td class='text-right'>{$checkOutStr}</td></tr>
-          <tr><td><strong>Estadía / Stay:</strong></td><td class='text-right'>{$stayNightsLabel}</td></tr>
-        </table>
-      </div>
-
-      <div class='card'>
-        <h3 style='margin:0 0 10px 0;color:#0f172a;font-size:16px;'>{$t['email_breakdown']}</h3>
-        <table width='100%' class='table'>
-          <tr><td>{$t['email_accommodation']}:</td><td class='text-right'>{$accommodationFormatted}</td></tr>
-          <tr><td>{$t['email_cleaning']}:</td><td class='text-right'>{$cleaningFormatted}</td></tr>
-          <tr style='font-size:18px;font-weight:bold;'><td style='border-bottom:none;'>{$t['email_total']}:</td><td class='text-right' style='border-bottom:none;color:#059669;'>{$copFormatter}</td></tr>
-        </table>
-      </div>
-
-      <p>{$t['email_footer']}</p>
-      
-      <p style='font-size:13px;color:#64748b;'><em>Inquiries automatically secured. DB storage: " . ($dbLogged ? 'YES' : 'NO') . ". Language Code: " . strtoupper($lang) . ".</em></p>
-    </div>
-    <div class='footer'>
-      &copy; 2026 OceanViewFlats. Calle 26 # 2-80, Playa Salguero, Santa Marta, Colombia.
-    </div>
-  </div>
-</body>
-</html>
-";
-
-// Dispatch via PhpMailSender (mock strictly gated on explicit non-production APP_ENV)
-/** @var EmailSenderInterface $mailSender */
-if (isset($GLOBALS['TEST_EMAIL_SENDER'])) {
-    $mailSender = $GLOBALS['TEST_EMAIL_SENDER'];
-} elseif (AppEnvironment::isNonProduction(allowPhpUnit: false)) {
-    $mailSender = new MaskedLogEmailSender();
-} else {
-    $mailSender = new PhpMailSender();
-}
-
-// Send to host
-$subjectHost = "NEW DIRECT BOOKING REQUEST: Prop $propertyId ($guestName) - [" . strtoupper($lang) . "]";
-$mailSender->send(RECIPIENT_EMAIL, $subjectHost, $html_message);
-
-// Send to guest as receipt (fully localized!)
-$subjectGuest = sprintf($t['email_subject_guest'], $propertyId);
-$mailSender->send($guestEmail, $subjectGuest, $html_message);
-
 // Output successful response to client - fully localized!
+$copFormatter = '$ ' . number_format($serverTotalCop, 0, ',', '.') . ' COP';
 $localizedMessage = "
   <div class='space-y-2'>
     <p class='font-bold text-base text-emerald-900'>{$t['msg_success_title']}</p>
