@@ -10,11 +10,7 @@ use InvalidArgumentException;
 use OceanViewFlats\Admin\Repository\AdminCalendarBlockRepository;
 use OceanViewFlats\Admin\Repository\AdminRateRepository;
 use OceanViewFlats\Admin\Repository\AdminReservationRepository;
-use OceanViewFlats\Domain\Finance\FinancialReportEngine;
-use OceanViewFlats\Domain\Finance\OperationalExpenseRepositoryInterface;
-use OceanViewFlats\Domain\Finance\ParafiscalSettlementRepositoryInterface;
-use OceanViewFlats\Domain\Finance\PdoOperationalExpenseRepository;
-use OceanViewFlats\Domain\Finance\PdoParafiscalSettlementRepository;
+use OceanViewFlats\Domain\Finance\FinancialReportEngineInterface;
 use OceanViewFlats\Domain\Fulfillment\CondominiumClearanceRepositoryInterface;
 use OceanViewFlats\Domain\Fulfillment\PdoCondominiumClearanceRepository;
 use OceanViewFlats\Domain\Quote\PropertyRatesConfig;
@@ -36,19 +32,14 @@ use OceanViewFlats\Domain\Reservation\Dashboard\OperationsEvent;
 use OceanViewFlats\Domain\Reservation\Dashboard\PdoOperationalAlertDismissalRepository;
 use OceanViewFlats\Domain\Reservation\Dashboard\PropertyRateStatus;
 use OceanViewFlats\Domain\Reservation\InboundChannelSyncServiceInterface;
-use OceanViewFlats\Domain\Reservation\InMemoryMaintenanceBlockSource;
 use OceanViewFlats\Domain\Reservation\MaintenanceBlock;
-use OceanViewFlats\Domain\Reservation\PdoReservationRepository;
 use OceanViewFlats\Domain\Reservation\ReservationLedgerInterface;
-use OceanViewFlats\Domain\Reservation\ReservationRepositoryInterface;
 
 final class DashboardQueryService implements DashboardQueryServiceInterface
 {
     private readonly CondominiumClearanceRepositoryInterface $clearanceRepo;
     private readonly OperationalAlertDismissalRepositoryInterface $dismissalRepo;
-    private readonly FinancialReportEngine $financialReportEngine;
     private readonly PropertyRatesConfig $ratesConfig;
-    private readonly bool $parafiscalAlertsEnabled;
     /** @var array<string, list<RateTier>> */
     private array $cachedRateTiers = [];
 
@@ -60,37 +51,13 @@ final class DashboardQueryService implements DashboardQueryServiceInterface
         private readonly ?ReservationLedgerInterface $ledger = null,
         ?CondominiumClearanceRepositoryInterface $clearanceRepo = null,
         ?OperationalAlertDismissalRepositoryInterface $dismissalRepo = null,
-        ?ParafiscalSettlementRepositoryInterface $parafiscalRepo = null,
-        ?OperationalExpenseRepositoryInterface $expenseRepo = null,
-        ?ReservationRepositoryInterface $domainReservationRepo = null,
-        ?PropertyRatesConfig $ratesConfig = null
+        ?PropertyRatesConfig $ratesConfig = null,
+        private readonly ?FinancialReportEngineInterface $financialReportEngine = null
     ) {
         $pdo = $this->reservationRepo->getPdo();
         $this->clearanceRepo = $clearanceRepo ?? new PdoCondominiumClearanceRepository($pdo);
         $this->dismissalRepo = $dismissalRepo ?? new PdoOperationalAlertDismissalRepository($pdo);
         $this->ratesConfig = $ratesConfig ?? PropertyRatesConfig::createDefault();
-        $this->parafiscalAlertsEnabled = $parafiscalRepo !== null || self::hasParafiscalTable($pdo);
-        $this->financialReportEngine = new FinancialReportEngine(
-            reservationRepository: $domainReservationRepo ?? new PdoReservationRepository($pdo),
-            maintenanceBlockSource: new InMemoryMaintenanceBlockSource(),
-            expenseRepository: $expenseRepo ?? new PdoOperationalExpenseRepository($pdo),
-            ratesConfig: $this->ratesConfig,
-            parafiscalRepository: $parafiscalRepo ?? new PdoParafiscalSettlementRepository($pdo)
-        );
-    }
-
-    private static function hasParafiscalTable(\PDO $pdo): bool
-    {
-        try {
-            $driver = (string) $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME);
-            if ($driver === 'sqlite') {
-                $stmt = $pdo->query("SELECT name FROM sqlite_master WHERE type='table' AND name='parafiscal_settlements' LIMIT 1");
-                return $stmt !== false && $stmt->fetchColumn() !== false;
-            }
-            return true;
-        } catch (\Throwable) {
-            return false;
-        }
     }
 
     /**
@@ -168,7 +135,7 @@ final class DashboardQueryService implements DashboardQueryServiceInterface
 
         // Closed, unsettled FONTUR Parafiscal Settlements (ADR 0013)
         $parafiscalAlerts = [];
-        if ($this->parafiscalAlertsEnabled) {
+        if ($this->financialReportEngine !== null) {
             try {
                 $parafiscalAlerts = $this->financialReportEngine->getPendingParafiscalAlerts($propertyId, $now);
             } catch (\Throwable) {

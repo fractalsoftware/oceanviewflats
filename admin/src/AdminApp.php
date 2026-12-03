@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OceanViewFlats\Admin;
 
 use OceanViewFlats\Admin\Audit\AuditLogger;
+use OceanViewFlats\Admin\Audit\AuditLoggerPortAdapter;
 use OceanViewFlats\Admin\Auth\AuthService;
 use OceanViewFlats\Admin\Auth\FileIpRateLimiter;
 use OceanViewFlats\Admin\Auth\IpRateLimiterInterface;
@@ -31,12 +32,15 @@ use OceanViewFlats\Admin\Repository\AdminReservationRepository;
 use OceanViewFlats\Admin\Service\DashboardQueryService;
 use OceanViewFlats\Admin\Service\PublicUrlBuilder;
 use OceanViewFlats\Admin\Views\ViewRenderer;
+use OceanViewFlats\Domain\Finance\FinanceLedgerEngine;
+use OceanViewFlats\Domain\Finance\FinanceLedgerEngineInterface;
 use OceanViewFlats\Domain\Finance\FinancialReportEngine;
 use OceanViewFlats\Domain\Finance\FinancialReportEngineInterface;
 use OceanViewFlats\Domain\Finance\OperationalExpenseRepositoryInterface;
 use OceanViewFlats\Domain\Finance\ParafiscalSettlementRepositoryInterface;
 use OceanViewFlats\Domain\Finance\PdoOperationalExpenseRepository;
 use OceanViewFlats\Domain\Finance\PdoParafiscalSettlementRepository;
+use OceanViewFlats\Domain\Finance\Port\FinancialTransactionPort;
 use OceanViewFlats\Domain\Fulfillment\BookingFulfillment;
 use OceanViewFlats\Domain\Fulfillment\BookingFulfillmentInterface;
 use OceanViewFlats\Domain\Fulfillment\CancellationEmailRenderer;
@@ -81,6 +85,7 @@ use OceanViewFlats\Domain\Reservation\ReservationRepositoryInterface;
 use OceanViewFlats\Domain\Reservation\Search\PdoReservationSearchAdapter;
 use OceanViewFlats\Domain\Reservation\Search\ReservationSearchInterface;
 use OceanViewFlats\Domain\Support\PathResolver;
+use OceanViewFlats\Infrastructure\Finance\PdoFinancialTransactionAdapter;
 use OceanViewFlats\Infrastructure\Reservation\PdoAuditAdapter;
 use OceanViewFlats\Infrastructure\Reservation\PdoReservationPersistenceAdapter;
 use OceanViewFlats\Infrastructure\Reservation\TransactionalLifecycleEventPublisherAdapter;
@@ -322,6 +327,16 @@ final class AdminApp
         $parafiscalRepository = $options['parafiscal_settlement_repository']
             ?? new PdoParafiscalSettlementRepository($pdo);
 
+        /** @var FinancialReportEngineInterface $financialReportEngine */
+        $financialReportEngine = $options['financial_report_engine']
+            ?? new FinancialReportEngine(
+                reservationRepository: $reservationRepository,
+                maintenanceBlockSource: $calendarBlockRepo,
+                expenseRepository: $expenseRepository,
+                ratesConfig: $ratesConfig,
+                parafiscalRepository: $parafiscalRepository
+            );
+
         /** @var DashboardQueryServiceInterface $dashboardQueryService */
         $dashboardQueryService = $options['dashboard_query_service'] ?? new DashboardQueryService(
             reservationRepo: $adminReservationRepo,
@@ -331,10 +346,8 @@ final class AdminApp
             ledger: $ledger,
             clearanceRepo: $clearanceRepo,
             dismissalRepo: $dismissalRepo,
-            parafiscalRepo: $parafiscalRepository,
-            expenseRepo: $expenseRepository,
-            domainReservationRepo: $reservationRepository,
-            ratesConfig: $ratesConfig
+            ratesConfig: $ratesConfig,
+            financialReportEngine: $financialReportEngine
         );
 
         $dashboardController = new DashboardController(
@@ -357,27 +370,35 @@ final class AdminApp
             viewRenderer: $viewRenderer
         );
 
-        /** @var FinancialReportEngineInterface $financialReportEngine */
-        $financialReportEngine = $options['financial_report_engine']
-            ?? new FinancialReportEngine(
-                reservationRepository: $reservationRepository,
-                maintenanceBlockSource: $calendarBlockRepo,
+        /** @var FinancialTransactionPort $financialTransactionPort */
+        $financialTransactionPort = $options['financial_transaction_port']
+            ?? new PdoFinancialTransactionAdapter($pdo);
+
+        /** @var AuditPort $financeAuditPort */
+        $financeAuditPort = $options['finance_audit_port']
+            ?? (isset($options['audit_port']) && $options['audit_port'] instanceof AuditPort
+                ? $options['audit_port']
+                : new AuditLoggerPortAdapter($auditLogger));
+
+        /** @var FinanceLedgerEngineInterface $financeLedgerEngine */
+        $financeLedgerEngine = $options['finance_ledger_engine']
+            ?? new FinanceLedgerEngine(
                 expenseRepository: $expenseRepository,
-                ratesConfig: $ratesConfig,
-                parafiscalRepository: $parafiscalRepository
+                parafiscalRepository: $parafiscalRepository,
+                reservationRepository: $reservationRepository,
+                reportEngine: $financialReportEngine,
+                transactionPort: $financialTransactionPort,
+                auditPort: $financeAuditPort
             );
+
         $financialReportNow = isset($options['financial_report_now']) && $options['financial_report_now'] instanceof \DateTimeImmutable
             ? $options['financial_report_now']
             : null;
         $financialReportController = new FinancialReportController(
-            expenseRepository: $expenseRepository,
-            reservationRepository: $reservationRepository,
-            viewRenderer: $viewRenderer,
-            auditLogger: $auditLogger,
-            now: $financialReportNow,
             reportEngine: $financialReportEngine,
-            parafiscalRepository: $parafiscalRepository,
-            pdo: $pdo
+            ledgerEngine: $financeLedgerEngine,
+            viewRenderer: $viewRenderer,
+            now: $financialReportNow
         );
 
         // 10. Security Middlewares & Router (immutable internal security pipeline)

@@ -1171,13 +1171,20 @@ final class DashboardQueryServiceTest extends TestCase
         $syncService = $this->createMock(InboundChannelSyncServiceInterface::class);
         $syncService->method('getAllStatuses')->willReturn([]);
 
+        $reportEngine = new \OceanViewFlats\Domain\Finance\FinancialReportEngine(
+            reservationRepository: new \OceanViewFlats\Domain\Reservation\PdoReservationRepository($this->pdo),
+            maintenanceBlockSource: $this->calendarBlockRepo,
+            expenseRepository: new \OceanViewFlats\Domain\Finance\PdoOperationalExpenseRepository($this->pdo),
+            parafiscalRepository: $pfsRepo
+        );
+
         $service = new DashboardQueryService(
             reservationRepo: $this->reservationRepo,
             calendarBlockRepo: $this->calendarBlockRepo,
             rateRepo: $this->rateRepo,
             channelSyncService: $syncService,
             dismissalRepo: $dismissalRepo,
-            parafiscalRepo: $pfsRepo
+            financialReportEngine: $reportEngine
         );
 
         // 1. On 2026-10-15 (> 7 calendar days before 2026-Q3 due date 2026-10-29):

@@ -54,49 +54,25 @@ final class OperationalExpense implements ArrayAccess
         DateTimeImmutable|string|null $createdAt = null,
         DateTimeImmutable|string|null $updatedAt = null
     ) {
+        $validation = self::validateFields(
+            propertyId: $propertyId,
+            category: $category,
+            title: $title,
+            amount: $amount,
+            expenseDate: $expenseDate,
+            reservationUid: $reservationUid
+        );
+        if ($validation['errors'] !== []) {
+            throw new InvalidArgumentException($validation['errors'][0]);
+        }
+
         $normalizedProperty = trim($propertyId);
-        if (!in_array($normalizedProperty, self::VALID_PROPERTIES, true)) {
-            throw new InvalidArgumentException(
-                sprintf('Invalid property ID "%s". Must be 1606, 1707, or shared.', $propertyId)
-            );
-        }
-
-        if (is_string($category)) {
-            $resolvedCategory = ExpenseCategory::tryFrom(trim($category));
-            if ($resolvedCategory === null) {
-                throw new InvalidArgumentException(sprintf('Invalid expense category "%s".', $category));
-            }
-        } else {
-            $resolvedCategory = $category;
-        }
-
+        $resolvedCategory = $category instanceof ExpenseCategory
+            ? $category
+            : ExpenseCategory::from(trim($category));
         $normalizedTitle = trim($title);
-        if ($normalizedTitle === '') {
-            throw new InvalidArgumentException('Expense title cannot be empty.');
-        }
-        if (mb_strlen($normalizedTitle) > self::MAX_TITLE_LENGTH) {
-            throw new InvalidArgumentException(
-                sprintf('Expense title cannot exceed %d characters.', self::MAX_TITLE_LENGTH)
-            );
-        }
-
-        if ($amount <= 0.0 || !is_finite($amount)) {
-            throw new InvalidArgumentException('Expense amount must be strictly greater than 0.00 COP.');
-        }
-
         $normalizedDate = trim($expenseDate);
-        if (!self::isValidDate($normalizedDate)) {
-            throw new InvalidArgumentException(
-                sprintf('Expense date "%s" must be a valid date in YYYY-MM-DD format.', $expenseDate)
-            );
-        }
-
         $normalizedResUid = $reservationUid !== null && trim($reservationUid) !== '' ? trim($reservationUid) : null;
-        if ($normalizedResUid !== null && $normalizedProperty === 'shared') {
-            throw new InvalidArgumentException(
-                'Stay-linked expenses cannot be assigned to Shared Portfolio. Please select Property 1606 or 1707.'
-            );
-        }
 
         $normalizedUid = $expenseUid !== null && trim($expenseUid) !== ''
             ? trim($expenseUid)
@@ -287,6 +263,83 @@ final class OperationalExpense implements ArrayAccess
     public function offsetUnset(mixed $offset): void
     {
         throw new BadMethodCallException('OperationalExpense entity is immutable.');
+    }
+
+    /**
+     * Authoritative field invariant validator shared across OperationalExpense construction
+     * and FinanceLedgerEngine mutations.
+     *
+     * @return array{errors: list<string>, fieldErrors: array<string, string>}
+     */
+    public static function validateFields(
+        string $propertyId,
+        ExpenseCategory|string $category,
+        string $title,
+        float|string $amount,
+        string $expenseDate,
+        ?string $reservationUid = null
+    ): array {
+        $errors = [];
+        $fieldErrors = [];
+
+        $normalizedProperty = trim($propertyId);
+        if (!in_array($normalizedProperty, self::VALID_PROPERTIES, true)) {
+            $msg = 'Property must be 1606, 1707, or shared.';
+            $errors[] = $msg;
+            $fieldErrors['property_id'] = $msg;
+        }
+
+        if (is_string($category) && ExpenseCategory::tryFrom(trim($category)) === null) {
+            $msg = 'Please select a valid operational expense category.';
+            $errors[] = $msg;
+            $fieldErrors['category'] = $msg;
+        }
+
+        $normalizedTitle = trim($title);
+        if ($normalizedTitle === '') {
+            $msg = 'Expense title is required.';
+            $errors[] = $msg;
+            $fieldErrors['title'] = $msg;
+        } elseif (mb_strlen($normalizedTitle) > self::MAX_TITLE_LENGTH) {
+            $msg = sprintf('Expense title cannot exceed %d characters.', self::MAX_TITLE_LENGTH);
+            $errors[] = $msg;
+            $fieldErrors['title'] = $msg;
+        }
+
+        if (is_string($amount)) {
+            $trimmedAmount = trim($amount);
+            $hasValidAmount = $trimmedAmount !== ''
+                && is_numeric($trimmedAmount)
+                && is_finite((float) $trimmedAmount)
+                && (float) $trimmedAmount > 0.0;
+        } else {
+            $hasValidAmount = is_finite($amount) && $amount > 0.0;
+        }
+        if (!$hasValidAmount) {
+            $msg = 'Expense amount must be a positive number strictly greater than 0.00 COP.';
+            $errors[] = $msg;
+            $fieldErrors['amount'] = $msg;
+        }
+
+        $normalizedDate = trim($expenseDate);
+        if (!self::isValidDate($normalizedDate)) {
+            $msg = 'Expense date must be a valid date in YYYY-MM-DD format.';
+            $errors[] = $msg;
+            $fieldErrors['expense_date'] = $msg;
+        }
+
+        $normalizedResUid = $reservationUid !== null && trim($reservationUid) !== '' ? trim($reservationUid) : null;
+        if ($normalizedResUid !== null && $normalizedProperty === 'shared') {
+            $msg = 'Stay-linked expenses cannot be assigned to Shared Portfolio. Please select Property 1606 or 1707.';
+            $errors[] = $msg;
+            $fieldErrors['reservation_uid'] = $msg;
+            $fieldErrors['property_id'] = $msg;
+        }
+
+        return [
+            'errors' => $errors,
+            'fieldErrors' => $fieldErrors,
+        ];
     }
 
     public static function isValidDate(string $date): bool
