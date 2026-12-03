@@ -21,6 +21,7 @@ final class ParafiscalSettlement implements ArrayAccess
     public const VALID_PROPERTIES = ['1606', '1707'];
     public const STATUS_PENDING = 'pending';
     public const STATUS_SETTLED = 'settled';
+    public const MAX_REFERENCE_CODE_LENGTH = 120;
 
     public const DEFAULT_RNT_MAP = PropertyRatesConfig::DEFAULT_RNT_NUMBERS;
 
@@ -92,6 +93,14 @@ final class ParafiscalSettlement implements ArrayAccess
 
         if ($settledAmount !== null && ($settledAmount < 0.0 || !is_finite($settledAmount))) {
             throw new InvalidArgumentException('Settled amount must be greater than or equal to 0.00 COP.');
+        }
+        if ($paymentDate !== null && trim($paymentDate) !== '' && !OperationalExpense::isValidDate(trim($paymentDate))) {
+            throw new InvalidArgumentException('Payment / filing date must be a valid date in YYYY-MM-DD format.');
+        }
+        if ($referenceCode !== null && mb_strlen(trim($referenceCode)) > self::MAX_REFERENCE_CODE_LENGTH) {
+            throw new InvalidArgumentException(
+                sprintf('FONTUR reference code cannot exceed %d characters.', self::MAX_REFERENCE_CODE_LENGTH)
+            );
         }
 
         $resolvedRnt = $rntNumber !== null && trim($rntNumber) !== ''
@@ -279,6 +288,58 @@ final class ParafiscalSettlement implements ArrayAccess
     public function offsetUnset(mixed $offset): void
     {
         throw new BadMethodCallException('ParafiscalSettlement entity is immutable.');
+    }
+
+    public static function isValidIdentifier(string $periodKey, string $propertyId): bool
+    {
+        return in_array(trim($propertyId), self::VALID_PROPERTIES, true)
+            && preg_match('/^\d{4}-Q[1-4]$/', strtoupper(trim($periodKey))) === 1;
+    }
+
+    /**
+     * Authoritative field invariant validator shared across ParafiscalSettlement and FinanceLedgerEngine.
+     *
+     * @return array{errors: list<string>, fieldErrors: array<string, string>}
+     */
+    public static function validateFields(
+        float|string $settledAmount,
+        string $paymentDate,
+        ?string $referenceCode = null
+    ): array {
+        $errors = [];
+        $fieldErrors = [];
+
+        if (is_string($settledAmount)) {
+            $trimmedAmount = trim($settledAmount);
+            $hasValidAmount = $trimmedAmount !== ''
+                && is_numeric($trimmedAmount)
+                && is_finite((float) $trimmedAmount)
+                && (float) $trimmedAmount >= 0.0;
+        } else {
+            $hasValidAmount = is_finite($settledAmount) && $settledAmount >= 0.0;
+        }
+        if (!$hasValidAmount) {
+            $msg = 'Settled amount must be a number greater than or equal to 0 COP.';
+            $errors[] = $msg;
+            $fieldErrors['settled_amount'] = $msg;
+        }
+
+        if (!OperationalExpense::isValidDate(trim($paymentDate))) {
+            $msg = 'Payment / filing date must be a valid date in YYYY-MM-DD format.';
+            $errors[] = $msg;
+            $fieldErrors['payment_date'] = $msg;
+        }
+
+        if ($referenceCode !== null && mb_strlen(trim($referenceCode)) > self::MAX_REFERENCE_CODE_LENGTH) {
+            $msg = sprintf('FONTUR reference code cannot exceed %d characters.', self::MAX_REFERENCE_CODE_LENGTH);
+            $errors[] = $msg;
+            $fieldErrors['reference_code'] = $msg;
+        }
+
+        return [
+            'errors' => $errors,
+            'fieldErrors' => $fieldErrors,
+        ];
     }
 
     private static function parseDateTime(DateTimeImmutable|string|null $value): ?DateTimeImmutable

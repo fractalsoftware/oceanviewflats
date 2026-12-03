@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use OceanViewFlats\Domain\Database\MigrationRunner;
 use OceanViewFlats\Domain\Finance\ExpenseCategory;
+use OceanViewFlats\Domain\Finance\FinancialCsvDataset;
 use OceanViewFlats\Domain\Finance\FinancialReportEngine;
 use OceanViewFlats\Domain\Finance\FinancialReportFilter;
 use OceanViewFlats\Domain\Finance\InMemoryOperationalExpenseRepository;
@@ -1230,5 +1231,76 @@ final class FinancialReportEngineTest extends TestCase
         $this->assertSame(4000.0, $singleQ4->settlement->settledAmount);
         $this->assertNotNull($singleQ4->linkedExpense);
         $this->assertSame($linkedExp->expenseUid, $singleQ4->linkedExpense->expenseUid);
+    }
+
+    #[DataProvider('adapterModeProvider')]
+    public function testCsvExportIncludesUtf8BomSearchFilterAndNeutralizesFormulaInjectionWhilePreservingSignedNumbers(string $mode): void
+    {
+        $h = $this->createEngineHarness($mode);
+        $resRepo = $h['resRepo'];
+        $expRepo = $h['expRepo'];
+        $engine = $h['engine'];
+
+        $resRepo->save(new Reservation(
+            reservationUid: 'ovf_csv_formula',
+            propertyId: '1606',
+            guestName: '=CMD|\' /C calc\'!A0',
+            guestEmail: 'guest@example.com',
+            guestPhone: '+573001112233',
+            checkIn: '2026-10-05',
+            checkOut: '2026-10-08',
+            totalPrice: 1200000.0,
+            status: ReservationStatus::CONFIRMED,
+            source: 'web'
+        ));
+        $resRepo->save(new Reservation(
+            reservationUid: 'res_csv_airbnb',
+            propertyId: '1707',
+            guestName: 'Sophie Laurent',
+            guestEmail: 'sophie@example.com',
+            guestPhone: 'N/A',
+            checkIn: '2026-10-10',
+            checkOut: '2026-10-13',
+            totalPrice: 1500000.0,
+            status: ReservationStatus::CONFIRMED,
+            source: 'airbnb'
+        ));
+
+        $expRepo->save(new OperationalExpense(
+            propertyId: 'shared',
+            category: ExpenseCategory::SUPPLIES,
+            title: '@SUM(1+1) Shared Supplies',
+            amount: 200000.0,
+            expenseDate: '2026-10-07',
+            notes: '-12500.50'
+        ));
+
+        $now = new DateTimeImmutable('2026-10-17 12:00:00', new DateTimeZone('America/Bogota'));
+
+        $expCsv = $engine->exportCsv(
+            FinancialReportFilter::fromQuery(['property_id' => '1606', 'period' => 'this_month']),
+            FinancialCsvDataset::OPERATIONAL_EXPENSES,
+            $now
+        );
+        $this->assertSame('operational-expenses-1606-2026-10-01-to-2026-11-01.csv', $expCsv->filename);
+        $this->assertSame(1, $expCsv->rowCount);
+        $this->assertTrue(str_starts_with($expCsv->content, "\xEF\xBB\xBF"));
+        $this->assertStringContainsString("'@SUM(1+1) Shared Supplies", $expCsv->content);
+        $this->assertStringContainsString('100000.00', $expCsv->content);
+        // Signed negative decimals are preserved without leading apostrophe
+        $this->assertStringContainsString(',-12500.50', $expCsv->content);
+
+        $resCsv = $engine->exportCsv(
+            FinancialReportFilter::fromQuery(['property_id' => 'all', 'period' => 'this_month', 'search' => 'ovf_csv_formula']),
+            FinancialCsvDataset::ATTRIBUTED_RESERVATIONS,
+            $now
+        );
+        $this->assertSame(1, $resCsv->rowCount);
+        $this->assertStringContainsString("'=CMD|' /C calc'!A0", $resCsv->content);
+        $this->assertStringNotContainsString('Sophie Laurent', $resCsv->content);
+
+        $this->assertSame("'+HYPERLINK()", FinancialReportEngine::neutralizeCsvFormula('+HYPERLINK()'));
+        $this->assertSame("'-cmd", FinancialReportEngine::neutralizeCsvFormula('-cmd'));
+        $this->assertSame('-12500.00', FinancialReportEngine::neutralizeCsvFormula('-12500.00'));
     }
 }

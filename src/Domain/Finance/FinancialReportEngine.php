@@ -453,6 +453,291 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
         return $alerts;
     }
 
+    public function exportCsv(
+        FinancialReportFilter $filter,
+        FinancialCsvDataset $dataset,
+        ?DateTimeImmutable $now = null
+    ): CsvExportDocument {
+        $reportData = $this->generate($filter, $now);
+        $slice = $reportData->current;
+
+        if ($dataset === FinancialCsvDataset::OPERATIONAL_EXPENSES) {
+            $headerRow = [
+                'expense_uid',
+                'expense_date',
+                'property_id',
+                'category',
+                'category_label',
+                'title',
+                'vendor_name',
+                'reference_code',
+                'reservation_uid',
+                'raw_amount_cop',
+                'allocation_factor',
+                'allocated_amount_cop',
+                'notes',
+            ];
+
+            $dataRows = [];
+            foreach ($slice->allocatedExpenses as $allocatedRow) {
+                $expense = $allocatedRow->expense;
+                $dataRows[] = [
+                    $expense->expenseUid,
+                    $expense->expenseDate,
+                    $expense->propertyId,
+                    $expense->category->value,
+                    $expense->category->label(),
+                    $expense->title,
+                    (string) ($expense->vendorName ?? ''),
+                    (string) ($expense->referenceCode ?? ''),
+                    (string) ($expense->reservationUid ?? ''),
+                    number_format($expense->amount, 2, '.', ''),
+                    number_format($allocatedRow->allocationFactor, 2, '.', ''),
+                    number_format($allocatedRow->allocatedAmount, 2, '.', ''),
+                    (string) ($expense->notes ?? ''),
+                ];
+            }
+
+            $filename = sprintf(
+                'operational-expenses-%s-%s-to-%s.csv',
+                $filter->propertyId,
+                $reportData->periodStart,
+                $reportData->periodEnd
+            );
+
+            return self::buildCsvDocument($filename, $headerRow, $dataRows);
+        }
+
+        $headerRow = [
+            'reservation_uid',
+            'property_id',
+            'guest_name',
+            'booking_source',
+            'channel_group',
+            'channel_label',
+            'status',
+            'payment_status',
+            'check_in',
+            'check_out',
+            'total_nights',
+            'in_period_nights',
+            'proration_factor',
+            'total_price_cop',
+            'refunded_amount_cop',
+            'contract_net_cop',
+            'in_period_attributed_revenue_cop',
+            'attribution_type',
+        ];
+
+        $searchNeedle = strtolower($filter->search);
+        $dataRows = [];
+
+        foreach ($slice->attributedReservations as $row) {
+            if ($searchNeedle !== '') {
+                $haystack = strtolower(implode(' ', [
+                    $row->reservationUid,
+                    $row->propertyId,
+                    $row->guestName,
+                    $row->source,
+                    $row->channelGroup->value,
+                    $row->channelGroup->label(),
+                ]));
+                if (!str_contains($haystack, $searchNeedle)) {
+                    continue;
+                }
+            }
+
+            $dataRows[] = [
+                $row->reservationUid,
+                $row->propertyId,
+                $row->guestName,
+                $row->source,
+                $row->channelGroup->value,
+                $row->channelGroup->label(),
+                $row->status,
+                (string) ($row->paymentStatus ?? ''),
+                $row->checkIn,
+                $row->checkOut,
+                (string) $row->totalNights,
+                (string) $row->inPeriodNights,
+                number_format($row->prorationFactor, 4, '.', ''),
+                number_format($row->totalPrice, 2, '.', ''),
+                number_format($row->refundedAmount, 2, '.', ''),
+                number_format($row->contractNet, 2, '.', ''),
+                number_format($row->attributedRevenue, 2, '.', ''),
+                $row->isRetention ? 'policy_retention' : 'active_stay',
+            ];
+        }
+
+        $filename = sprintf(
+            'attributed-reservations-%s-%s-to-%s.csv',
+            $filter->propertyId,
+            $reportData->periodStart,
+            $reportData->periodEnd
+        );
+
+        return self::buildCsvDocument($filename, $headerRow, $dataRows);
+    }
+
+    /**
+     * Neutralizes spreadsheet formula injection (DDE / CSV Injection) on cells starting with formula triggers.
+     */
+    public static function neutralizeCsvFormula(string $value): string
+    {
+        if ($value === '') {
+            return '';
+        }
+
+        // Preserve valid signed numeric literals (e.g. -12500.00) while neutralizing formulas
+        if (preg_match('/^-[0-9]+(?:\.[0-9]+)?$/', $value) === 1) {
+            return $value;
+        }
+
+        $firstChar = $value[0];
+        if (in_array($firstChar, ['=', '+', '-', '@', "\t", "\r"], true)) {
+            return "'" . $value;
+        }
+
+        return $value;
+    }
+
+    /**
+     * @param list<string> $headerRow
+     * @param list<list<string>> $dataRows
+     */
+    private static function buildCsvDocument(string $filename, array $headerRow, array $dataRows): CsvExportDocument
+    {
+        $stream = fopen('php://temp', 'r+');
+        if ($stream === false) {
+            throw new \RuntimeException('Unable to initialize CSV export stream.');
+        }
+
+        fwrite($stream, "\xEF\xBB\xBF");
+        fputcsv($stream, $headerRow, ',', '"', '');
+
+        foreach ($dataRows as $row) {
+            $sanitizedRow = array_map(
+                static fn (string $cell): string => self::neutralizeCsvFormula($cell),
+                $row
+            );
+            fputcsv($stream, $sanitizedRow, ',', '"', '');
+        }
+
+        rewind($stream);
+        $csvBody = (string) stream_get_contents($stream);
+        fclose($stream);
+
+        return new CsvExportDocument(
+            filename: $filename,
+            content: $csvBody,
+            rowCount: count($dataRows)
+        );
+    }
+
+    /**
+     * Single stay-attribution kernel shared across P&L slices and quarterly Parafiscal Periods.
+     *
+     * @param array<string, bool> $periodDateSet
+     */
+    private function attributeReservationToWindow(
+        Reservation $reservation,
+        array $periodDateSet
+    ): ?StayWindowAttribution {
+        $allResNights = $reservation->nights();
+        $totalNights = count($allResNights);
+        if ($totalNights === 0) {
+            return null;
+        }
+
+        $inPeriodDates = [];
+        foreach ($allResNights as $nd) {
+            if (isset($periodDateSet[$nd])) {
+                $inPeriodDates[] = $nd;
+            }
+        }
+
+        $inPeriodNights = count($inPeriodDates);
+        if ($inPeriodNights === 0) {
+            return null;
+        }
+
+        $channelGroup = BookingSourceGroup::fromReservationSource($reservation->source);
+        $factor = $inPeriodNights / $totalNights;
+        $netContract = max(0.0, $reservation->totalPrice - $reservation->refundedAmount);
+        $proratedCharged = $reservation->totalPrice * $factor;
+        $proratedRefunded = $reservation->refundedAmount * $factor;
+        $proratedNet = $netContract * $factor;
+
+        if ($reservation->status->isConfirmed()) {
+            if ($channelGroup === BookingSourceGroup::OWNER_STAY) {
+                return new StayWindowAttribution(
+                    disposition: StayWindowDisposition::OWNER_STAY,
+                    channelGroup: $channelGroup,
+                    totalNights: $totalNights,
+                    inPeriodNights: $inPeriodNights,
+                    inPeriodDates: $inPeriodDates,
+                    factor: $factor,
+                    netContract: $netContract,
+                    proratedCharged: $proratedCharged,
+                    proratedRefunded: $proratedRefunded,
+                    proratedNet: $proratedNet,
+                    parafiscalEligibleBase: 0.0
+                );
+            }
+
+            if (
+                $channelGroup === BookingSourceGroup::DIRECT_ONLINE
+                || $channelGroup === BookingSourceGroup::DIRECT_MANUAL
+            ) {
+                $flatSurcharges = $this->ratesConfig->isValidProperty($reservation->propertyId)
+                    ? $this->ratesConfig->getFlatSurcharges($reservation->propertyId)
+                    : 0.0;
+                $eligibleContractBase = max(0.0, $netContract - $flatSurcharges);
+                $eligibleStayBase = $eligibleContractBase * $factor;
+            } else {
+                $eligibleStayBase = $proratedNet;
+            }
+
+            return new StayWindowAttribution(
+                disposition: StayWindowDisposition::CONFIRMED_COMMERCIAL,
+                channelGroup: $channelGroup,
+                totalNights: $totalNights,
+                inPeriodNights: $inPeriodNights,
+                inPeriodDates: $inPeriodDates,
+                factor: $factor,
+                netContract: $netContract,
+                proratedCharged: $proratedCharged,
+                proratedRefunded: $proratedRefunded,
+                proratedNet: $proratedNet,
+                parafiscalEligibleBase: $eligibleStayBase
+            );
+        }
+
+        if ($reservation->status->isCancelled() && $channelGroup !== BookingSourceGroup::OWNER_STAY) {
+            $paymentStatusNorm = strtolower(trim((string) ($reservation->paymentStatus ?? '')));
+            $isSettled = in_array($paymentStatusNorm, ['approved', 'partially_refunded', 'refunded'], true)
+                || $reservation->refundedAmount > 0.0;
+
+            if ($isSettled) {
+                return new StayWindowAttribution(
+                    disposition: StayWindowDisposition::CANCELLED_SETTLED,
+                    channelGroup: $channelGroup,
+                    totalNights: $totalNights,
+                    inPeriodNights: $inPeriodNights,
+                    inPeriodDates: $inPeriodDates,
+                    factor: $factor,
+                    netContract: $netContract,
+                    proratedCharged: $proratedCharged,
+                    proratedRefunded: $proratedRefunded,
+                    proratedNet: $proratedNet,
+                    parafiscalEligibleBase: 0.0
+                );
+            }
+        }
+
+        return null;
+    }
+
     /**
      * Computes Parafiscal revenue, surcharges, excluded retention, taxable base, and 0.25% contribution
      * for a single property and half-open quarter window [$periodStart, $periodEnd).
@@ -487,56 +772,16 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
                 continue;
             }
 
-            $allResNights = $reservation->nights();
-            $totalNights = count($allResNights);
-            if ($totalNights === 0) {
+            $attribution = $this->attributeReservationToWindow($reservation, $periodDateSet);
+            if ($attribution === null) {
                 continue;
             }
 
-            $inPeriodNights = 0;
-            foreach ($allResNights as $nd) {
-                if (isset($periodDateSet[$nd])) {
-                    $inPeriodNights++;
-                }
-            }
-            if ($inPeriodNights === 0) {
-                continue;
-            }
-
-            $channelGroup = BookingSourceGroup::fromReservationSource($reservation->source);
-            if ($channelGroup === BookingSourceGroup::OWNER_STAY) {
-                continue;
-            }
-
-            $factor = $inPeriodNights / $totalNights;
-            $netContract = max(0.0, $reservation->totalPrice - $reservation->refundedAmount);
-            $proratedNet = $netContract * $factor;
-
-            if ($reservation->status->isConfirmed()) {
-                $activeStayRevenue += $proratedNet;
-
-                if (
-                    $channelGroup === BookingSourceGroup::DIRECT_ONLINE
-                    || $channelGroup === BookingSourceGroup::DIRECT_MANUAL
-                ) {
-                    $flatSurcharges = $this->ratesConfig->isValidProperty($propertyId)
-                        ? $this->ratesConfig->getFlatSurcharges($propertyId)
-                        : 0.0;
-                    $eligibleContractBase = max(0.0, $netContract - $flatSurcharges);
-                    $eligibleStayBase = $eligibleContractBase * $factor;
-                } else {
-                    $eligibleStayBase = $proratedNet;
-                }
-
-                $taxableBase += $eligibleStayBase;
-            } elseif ($reservation->status->isCancelled()) {
-                $paymentStatusNorm = strtolower(trim((string) ($reservation->paymentStatus ?? '')));
-                $isSettled = in_array($paymentStatusNorm, ['approved', 'partially_refunded', 'refunded'], true)
-                    || $reservation->refundedAmount > 0.0;
-
-                if ($isSettled) {
-                    $policyRetention += $proratedNet;
-                }
+            if ($attribution->disposition === StayWindowDisposition::CONFIRMED_COMMERCIAL) {
+                $activeStayRevenue += $attribution->proratedNet;
+                $taxableBase += $attribution->parafiscalEligibleBase;
+            } elseif ($attribution->disposition === StayWindowDisposition::CANCELLED_SETTLED) {
+                $policyRetention += $attribution->proratedNet;
             }
         }
 
@@ -624,39 +869,30 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
                 continue;
             }
 
-            $allResNights = $reservation->nights();
-            $totalNights = count($allResNights);
-            if ($totalNights === 0) {
+            $attribution = $this->attributeReservationToWindow($reservation, $periodDateSet);
+            if ($attribution === null) {
                 continue;
             }
 
-            $inPeriodDates = [];
-            foreach ($allResNights as $nd) {
-                if (isset($periodDateSet[$nd])) {
-                    $inPeriodDates[] = $nd;
-                }
-            }
+            $disposition = $attribution->disposition;
+            $channelGroup = $attribution->channelGroup;
+            $totalNights = $attribution->totalNights;
+            $inPeriodNights = $attribution->inPeriodNights;
+            $inPeriodDates = $attribution->inPeriodDates;
+            $factor = $attribution->factor;
+            $netContract = $attribution->netContract;
+            $proratedCharged = $attribution->proratedCharged;
+            $proratedRefunded = $attribution->proratedRefunded;
+            $proratedNet = $attribution->proratedNet;
 
-            $inPeriodNights = count($inPeriodDates);
-            if ($inPeriodNights === 0) {
+            if ($disposition === StayWindowDisposition::OWNER_STAY) {
+                foreach ($inPeriodDates as $nd) {
+                    $blockedOrOwnerNights[$reservation->propertyId . ':' . $nd] = true;
+                }
                 continue;
             }
 
-            $channelGroup = BookingSourceGroup::fromReservationSource($reservation->source);
-            $factor = $inPeriodNights / $totalNights;
-            $netContract = max(0.0, $reservation->totalPrice - $reservation->refundedAmount);
-            $proratedCharged = $reservation->totalPrice * $factor;
-            $proratedRefunded = $reservation->refundedAmount * $factor;
-            $proratedNet = $netContract * $factor;
-
-            if ($reservation->status->isConfirmed()) {
-                if ($channelGroup === BookingSourceGroup::OWNER_STAY) {
-                    foreach ($inPeriodDates as $nd) {
-                        $blockedOrOwnerNights[$reservation->propertyId . ':' . $nd] = true;
-                    }
-                    continue;
-                }
-
+            if ($disposition === StayWindowDisposition::CONFIRMED_COMMERCIAL) {
                 // Confirmed commercial stay (including past concluded stays)
                 foreach ($inPeriodDates as $nd) {
                     $allCommercialNights[$reservation->propertyId . ':' . $nd] = true;
@@ -689,21 +925,7 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
                 $refundedAmount += $proratedRefunded;
                 $activeStaysCount++;
                 $totalActiveStayNights += $totalNights;
-
-                if (
-                    $channelGroup === BookingSourceGroup::DIRECT_ONLINE
-                    || $channelGroup === BookingSourceGroup::DIRECT_MANUAL
-                ) {
-                    $flatSurcharges = $this->ratesConfig->isValidProperty($reservation->propertyId)
-                        ? $this->ratesConfig->getFlatSurcharges($reservation->propertyId)
-                        : 0.0;
-                    $eligibleContractBase = max(0.0, $netContract - $flatSurcharges);
-                    $eligibleStayBase = $eligibleContractBase * $factor;
-                } else {
-                    $eligibleStayBase = $proratedNet;
-                }
-
-                $parafiscalTaxableBase += $eligibleStayBase;
+                $parafiscalTaxableBase += $attribution->parafiscalEligibleBase;
 
                 $isUnpricedAirbnb = ($channelGroup === BookingSourceGroup::AIRBNB && $netContract <= 0.0);
                 if ($isUnpricedAirbnb) {
@@ -724,19 +946,7 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
                     isRetention: false,
                     isUnpricedAirbnb: $isUnpricedAirbnb
                 );
-            } elseif ($reservation->status->isCancelled()) {
-                if ($channelGroup === BookingSourceGroup::OWNER_STAY) {
-                    continue;
-                }
-
-                $paymentStatusNorm = strtolower(trim((string) ($reservation->paymentStatus ?? '')));
-                $isSettled = in_array($paymentStatusNorm, ['approved', 'partially_refunded', 'refunded'], true)
-                    || $reservation->refundedAmount > 0.0;
-
-                if (!$isSettled) {
-                    continue;
-                }
-
+            } elseif ($disposition === StayWindowDisposition::CANCELLED_SETTLED) {
                 $allSourcesGrossRevenue += $proratedNet;
 
                 if ($sourceFilter !== 'all' && $channelGroup->value !== $sourceFilter) {

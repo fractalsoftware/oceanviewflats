@@ -6,60 +6,40 @@ namespace OceanViewFlats\Admin\Controller;
 
 use DateTimeImmutable;
 use DateTimeZone;
-use OceanViewFlats\Admin\Audit\AuditLogger;
+use OceanViewFlats\Admin\Auth\AdminRole;
 use OceanViewFlats\Admin\Http\Request;
 use OceanViewFlats\Admin\Http\Response;
 use OceanViewFlats\Admin\Views\ViewRenderer;
-use OceanViewFlats\Domain\Finance\ColombianStatutoryCalendar;
+use OceanViewFlats\Domain\Finance\CsvExportDocument;
 use OceanViewFlats\Domain\Finance\ExpenseCategory;
-use OceanViewFlats\Domain\Finance\FinancialReportEngine;
+use OceanViewFlats\Domain\Finance\ExpenseInput;
+use OceanViewFlats\Domain\Finance\FinanceLedgerEngineInterface;
+use OceanViewFlats\Domain\Finance\FinancialCsvDataset;
 use OceanViewFlats\Domain\Finance\FinancialReportEngineInterface;
 use OceanViewFlats\Domain\Finance\FinancialReportFilter;
-use OceanViewFlats\Domain\Finance\InMemoryParafiscalSettlementRepository;
 use OceanViewFlats\Domain\Finance\OperationalExpense;
-use OceanViewFlats\Domain\Finance\OperationalExpenseRepositoryInterface;
 use OceanViewFlats\Domain\Finance\ParafiscalPeriod;
-use OceanViewFlats\Domain\Finance\ParafiscalSettlement;
-use OceanViewFlats\Domain\Finance\ParafiscalSettlementRepositoryInterface;
-use OceanViewFlats\Domain\Quote\PropertyRatesConfig;
-use OceanViewFlats\Domain\Reservation\InMemoryMaintenanceBlockSource;
-use OceanViewFlats\Domain\Reservation\MaintenanceBlockSourceInterface;
-use OceanViewFlats\Domain\Reservation\ReservationRepositoryInterface;
-use PDO;
-use Throwable;
+use OceanViewFlats\Domain\Finance\ParafiscalSettlementInput;
+use OceanViewFlats\Domain\Finance\ParafiscalTarget;
+use OceanViewFlats\Domain\Reservation\ActorContext;
 
 /**
- * Administrative controller for the Financial Report workspace and Operational Expense Ledger CRUD.
+ * Thin HTTP / HTMX adapter for the Financial Report workspace, Operational Expense modals,
+ * FONTUR Parafiscal Settlement compliance modals, and CSV exports.
  *
- * Enforces strict RBAC restricted to 'admin' and 'superadmin' roles.
+ * Domain validation, ADR 0013 bidirectional synchronization, atomic transactions,
+ * and Audit Log recording live inside FinanceLedgerEngine and FinancialReportEngine.
  */
 final class FinancialReportController
 {
     public const AUTHORIZED_ROLES = ['admin', 'superadmin'];
 
-    private readonly FinancialReportEngineInterface $reportEngine;
-    private readonly ParafiscalSettlementRepositoryInterface $parafiscalRepository;
-
     public function __construct(
-        private readonly OperationalExpenseRepositoryInterface $expenseRepository,
-        private readonly ReservationRepositoryInterface $reservationRepository,
+        private readonly FinancialReportEngineInterface $reportEngine,
+        private readonly FinanceLedgerEngineInterface $ledgerEngine,
         private readonly ViewRenderer $viewRenderer,
-        private readonly AuditLogger $auditLogger,
-        private readonly ?DateTimeImmutable $now = null,
-        ?FinancialReportEngineInterface $reportEngine = null,
-        ?MaintenanceBlockSourceInterface $maintenanceBlockSource = null,
-        ?PropertyRatesConfig $ratesConfig = null,
-        ?ParafiscalSettlementRepositoryInterface $parafiscalRepository = null,
-        private readonly ?PDO $pdo = null
+        private readonly ?DateTimeImmutable $now = null
     ) {
-        $this->parafiscalRepository = $parafiscalRepository ?? new InMemoryParafiscalSettlementRepository();
-        $this->reportEngine = $reportEngine ?? new FinancialReportEngine(
-            reservationRepository: $this->reservationRepository,
-            maintenanceBlockSource: $maintenanceBlockSource ?? new InMemoryMaintenanceBlockSource(),
-            expenseRepository: $this->expenseRepository,
-            ratesConfig: $ratesConfig,
-            parafiscalRepository: $this->parafiscalRepository
-        );
     }
 
     /**
@@ -99,7 +79,6 @@ final class FinancialReportController
 
     /**
      * GET /financial-report/expenses/new: Renders creation modal (#modal-container).
-     * Supports ?duplicate_from={id} and ?reservation_uid={uid}.
      *
      * @param array<string, mixed> $session
      */
@@ -131,7 +110,7 @@ final class FinancialReportController
 
         $duplicateFromRaw = trim((string) $request->getQuery('duplicate_from', ''));
         if ($duplicateFromRaw !== '') {
-            $sourceExpense = $this->findExpenseByIdOrUid($duplicateFromRaw);
+            $sourceExpense = $this->ledgerEngine->findExpense($duplicateFromRaw);
             if ($sourceExpense === null) {
                 return Response::html(
                     '<div class="p-4 text-xs text-rose-600 font-semibold">Operational expense to duplicate was not found.</div>',
@@ -140,25 +119,18 @@ final class FinancialReportController
             }
 
             $isDuplicate = true;
-            $form = [
-                'property_id' => $sourceExpense->propertyId,
-                'category' => $sourceExpense->category->value,
-                'title' => $sourceExpense->title,
-                'amount' => $this->formatInputAmount($sourceExpense->amount),
-                'expense_date' => $todayBogota,
-                'vendor_name' => (string) ($sourceExpense->vendorName ?? ''),
-                'reference_code' => '',
-                'reservation_uid' => '',
-                'notes' => (string) ($sourceExpense->notes ?? ''),
-            ];
+            $form = $this->expenseToFormArray($sourceExpense);
+            $form['expense_date'] = $todayBogota;
+            $form['reference_code'] = '';
+            $form['reservation_uid'] = '';
         }
 
         $reservationUidQuery = trim((string) $request->getQuery('reservation_uid', ''));
         if ($reservationUidQuery !== '') {
             $form['reservation_uid'] = $reservationUidQuery;
-            $linkedReservation = $this->reservationRepository->findByUid($reservationUidQuery);
-            if ($linkedReservation !== null && in_array($linkedReservation->propertyId, ['1606', '1707'], true)) {
-                $form['property_id'] = $linkedReservation->propertyId;
+            $resolvedProperty = $this->ledgerEngine->resolveReservationPropertyId($reservationUidQuery);
+            if ($resolvedProperty !== null) {
+                $form['property_id'] = $resolvedProperty;
             }
         }
 
@@ -193,67 +165,26 @@ final class FinancialReportController
             return Response::html('<div class="p-4 text-xs text-rose-600 font-semibold">Invalid or expired CSRF token.</div>', 403);
         }
 
-        $form = $this->extractExpenseForm($request);
+        $input = $this->extractExpenseInput($request);
         $filters = $this->resolveFiltersFromMutationRequest($request);
+        $actor = $this->buildActorContext($request, $session);
+        $actorName = (string) ($currentUser['name'] ?? 'Admin');
 
-        $validation = $this->validateExpenseForm($form);
-        if (!empty($validation['errors'])) {
+        $result = $this->ledgerEngine->createExpense($input, $actor, $actorName);
+        if (!$result->isSuccess()) {
             return $this->renderModalValidationError(
                 isEdit: false,
                 expenseId: null,
                 expenseUid: null,
-                form: $form,
-                errors: $validation['errors'],
-                fieldErrors: $validation['fieldErrors'],
+                form: $input->toFormArray(),
+                errors: $result->errors,
+                fieldErrors: $result->fieldErrors,
                 filters: $filters,
                 session: $session
             );
         }
 
-        $adminUserId = (int) $session['admin_user_id'];
-        $adminUserName = (string) ($currentUser['name'] ?? 'Admin');
-
-        $expense = new OperationalExpense(
-            propertyId: $form['property_id'],
-            category: $form['category'],
-            title: $form['title'],
-            amount: (float) $form['amount'],
-            expenseDate: $form['expense_date'],
-            vendorName: $form['vendor_name'],
-            referenceCode: $form['reference_code'],
-            reservationUid: $form['reservation_uid'],
-            notes: $form['notes'],
-            createdBy: $adminUserId,
-            createdByName: $adminUserName
-        );
-
-        try {
-            $saved = $this->expenseRepository->save($expense);
-
-            $this->auditLogger->record(
-                action: 'operational_expense_created',
-                entityType: 'operational_expense',
-                entityId: $saved->expenseUid,
-                before: null,
-                after: $saved->toArray(),
-                adminUserId: $adminUserId,
-                ipAddress: $request->getClientIp(),
-                userAgent: (string) $request->getHeader('User-Agent', '')
-            );
-        } catch (Throwable $e) {
-            error_log('[FinancialReportController::createExpense] ' . $e->getMessage());
-            return $this->renderModalValidationError(
-                isEdit: false,
-                expenseId: null,
-                expenseUid: null,
-                form: $form,
-                errors: [$this->resolvePersistenceErrorMessage($e)],
-                fieldErrors: [],
-                filters: $filters,
-                session: $session
-            );
-        }
-
+        $saved = $result->expense;
         $flashMessage = sprintf(
             'Operational expense "%s" (%s) recorded successfully.',
             $saved->title,
@@ -276,7 +207,7 @@ final class FinancialReportController
         }
 
         $rawId = (string) ($request->getAttribute('id') ?? '');
-        $expense = $this->findExpenseByIdOrUid($rawId);
+        $expense = $this->ledgerEngine->findExpense($rawId);
         if ($expense === null) {
             return Response::html(
                 '<div class="p-4 text-xs text-rose-600 font-semibold">Operational expense not found.</div>',
@@ -285,24 +216,12 @@ final class FinancialReportController
         }
 
         $filters = $this->resolveFiltersFromRequest($request);
-        $form = [
-            'property_id' => $expense->propertyId,
-            'category' => $expense->category->value,
-            'title' => $expense->title,
-            'amount' => $this->formatInputAmount($expense->amount),
-            'expense_date' => $expense->expenseDate,
-            'vendor_name' => (string) ($expense->vendorName ?? ''),
-            'reference_code' => (string) ($expense->referenceCode ?? ''),
-            'reservation_uid' => (string) ($expense->reservationUid ?? ''),
-            'notes' => (string) ($expense->notes ?? ''),
-        ];
-
         $modalHtml = $this->viewRenderer->renderPartial('financial_report/_expense_modal.php', [
             'isEdit' => true,
             'isDuplicate' => false,
             'expenseId' => $expense->id,
             'expenseUid' => $expense->expenseUid,
-            'form' => $form,
+            'form' => $this->expenseToFormArray($expense),
             'errors' => [],
             'fieldErrors' => [],
             'filters' => $filters,
@@ -319,7 +238,7 @@ final class FinancialReportController
      */
     public function updateExpense(Request $request, array &$session): Response
     {
-        $authResponse = $this->authorizeOrRespond($request, $session);
+        $authResponse = $this->authorizeOrRespond($request, $session, $currentUser);
         if ($authResponse !== null) {
             return $authResponse;
         }
@@ -329,153 +248,34 @@ final class FinancialReportController
         }
 
         $rawId = (string) ($request->getAttribute('id') ?? '');
-        $existing = $this->findExpenseByIdOrUid($rawId);
-        if ($existing === null) {
+        $input = $this->extractExpenseInput($request);
+        $filters = $this->resolveFiltersFromMutationRequest($request);
+        $actor = $this->buildActorContext($request, $session);
+        $actorName = (string) ($currentUser['name'] ?? 'Admin');
+
+        $result = $this->ledgerEngine->updateExpense($rawId, $input, $actor, $actorName, $this->now);
+        if ($result->isNotFound()) {
             return Response::html(
                 '<div class="p-4 text-xs text-rose-600 font-semibold">Operational expense not found.</div>',
                 404
             );
         }
 
-        $form = $this->extractExpenseForm($request);
-        $filters = $this->resolveFiltersFromMutationRequest($request);
-
-        $linkedSettlement = $existing->id !== null
-            ? $this->parafiscalRepository->findByOperationalExpenseId($existing->id)
-            : null;
-
-        $validation = $this->validateExpenseForm($form);
-        if ($linkedSettlement !== null) {
-            if (trim($form['property_id']) !== $linkedSettlement->propertyId) {
-                $msg = sprintf(
-                    'FONTUR-linked operational expense must remain assigned to Property %s (%s).',
-                    $linkedSettlement->propertyId,
-                    $linkedSettlement->periodKey
-                );
-                $validation['errors'][] = $msg;
-                $validation['fieldErrors']['property_id'] = $msg;
-            }
-            if (trim($form['category']) !== ExpenseCategory::TAXES_INSURANCE->value) {
-                $msg = sprintf(
-                    'FONTUR-linked operational expense must retain the "%s" (%s) category.',
-                    ExpenseCategory::TAXES_INSURANCE->label(),
-                    ExpenseCategory::TAXES_INSURANCE->value
-                );
-                $validation['errors'][] = $msg;
-                $validation['fieldErrors']['category'] = $msg;
-            }
-        }
-
-        if (!empty($validation['errors'])) {
+        if (!$result->isSuccess()) {
+            $existing = $result->existingExpense;
             return $this->renderModalValidationError(
                 isEdit: true,
-                expenseId: $existing->id,
-                expenseUid: $existing->expenseUid,
-                form: $form,
-                errors: $validation['errors'],
-                fieldErrors: $validation['fieldErrors'],
+                expenseId: $existing?->id,
+                expenseUid: $existing?->expenseUid,
+                form: $input->toFormArray(),
+                errors: $result->errors,
+                fieldErrors: $result->fieldErrors,
                 filters: $filters,
                 session: $session
             );
         }
 
-        $beforePayload = $existing->toArray();
-        $adminUserId = (int) $session['admin_user_id'];
-
-        $updated = new OperationalExpense(
-            propertyId: $linkedSettlement !== null ? $linkedSettlement->propertyId : $form['property_id'],
-            category: $linkedSettlement !== null ? ExpenseCategory::TAXES_INSURANCE : $form['category'],
-            title: $form['title'],
-            amount: (float) $form['amount'],
-            expenseDate: $form['expense_date'],
-            expenseUid: $existing->expenseUid,
-            id: $existing->id,
-            vendorName: $form['vendor_name'],
-            referenceCode: $form['reference_code'],
-            reservationUid: $form['reservation_uid'],
-            notes: $form['notes'],
-            createdBy: $existing->createdBy,
-            createdByName: $existing->createdByName,
-            createdAt: $existing->createdAt
-        );
-
-        try {
-            /** @var OperationalExpense $saved */
-            $saved = $this->runInTransaction(function () use (
-                $updated,
-                $beforePayload,
-                $linkedSettlement,
-                $adminUserId,
-                $request
-            ): OperationalExpense {
-                $savedExpense = $this->expenseRepository->save($updated);
-
-                $this->auditLogger->record(
-                    action: 'operational_expense_updated',
-                    entityType: 'operational_expense',
-                    entityId: $savedExpense->expenseUid,
-                    before: $beforePayload,
-                    after: $savedExpense->toArray(),
-                    adminUserId: $adminUserId,
-                    ipAddress: $request->getClientIp(),
-                    userAgent: (string) $request->getHeader('User-Agent', '')
-                );
-
-                // Two-way synchronization: if this OperationalExpense is linked to a ParafiscalSettlement, keep it synchronized
-                if ($linkedSettlement !== null) {
-                    $beforeSettlementPayload = $linkedSettlement->toArray();
-                    $syncedSettlement = new ParafiscalSettlement(
-                        propertyId: $linkedSettlement->propertyId,
-                        periodKey: $linkedSettlement->periodKey,
-                        periodStart: $linkedSettlement->periodStart,
-                        periodEnd: $linkedSettlement->periodEnd,
-                        dueDate: $linkedSettlement->dueDate,
-                        rntNumber: $linkedSettlement->rntNumber,
-                        status: $linkedSettlement->status,
-                        settledTaxableBase: $linkedSettlement->settledTaxableBase,
-                        settledCalculatedAmount: $linkedSettlement->settledCalculatedAmount,
-                        settledAmount: round($savedExpense->amount, 0),
-                        paymentDate: $savedExpense->expenseDate,
-                        referenceCode: $savedExpense->referenceCode,
-                        notes: $savedExpense->notes,
-                        operationalExpenseId: $savedExpense->id,
-                        settledBy: $linkedSettlement->settledBy ?? $adminUserId,
-                        settledByName: $linkedSettlement->settledByName,
-                        settledAt: $linkedSettlement->settledAt ?? ($this->now ?? new DateTimeImmutable('now', new DateTimeZone('America/Bogota'))),
-                        settlementUid: $linkedSettlement->settlementUid,
-                        id: $linkedSettlement->id,
-                        createdAt: $linkedSettlement->createdAt
-                    );
-                    $savedSettlement = $this->parafiscalRepository->save($syncedSettlement);
-
-                    $this->auditLogger->record(
-                        action: 'parafiscal_updated',
-                        entityType: 'parafiscal_settlement',
-                        entityId: $savedSettlement->settlementUid,
-                        before: $beforeSettlementPayload,
-                        after: $savedSettlement->toArray(),
-                        adminUserId: $adminUserId,
-                        ipAddress: $request->getClientIp(),
-                        userAgent: (string) $request->getHeader('User-Agent', '')
-                    );
-                }
-
-                return $savedExpense;
-            });
-        } catch (Throwable $e) {
-            error_log('[FinancialReportController::updateExpense] ' . $e->getMessage());
-            return $this->renderModalValidationError(
-                isEdit: true,
-                expenseId: $existing->id,
-                expenseUid: $existing->expenseUid,
-                form: $form,
-                errors: [$this->resolvePersistenceErrorMessage($e)],
-                fieldErrors: [],
-                filters: $filters,
-                session: $session
-            );
-        }
-
+        $saved = $result->expense;
         $flashMessage = sprintf(
             'Operational expense "%s" (%s) updated successfully.',
             $saved->title,
@@ -487,7 +287,7 @@ final class FinancialReportController
 
     /**
      * DELETE /financial-report/expenses/{id} and POST /financial-report/expenses/{id}/delete:
-     * Deletes an Operational Expense with CSRF verification and Audit Log recording.
+     * Deletes an Operational Expense and synchronizes any linked Parafiscal Settlement.
      *
      * @param array<string, mixed> $session
      */
@@ -503,51 +303,22 @@ final class FinancialReportController
         }
 
         $rawId = (string) ($request->getAttribute('id') ?? '');
-        $existing = $this->findExpenseByIdOrUid($rawId);
-        if ($existing === null || $existing->id === null) {
+        $actor = $this->buildActorContext($request, $session);
+        $result = $this->ledgerEngine->deleteExpense($rawId, $actor);
+
+        if ($result->isNotFound()) {
             return Response::html(
                 '<div class="p-4 text-xs text-rose-600 font-semibold">Operational expense not found.</div>',
                 404
             );
         }
 
-        $linkedSettlement = $this->parafiscalRepository->findByOperationalExpenseId($existing->id);
-        $beforePayload = $existing->toArray();
-        $adminUserId = (int) $session['admin_user_id'];
-        $existingId = $existing->id;
-
-        $this->runInTransaction(function () use (
-            $existing,
-            $existingId,
-            $beforePayload,
-            $linkedSettlement,
-            $adminUserId,
-            $request
-        ): void {
-            $this->expenseRepository->delete($existingId);
-
-            $this->auditLogger->record(
-                action: 'operational_expense_deleted',
-                entityType: 'operational_expense',
-                entityId: $existing->expenseUid,
-                before: $beforePayload,
-                after: null,
-                adminUserId: $adminUserId,
-                ipAddress: $request->getClientIp(),
-                userAgent: (string) $request->getHeader('User-Agent', '')
-            );
-
-            // Two-way synchronization: deleting a FONTUR-linked OperationalExpense reverts its ParafiscalSettlement to pending
-            if ($linkedSettlement !== null) {
-                $this->revertSettlementAndRecordAudit($linkedSettlement, $adminUserId, $request);
-            }
-        });
-
+        $deleted = $result->expense;
         $filters = $this->resolveFiltersFromMutationRequest($request);
         $flashMessage = sprintf(
             'Operational expense "%s" (%s) deleted.',
-            $existing->title,
-            $existing->expenseUid
+            $deleted->title,
+            $deleted->expenseUid
         );
 
         $reportContentHtml = $this->renderReportContentHtml($filters, $session, oob: false, flashMessage: $flashMessage);
@@ -584,42 +355,44 @@ final class FinancialReportController
             return $authResponse;
         }
 
-        $periodKey = strtoupper(trim((string) ($request->getAttribute('periodKey') ?? '')));
-        $propertyId = trim((string) ($request->getAttribute('propertyId') ?? ''));
-
-        if (!in_array($propertyId, ParafiscalSettlement::VALID_PROPERTIES, true) || !preg_match('/^\d{4}-Q[1-4]$/', $periodKey)) {
+        $target = ParafiscalTarget::tryParse(
+            (string) ($request->getAttribute('periodKey') ?? ''),
+            (string) ($request->getAttribute('propertyId') ?? '')
+        );
+        if ($target === null) {
             return Response::html(
                 '<div class="p-4 text-xs text-rose-600 font-semibold">Invalid Parafiscal period or property identifier.</div>',
                 422
             );
         }
 
-        $parafiscalPeriod = $this->reportEngine->evaluateSingleParafiscalPeriod($periodKey, $propertyId, $this->now);
-        $filters = $this->resolveFiltersFromRequest($request);
-        $todayBogota = $this->todayInBogota();
-
+        $parafiscalPeriod = $this->reportEngine->evaluateSingleParafiscalPeriod(
+            $target->periodKey,
+            $target->propertyId,
+            $this->now
+        );
         $settlement = $parafiscalPeriod->settlement;
         $isEdit = $settlement !== null && $settlement->isSettled();
+        $todayBogota = $this->todayInBogota();
 
-        $defaultSettledAmount = ($settlement !== null && $settlement->isSettled() && $settlement->settledAmount !== null)
+        $defaultSettledAmount = ($isEdit && $settlement->settledAmount !== null)
             ? $this->formatInputAmount(round($settlement->settledAmount, 0))
             : $this->formatInputAmount(round($parafiscalPeriod->calculatedContribution, 0));
 
-        $defaultPaymentDate = ($settlement !== null && $settlement->isSettled() && $settlement->paymentDate !== null && $settlement->paymentDate !== '')
+        $defaultPaymentDate = ($isEdit && $settlement->paymentDate !== null && $settlement->paymentDate !== '')
             ? $settlement->paymentDate
             : $todayBogota;
 
-        $form = [
-            'settled_amount' => $defaultSettledAmount,
-            'payment_date' => $defaultPaymentDate,
-            'reference_code' => $settlement !== null ? (string) ($settlement->referenceCode ?? '') : '',
-            'notes' => $settlement !== null ? (string) ($settlement->notes ?? '') : '',
-        ];
-
+        $filters = $this->resolveFiltersFromRequest($request);
         $modalHtml = $this->viewRenderer->renderPartial('financial_report/_parafiscal_modal.php', [
             'parafiscalPeriod' => $parafiscalPeriod,
             'isEdit' => $isEdit,
-            'form' => $form,
+            'form' => [
+                'settled_amount' => $defaultSettledAmount,
+                'payment_date' => $defaultPaymentDate,
+                'reference_code' => $settlement !== null ? (string) ($settlement->referenceCode ?? '') : '',
+                'notes' => $settlement !== null ? (string) ($settlement->notes ?? '') : '',
+            ],
             'errors' => [],
             'fieldErrors' => [],
             'filters' => $filters,
@@ -631,8 +404,7 @@ final class FinancialReportController
 
     /**
      * POST /financial-report/parafiscal/{periodKey}/{propertyId}/settle:
-     * Validates and settles/updates a quarterly FONTUR Parafiscal Contribution, synchronizing
-     * its 1-to-1 taxes_insurance Operational Expense and recording Audit Log transitions.
+     * Validates and settles/updates a quarterly FONTUR Parafiscal Contribution via FinanceLedgerEngine.
      *
      * @param array<string, mixed> $session
      */
@@ -647,215 +419,54 @@ final class FinancialReportController
             return Response::html('<div class="p-4 text-xs text-rose-600 font-semibold">Invalid or expired CSRF token.</div>', 403);
         }
 
-        $periodKey = strtoupper(trim((string) ($request->getAttribute('periodKey') ?? '')));
-        $propertyId = trim((string) ($request->getAttribute('propertyId') ?? ''));
+        $periodKey = (string) ($request->getAttribute('periodKey') ?? '');
+        $propertyId = (string) ($request->getAttribute('propertyId') ?? '');
+        $input = $this->extractParafiscalInput($periodKey, $propertyId, $request);
+        $filters = $this->resolveFiltersFromMutationRequest($request);
+        $actor = $this->buildActorContext($request, $session);
+        $actorName = (string) ($currentUser['name'] ?? 'Admin');
 
-        if (!in_array($propertyId, ParafiscalSettlement::VALID_PROPERTIES, true) || !preg_match('/^\d{4}-Q[1-4]$/', $periodKey)) {
+        $result = $this->ledgerEngine->settleParafiscal($input, $actor, $actorName, $this->now);
+        if ($result->isInvalidIdentifier()) {
             return Response::html(
                 '<div class="p-4 text-xs text-rose-600 font-semibold">Invalid Parafiscal period or property identifier.</div>',
                 422
             );
         }
 
-        $parafiscalPeriod = $this->reportEngine->evaluateSingleParafiscalPeriod($periodKey, $propertyId, $this->now);
-        $existingSettlement = $parafiscalPeriod->settlement;
-        $isEdit = $existingSettlement !== null && $existingSettlement->isSettled();
+        if (!$result->isSuccess()) {
+            if ($result->hasValidationErrors()) {
+                return $this->renderParafiscalModalValidationError(
+                    parafiscalPeriod: $result->evaluatedPeriod,
+                    isEdit: $result->isEdit,
+                    form: $input->toFormArray(),
+                    errors: $result->errors,
+                    fieldErrors: $result->fieldErrors,
+                    filters: $filters,
+                    session: $session
+                );
+            }
 
-        $form = $this->extractParafiscalForm($request);
-        $filters = $this->resolveFiltersFromMutationRequest($request);
-
-        $validation = $this->validateParafiscalForm($form);
-        if (!empty($validation['errors'])) {
-            return $this->renderParafiscalModalValidationError(
-                parafiscalPeriod: $parafiscalPeriod,
-                isEdit: $isEdit,
-                form: $form,
-                errors: $validation['errors'],
-                fieldErrors: $validation['fieldErrors'],
-                filters: $filters,
-                session: $session
+            return Response::html(
+                '<div class="p-4 text-xs text-rose-600 font-semibold">Parafiscal settlement not found.</div>',
+                404
             );
         }
 
-        $adminUserId = (int) $session['admin_user_id'];
-        $adminUserName = (string) ($currentUser['name'] ?? 'Admin');
-        $settledAmount = round((float) $form['settled_amount'], 0);
-        $paymentDate = trim($form['payment_date']);
-        $referenceCode = trim($form['reference_code']);
-        $notes = trim($form['notes']);
-        $rntNumber = $parafiscalPeriod->rntNumber;
-        $expenseTitle = sprintf('Contribución Parafiscal FONTUR %s (RNT #%s)', $periodKey, $rntNumber);
-
-        $linkedExpenseId = $existingSettlement?->operationalExpenseId;
-        $existingLinkedExpense = $linkedExpenseId !== null
-            ? $this->expenseRepository->findById($linkedExpenseId)
-            : null;
-
-        $this->runInTransaction(function () use (
-            $settledAmount,
-            $existingLinkedExpense,
-            $propertyId,
-            $periodKey,
-            $expenseTitle,
-            $paymentDate,
-            $referenceCode,
-            $notes,
-            $adminUserId,
-            $adminUserName,
-            $existingSettlement,
-            $parafiscalPeriod,
-            $rntNumber,
-            $isEdit,
-            $request
-        ): void {
-            $linkedExpenseId = $existingSettlement?->operationalExpenseId;
-
-            if ($settledAmount >= 1.0) {
-                if ($existingLinkedExpense !== null) {
-                    $beforeExpensePayload = $existingLinkedExpense->toArray();
-                    $updatedExpense = new OperationalExpense(
-                        propertyId: $propertyId,
-                        category: ExpenseCategory::TAXES_INSURANCE,
-                        title: $expenseTitle,
-                        amount: $settledAmount,
-                        expenseDate: $paymentDate,
-                        expenseUid: $existingLinkedExpense->expenseUid,
-                        id: $existingLinkedExpense->id,
-                        vendorName: 'FONTUR',
-                        referenceCode: $referenceCode !== '' ? $referenceCode : null,
-                        reservationUid: null,
-                        notes: $notes !== '' ? $notes : null,
-                        createdBy: $existingLinkedExpense->createdBy,
-                        createdByName: $existingLinkedExpense->createdByName,
-                        createdAt: $existingLinkedExpense->createdAt
-                    );
-                    $savedExpense = $this->expenseRepository->save($updatedExpense);
-                    $linkedExpenseId = $savedExpense->id;
-
-                    $this->auditLogger->record(
-                        action: 'operational_expense_updated',
-                        entityType: 'operational_expense',
-                        entityId: $savedExpense->expenseUid,
-                        before: $beforeExpensePayload,
-                        after: $savedExpense->toArray(),
-                        adminUserId: $adminUserId,
-                        ipAddress: $request->getClientIp(),
-                        userAgent: (string) $request->getHeader('User-Agent', '')
-                    );
-                } else {
-                    $newExpense = new OperationalExpense(
-                        propertyId: $propertyId,
-                        category: ExpenseCategory::TAXES_INSURANCE,
-                        title: $expenseTitle,
-                        amount: $settledAmount,
-                        expenseDate: $paymentDate,
-                        vendorName: 'FONTUR',
-                        referenceCode: $referenceCode !== '' ? $referenceCode : null,
-                        reservationUid: null,
-                        notes: $notes !== '' ? $notes : null,
-                        createdBy: $adminUserId,
-                        createdByName: $adminUserName
-                    );
-                    $savedExpense = $this->expenseRepository->save($newExpense);
-                    $linkedExpenseId = $savedExpense->id;
-
-                    $this->auditLogger->record(
-                        action: 'operational_expense_created',
-                        entityType: 'operational_expense',
-                        entityId: $savedExpense->expenseUid,
-                        before: null,
-                        after: $savedExpense->toArray(),
-                        adminUserId: $adminUserId,
-                        ipAddress: $request->getClientIp(),
-                        userAgent: (string) $request->getHeader('User-Agent', '')
-                    );
-                }
-            } else {
-                // $0 COP declaración en cero: delete any previously linked OperationalExpense
-                if ($existingLinkedExpense !== null && $existingLinkedExpense->id !== null) {
-                    $beforeExpensePayload = $existingLinkedExpense->toArray();
-                    $this->expenseRepository->delete($existingLinkedExpense->id);
-
-                    $this->auditLogger->record(
-                        action: 'operational_expense_deleted',
-                        entityType: 'operational_expense',
-                        entityId: $existingLinkedExpense->expenseUid,
-                        before: $beforeExpensePayload,
-                        after: null,
-                        adminUserId: $adminUserId,
-                        ipAddress: $request->getClientIp(),
-                        userAgent: (string) $request->getHeader('User-Agent', '')
-                    );
-                }
-                $linkedExpenseId = null;
-            }
-
-            // Preserve original snapshot of settledTaxableBase & settledCalculatedAmount if already settled,
-            // or capture current live calculation on initial settlement
-            $snapshotTaxableBase = ($existingSettlement !== null && $existingSettlement->isSettled() && $existingSettlement->settledTaxableBase !== null)
-                ? $existingSettlement->settledTaxableBase
-                : $parafiscalPeriod->taxableBase;
-
-            $snapshotCalculatedAmount = ($existingSettlement !== null && $existingSettlement->isSettled() && $existingSettlement->settledCalculatedAmount !== null)
-                ? $existingSettlement->settledCalculatedAmount
-                : $parafiscalPeriod->calculatedContribution;
-
-            $settledAt = ($this->now ?? new DateTimeImmutable('now', new DateTimeZone('America/Bogota')))
-                ->setTimezone(new DateTimeZone('America/Bogota'));
-
-            $beforeSettlementPayload = $existingSettlement?->toArray();
-
-            $settlementEntity = new ParafiscalSettlement(
-                propertyId: $propertyId,
-                periodKey: $periodKey,
-                periodStart: $parafiscalPeriod->periodStart,
-                periodEnd: $parafiscalPeriod->periodEnd,
-                dueDate: $parafiscalPeriod->dueDate,
-                rntNumber: $rntNumber,
-                status: ParafiscalSettlement::STATUS_SETTLED,
-                settledTaxableBase: $snapshotTaxableBase,
-                settledCalculatedAmount: $snapshotCalculatedAmount,
-                settledAmount: $settledAmount,
-                paymentDate: $paymentDate,
-                referenceCode: $referenceCode !== '' ? $referenceCode : null,
-                notes: $notes !== '' ? $notes : null,
-                operationalExpenseId: $linkedExpenseId,
-                settledBy: $adminUserId,
-                settledByName: $adminUserName,
-                settledAt: $settledAt,
-                settlementUid: $existingSettlement?->settlementUid,
-                id: $existingSettlement?->id,
-                createdAt: $existingSettlement?->createdAt
-            );
-
-            $savedSettlement = $this->parafiscalRepository->save($settlementEntity);
-
-            $auditAction = $isEdit ? 'parafiscal_updated' : 'parafiscal_settled';
-            $this->auditLogger->record(
-                action: $auditAction,
-                entityType: 'parafiscal_settlement',
-                entityId: $savedSettlement->settlementUid,
-                before: $beforeSettlementPayload,
-                after: $savedSettlement->toArray(),
-                adminUserId: $adminUserId,
-                ipAddress: $request->getClientIp(),
-                userAgent: (string) $request->getHeader('User-Agent', '')
-            );
-        });
-
-        $flashMessage = $settledAmount >= 1.0
+        $settlement = $result->settlement;
+        $flashMessage = !$result->isZeroDeclaration
             ? sprintf(
                 'FONTUR Parafiscal settlement for %s (Property %s · RNT #%s) recorded ($ %s COP) and synchronized with Operational Expenses.',
-                $periodKey,
-                $propertyId,
-                $rntNumber,
-                number_format($settledAmount, 0, ',', '.')
+                $settlement->periodKey,
+                $settlement->propertyId,
+                $settlement->rntNumber,
+                number_format((float) $settlement->settledAmount, 0, ',', '.')
             )
             : sprintf(
                 'FONTUR Parafiscal zero declaration (declaración en cero) for %s (Property %s · RNT #%s) recorded.',
-                $periodKey,
-                $propertyId,
-                $rntNumber
+                $settlement->periodKey,
+                $settlement->propertyId,
+                $settlement->rntNumber
             );
 
         return $this->buildMutationSuccessResponse($request, $filters, $session, $flashMessage, 'parafiscalSettled');
@@ -863,8 +474,7 @@ final class FinancialReportController
 
     /**
      * POST /financial-report/parafiscal/{periodKey}/{propertyId}/revert:
-     * Reverts a settled ParafiscalSettlement back to pending, deletes its linked
-     * OperationalExpense (if any), and records parafiscal_reverted in the Audit Log.
+     * Reverts a settled ParafiscalSettlement back to pending via FinanceLedgerEngine.
      *
      * @param array<string, mixed> $session
      */
@@ -879,67 +489,39 @@ final class FinancialReportController
             return Response::html('<div class="p-4 text-xs text-rose-600 font-semibold">Invalid or expired CSRF token.</div>', 403);
         }
 
-        $periodKey = strtoupper(trim((string) ($request->getAttribute('periodKey') ?? '')));
-        $propertyId = trim((string) ($request->getAttribute('propertyId') ?? ''));
+        $periodKey = (string) ($request->getAttribute('periodKey') ?? '');
+        $propertyId = (string) ($request->getAttribute('propertyId') ?? '');
+        $actor = $this->buildActorContext($request, $session);
 
-        if (!in_array($propertyId, ParafiscalSettlement::VALID_PROPERTIES, true) || !preg_match('/^\d{4}-Q[1-4]$/', $periodKey)) {
+        $result = $this->ledgerEngine->revertParafiscal($periodKey, $propertyId, $actor);
+        if ($result->isInvalidIdentifier()) {
             return Response::html(
                 '<div class="p-4 text-xs text-rose-600 font-semibold">Invalid Parafiscal period or property identifier.</div>',
                 422
             );
         }
 
-        $existingSettlement = $this->parafiscalRepository->findByPropertyAndPeriod($propertyId, $periodKey);
-        if ($existingSettlement === null) {
+        if (!$result->isSuccess()) {
             return Response::html(
                 '<div class="p-4 text-xs text-rose-600 font-semibold">Parafiscal settlement not found.</div>',
                 404
             );
         }
 
-        $adminUserId = (int) $session['admin_user_id'];
-
-        $this->runInTransaction(function () use (
-            $existingSettlement,
-            $adminUserId,
-            $request
-        ): void {
-            if ($existingSettlement->operationalExpenseId !== null) {
-                $linkedExpense = $this->expenseRepository->findById($existingSettlement->operationalExpenseId);
-                if ($linkedExpense !== null && $linkedExpense->id !== null) {
-                    $beforeExpensePayload = $linkedExpense->toArray();
-                    $this->expenseRepository->delete($linkedExpense->id);
-
-                    $this->auditLogger->record(
-                        action: 'operational_expense_deleted',
-                        entityType: 'operational_expense',
-                        entityId: $linkedExpense->expenseUid,
-                        before: $beforeExpensePayload,
-                        after: null,
-                        adminUserId: $adminUserId,
-                        ipAddress: $request->getClientIp(),
-                        userAgent: (string) $request->getHeader('User-Agent', '')
-                    );
-                }
-            }
-
-            $this->revertSettlementAndRecordAudit($existingSettlement, $adminUserId, $request);
-        });
-
+        $settlement = $result->settlement;
         $filters = $this->resolveFiltersFromMutationRequest($request);
         $flashMessage = sprintf(
             'FONTUR Parafiscal settlement for %s (Property %s · RNT #%s) reverted to Pending.',
-            $periodKey,
-            $propertyId,
-            $existingSettlement->rntNumber
+            $settlement->periodKey,
+            $settlement->propertyId,
+            $settlement->rntNumber
         );
 
         return $this->buildMutationSuccessResponse($request, $filters, $session, $flashMessage, 'parafiscalReverted');
     }
 
     /**
-     * GET /financial-report/export/expenses.csv:
-     * Streams a filter-aware UTF-8 BOM CSV file of Operational Expenses via native fputcsv().
+     * GET /financial-report/export/expenses.csv
      *
      * @param array<string, mixed> $session
      */
@@ -950,60 +532,18 @@ final class FinancialReportController
             return $authResponse;
         }
 
-        $filters = $this->resolveFiltersFromRequest($request);
-        $filterModel = FinancialReportFilter::fromQuery($filters);
-        $reportData = $this->reportEngine->generate($filterModel, $this->now);
-        $slice = $reportData->current;
-
-        $headerRow = [
-            'expense_uid',
-            'expense_date',
-            'property_id',
-            'category',
-            'category_label',
-            'title',
-            'vendor_name',
-            'reference_code',
-            'reservation_uid',
-            'raw_amount_cop',
-            'allocation_factor',
-            'allocated_amount_cop',
-            'notes',
-        ];
-
-        $dataRows = [];
-        foreach ($slice->allocatedExpenses as $allocatedRow) {
-            $expense = $allocatedRow->expense;
-            $dataRows[] = [
-                $expense->expenseUid,
-                $expense->expenseDate,
-                $expense->propertyId,
-                $expense->category->value,
-                $expense->category->label(),
-                $expense->title,
-                (string) ($expense->vendorName ?? ''),
-                (string) ($expense->referenceCode ?? ''),
-                (string) ($expense->reservationUid ?? ''),
-                number_format($expense->amount, 2, '.', ''),
-                number_format($allocatedRow->allocationFactor, 2, '.', ''),
-                number_format($allocatedRow->allocatedAmount, 2, '.', ''),
-                (string) ($expense->notes ?? ''),
-            ];
-        }
-
-        $filename = sprintf(
-            'operational-expenses-%s-%s-to-%s.csv',
-            $filterModel->propertyId,
-            $reportData->periodStart,
-            $reportData->periodEnd
+        $filterModel = FinancialReportFilter::fromQuery($this->resolveFiltersFromRequest($request));
+        $document = $this->reportEngine->exportCsv(
+            $filterModel,
+            FinancialCsvDataset::OPERATIONAL_EXPENSES,
+            $this->now
         );
 
-        return $this->streamCsvResponse($filename, $headerRow, $dataRows);
+        return $this->toCsvDownloadResponse($document);
     }
 
     /**
-     * GET /financial-report/export/reservations.csv:
-     * Streams a filter-aware UTF-8 BOM CSV file of Attributed Reservations via native fputcsv().
+     * GET /financial-report/export/reservations.csv
      *
      * @param array<string, mixed> $session
      */
@@ -1014,209 +554,59 @@ final class FinancialReportController
             return $authResponse;
         }
 
-        $filters = $this->resolveFiltersFromRequest($request);
-        $filterModel = FinancialReportFilter::fromQuery($filters);
-        $reportData = $this->reportEngine->generate($filterModel, $this->now);
-        $slice = $reportData->current;
-
-        $headerRow = [
-            'reservation_uid',
-            'property_id',
-            'guest_name',
-            'booking_source',
-            'channel_group',
-            'channel_label',
-            'status',
-            'payment_status',
-            'check_in',
-            'check_out',
-            'total_nights',
-            'in_period_nights',
-            'proration_factor',
-            'total_price_cop',
-            'refunded_amount_cop',
-            'contract_net_cop',
-            'in_period_attributed_revenue_cop',
-            'attribution_type',
-        ];
-
-        $searchNeedle = strtolower($filterModel->search);
-        $dataRows = [];
-
-        foreach ($slice->attributedReservations as $row) {
-            if ($searchNeedle !== '') {
-                $haystack = strtolower(implode(' ', [
-                    $row->reservationUid,
-                    $row->propertyId,
-                    $row->guestName,
-                    $row->source,
-                    $row->channelGroup->value,
-                    $row->channelGroup->label(),
-                ]));
-                if (!str_contains($haystack, $searchNeedle)) {
-                    continue;
-                }
-            }
-
-            $dataRows[] = [
-                $row->reservationUid,
-                $row->propertyId,
-                $row->guestName,
-                $row->source,
-                $row->channelGroup->value,
-                $row->channelGroup->label(),
-                $row->status,
-                (string) ($row->paymentStatus ?? ''),
-                $row->checkIn,
-                $row->checkOut,
-                (string) $row->totalNights,
-                (string) $row->inPeriodNights,
-                number_format($row->prorationFactor, 4, '.', ''),
-                number_format($row->totalPrice, 2, '.', ''),
-                number_format($row->refundedAmount, 2, '.', ''),
-                number_format($row->contractNet, 2, '.', ''),
-                number_format($row->attributedRevenue, 2, '.', ''),
-                $row->isRetention ? 'policy_retention' : 'active_stay',
-            ];
-        }
-
-        $filename = sprintf(
-            'attributed-reservations-%s-%s-to-%s.csv',
-            $filterModel->propertyId,
-            $reportData->periodStart,
-            $reportData->periodEnd
+        $filterModel = FinancialReportFilter::fromQuery($this->resolveFiltersFromRequest($request));
+        $document = $this->reportEngine->exportCsv(
+            $filterModel,
+            FinancialCsvDataset::ATTRIBUTED_RESERVATIONS,
+            $this->now
         );
 
-        return $this->streamCsvResponse($filename, $headerRow, $dataRows);
+        return $this->toCsvDownloadResponse($document);
     }
 
-    /**
-     * @param array<string, string> $form
-     * @return array{errors: list<string>, fieldErrors: array<string, string>}
-     */
-    private function validateExpenseForm(array $form): array
+    private function toCsvDownloadResponse(CsvExportDocument $document): Response
     {
-        $errors = [];
-        $fieldErrors = [];
-
-        $propertyId = trim($form['property_id']);
-        if (!in_array($propertyId, OperationalExpense::VALID_PROPERTIES, true)) {
-            $msg = 'Property must be 1606, 1707, or shared.';
-            $errors[] = $msg;
-            $fieldErrors['property_id'] = $msg;
-        }
-
-        $category = trim($form['category']);
-        if (ExpenseCategory::tryFrom($category) === null) {
-            $msg = 'Please select a valid operational expense category.';
-            $errors[] = $msg;
-            $fieldErrors['category'] = $msg;
-        }
-
-        $title = trim($form['title']);
-        if ($title === '') {
-            $msg = 'Expense title is required.';
-            $errors[] = $msg;
-            $fieldErrors['title'] = $msg;
-        } elseif (mb_strlen($title) > OperationalExpense::MAX_TITLE_LENGTH) {
-            $msg = sprintf('Expense title cannot exceed %d characters.', OperationalExpense::MAX_TITLE_LENGTH);
-            $errors[] = $msg;
-            $fieldErrors['title'] = $msg;
-        }
-
-        $amountRaw = trim($form['amount']);
-        if ($amountRaw === '' || !is_numeric($amountRaw) || (float) $amountRaw <= 0.0) {
-            $msg = 'Expense amount must be a positive number strictly greater than 0.00 COP.';
-            $errors[] = $msg;
-            $fieldErrors['amount'] = $msg;
-        }
-
-        $expenseDate = trim($form['expense_date']);
-        if (!OperationalExpense::isValidDate($expenseDate)) {
-            $msg = 'Expense date must be a valid date in YYYY-MM-DD format.';
-            $errors[] = $msg;
-            $fieldErrors['expense_date'] = $msg;
-        }
-
-        $reservationUid = trim($form['reservation_uid']);
-        if ($reservationUid !== '') {
-            if ($propertyId === 'shared') {
-                $msg = 'Stay-linked expenses cannot be assigned to Shared Portfolio. Please select Property 1606 or 1707.';
-                $errors[] = $msg;
-                $fieldErrors['reservation_uid'] = $msg;
-                $fieldErrors['property_id'] = $msg;
-            } else {
-                $reservation = $this->reservationRepository->findByUid($reservationUid);
-                if ($reservation === null) {
-                    $msg = sprintf('Reservation UID "%s" was not found in the ledger.', $reservationUid);
-                    $errors[] = $msg;
-                    $fieldErrors['reservation_uid'] = $msg;
-                } elseif (in_array($propertyId, ['1606', '1707'], true) && $reservation->propertyId !== $propertyId) {
-                    $msg = sprintf(
-                        'Reservation "%s" belongs to Property %s, not Property %s.',
-                        $reservationUid,
-                        $reservation->propertyId,
-                        $propertyId
-                    );
-                    $errors[] = $msg;
-                    $fieldErrors['reservation_uid'] = $msg;
-                }
-            }
-        }
-
-        return [
-            'errors' => $errors,
-            'fieldErrors' => $fieldErrors,
-        ];
+        return new Response(
+            statusCode: 200,
+            body: $document->content,
+            headers: [
+                'Content-Type' => 'text/csv; charset=UTF-8',
+                'Content-Disposition' => sprintf('attachment; filename="%s"', $document->filename),
+                'Cache-Control' => 'no-store, no-cache, must-revalidate',
+            ]
+        );
     }
 
     /**
      * @return array<string, string>
      */
-    private function extractParafiscalForm(Request $request): array
+    private function expenseToFormArray(OperationalExpense $expense): array
     {
         return [
-            'settled_amount' => trim((string) $request->getPost('settled_amount', '')),
-            'payment_date' => trim((string) $request->getPost('payment_date', '')),
-            'reference_code' => (string) $request->getPost('reference_code', ''),
-            'notes' => (string) $request->getPost('notes', ''),
+            'property_id' => $expense->propertyId,
+            'category' => $expense->category->value,
+            'title' => $expense->title,
+            'amount' => $this->formatInputAmount($expense->amount),
+            'expense_date' => $expense->expenseDate,
+            'vendor_name' => (string) ($expense->vendorName ?? ''),
+            'reference_code' => (string) ($expense->referenceCode ?? ''),
+            'reservation_uid' => (string) ($expense->reservationUid ?? ''),
+            'notes' => (string) ($expense->notes ?? ''),
         ];
     }
 
-    /**
-     * @param array<string, string> $form
-     * @return array{errors: list<string>, fieldErrors: array<string, string>}
-     */
-    private function validateParafiscalForm(array $form): array
+    private function todayInBogota(): string
     {
-        $errors = [];
-        $fieldErrors = [];
+        $tz = new DateTimeZone('America/Bogota');
+        return ($this->now ?? new DateTimeImmutable('now', $tz))->setTimezone($tz)->format('Y-m-d');
+    }
 
-        $settledAmountRaw = trim($form['settled_amount']);
-        if ($settledAmountRaw === '' || !is_numeric($settledAmountRaw) || (float) $settledAmountRaw < 0.0) {
-            $msg = 'Settled amount must be a number greater than or equal to 0 COP.';
-            $errors[] = $msg;
-            $fieldErrors['settled_amount'] = $msg;
+    private function formatInputAmount(float $amount): string
+    {
+        if (floor($amount) === $amount) {
+            return (string) (int) $amount;
         }
-
-        $paymentDate = trim($form['payment_date']);
-        if (!OperationalExpense::isValidDate($paymentDate)) {
-            $msg = 'Payment / filing date must be a valid date in YYYY-MM-DD format.';
-            $errors[] = $msg;
-            $fieldErrors['payment_date'] = $msg;
-        }
-
-        $referenceCode = trim($form['reference_code']);
-        if (mb_strlen($referenceCode) > 120) {
-            $msg = 'FONTUR reference code cannot exceed 120 characters.';
-            $errors[] = $msg;
-            $fieldErrors['reference_code'] = $msg;
-        }
-
-        return [
-            'errors' => $errors,
-            'fieldErrors' => $fieldErrors,
-        ];
+        return number_format($amount, 2, '.', '');
     }
 
     /**
@@ -1294,89 +684,6 @@ final class FinancialReportController
             ],
             body: $modalHtml
         );
-    }
-
-    private function resolvePersistenceErrorMessage(Throwable $e): string
-    {
-        $msg = $e->getMessage();
-        if (str_contains($msg, 'no such table') || str_contains($msg, "doesn't exist")) {
-            return 'Database table "operational_expenses" is not initialized. Please run "php scripts/migrate.php" on the server and try again.';
-        }
-
-        return 'Unable to save operational expense due to a database error. Please try again.';
-    }
-
-    /**
-     * Reverts a ParafiscalSettlement back to pending status, persists it, and records the parafiscal_reverted audit log.
-     */
-    private function revertSettlementAndRecordAudit(
-        ParafiscalSettlement $settlement,
-        int $adminUserId,
-        Request $request
-    ): ParafiscalSettlement {
-        $beforeSettlementPayload = $settlement->toArray();
-        $revertedSettlement = new ParafiscalSettlement(
-            propertyId: $settlement->propertyId,
-            periodKey: $settlement->periodKey,
-            periodStart: $settlement->periodStart,
-            periodEnd: $settlement->periodEnd,
-            dueDate: $settlement->dueDate,
-            rntNumber: $settlement->rntNumber,
-            status: ParafiscalSettlement::STATUS_PENDING,
-            settledTaxableBase: null,
-            settledCalculatedAmount: null,
-            settledAmount: null,
-            paymentDate: null,
-            referenceCode: null,
-            notes: null,
-            operationalExpenseId: null,
-            settledBy: null,
-            settledByName: null,
-            settledAt: null,
-            settlementUid: $settlement->settlementUid,
-            id: $settlement->id,
-            createdAt: $settlement->createdAt
-        );
-        $savedReverted = $this->parafiscalRepository->save($revertedSettlement);
-
-        $this->auditLogger->record(
-            action: 'parafiscal_reverted',
-            entityType: 'parafiscal_settlement',
-            entityId: $savedReverted->settlementUid,
-            before: $beforeSettlementPayload,
-            after: $savedReverted->toArray(),
-            adminUserId: $adminUserId,
-            ipAddress: $request->getClientIp(),
-            userAgent: (string) $request->getHeader('User-Agent', '')
-        );
-
-        return $savedReverted;
-    }
-
-    /**
-     * Executes a cross-table mutation inside a PDO transaction when backed by PDO,
-     * rolling back on any thrown exception so `operational_expenses` and `parafiscal_settlements`
-     * never drift out of sync.
-     *
-     * @template T
-     * @param callable(): T $operation
-     * @return T
-     */
-    private function runInTransaction(callable $operation): mixed
-    {
-        if ($this->pdo === null || $this->pdo->inTransaction()) {
-            return $operation();
-        }
-
-        $this->pdo->beginTransaction();
-        try {
-            $result = $operation();
-            $this->pdo->commit();
-            return $result;
-        } catch (Throwable $e) {
-            $this->pdo->rollBack();
-            throw $e;
-        }
     }
 
     /**
@@ -1460,22 +767,41 @@ final class FinancialReportController
         ]);
     }
 
-    /**
-     * @return array<string, string>
-     */
-    private function extractExpenseForm(Request $request): array
+    private function extractExpenseInput(Request $request): ExpenseInput
     {
-        return [
-            'property_id' => trim((string) $request->getPost('property_id', '')),
-            'category' => trim((string) $request->getPost('category', '')),
+        return ExpenseInput::fromArray([
+            'property_id' => (string) $request->getPost('property_id', ''),
+            'category' => (string) $request->getPost('category', ''),
             'title' => (string) $request->getPost('title', ''),
-            'amount' => trim((string) $request->getPost('amount', '')),
-            'expense_date' => trim((string) $request->getPost('expense_date', '')),
+            'amount' => (string) $request->getPost('amount', ''),
+            'expense_date' => (string) $request->getPost('expense_date', ''),
             'vendor_name' => (string) $request->getPost('vendor_name', ''),
             'reference_code' => (string) $request->getPost('reference_code', ''),
             'reservation_uid' => (string) $request->getPost('reservation_uid', ''),
             'notes' => (string) $request->getPost('notes', ''),
-        ];
+        ]);
+    }
+
+    private function extractParafiscalInput(string $periodKey, string $propertyId, Request $request): ParafiscalSettlementInput
+    {
+        return ParafiscalSettlementInput::fromArray($periodKey, $propertyId, [
+            'settled_amount' => (string) $request->getPost('settled_amount', ''),
+            'payment_date' => (string) $request->getPost('payment_date', ''),
+            'reference_code' => (string) $request->getPost('reference_code', ''),
+            'notes' => (string) $request->getPost('notes', ''),
+        ]);
+    }
+
+    /**
+     * @param array<string, mixed> $session
+     */
+    private function buildActorContext(Request $request, array $session): ActorContext
+    {
+        return ActorContext::admin(
+            adminUserId: (int) $session['admin_user_id'],
+            ipAddress: $request->getClientIp(),
+            userAgent: (string) $request->getHeader('User-Agent', '')
+        );
     }
 
     /**
@@ -1518,35 +844,6 @@ final class FinancialReportController
         return $filterModel->toArray($this->now);
     }
 
-    private function findExpenseByIdOrUid(string $rawId): ?OperationalExpense
-    {
-        $trimmed = trim($rawId);
-        if ($trimmed === '') {
-            return null;
-        }
-        if (ctype_digit($trimmed)) {
-            $found = $this->expenseRepository->findById((int) $trimmed);
-            if ($found !== null) {
-                return $found;
-            }
-        }
-        return $this->expenseRepository->findByUid($trimmed);
-    }
-
-    private function todayInBogota(): string
-    {
-        $clock = $this->now ?? new DateTimeImmutable('now', new DateTimeZone('America/Bogota'));
-        return $clock->setTimezone(new DateTimeZone('America/Bogota'))->format('Y-m-d');
-    }
-
-    private function formatInputAmount(float $amount): string
-    {
-        if (floor($amount) === $amount) {
-            return (string) (int) $amount;
-        }
-        return number_format($amount, 2, '.', '');
-    }
-
     /**
      * @param array<string, mixed> $session
      * @param array<string, mixed>|null $currentUser
@@ -1567,40 +864,6 @@ final class FinancialReportController
         }
 
         return null;
-    }
-
-    /**
-     * @param list<string> $headerRow
-     * @param list<list<string>> $dataRows
-     */
-    private function streamCsvResponse(string $filename, array $headerRow, array $dataRows): Response
-    {
-        $stream = fopen('php://temp', 'r+');
-        if ($stream === false) {
-            return Response::html('Unable to initialize CSV export stream.', 500);
-        }
-
-        fwrite($stream, "\xEF\xBB\xBF");
-        fputcsv($stream, $headerRow, ',', '"', '');
-
-        foreach ($dataRows as $row) {
-            $sanitizedRow = array_map(static fn (string $cell): string => self::neutralizeCsvFormula($cell), $row);
-            fputcsv($stream, $sanitizedRow, ',', '"', '');
-        }
-
-        rewind($stream);
-        $csvBody = (string) stream_get_contents($stream);
-        fclose($stream);
-
-        return new Response(
-            statusCode: 200,
-            body: $csvBody,
-            headers: [
-                'Content-Type' => 'text/csv; charset=UTF-8',
-                'Content-Disposition' => sprintf('attachment; filename="%s"', $filename),
-                'Cache-Control' => 'no-store, no-cache, must-revalidate',
-            ]
-        );
     }
 
     /**
@@ -1672,29 +935,7 @@ final class FinancialReportController
             'id' => isset($session['admin_user_id']) ? (int) $session['admin_user_id'] : null,
             'name' => $session['admin_user_name'] ?? 'Admin',
             'email' => $session['admin_user_email'] ?? ($session['admin_email'] ?? 'admin@oceanviewflats.com'),
-            'role' => \OceanViewFlats\Admin\Auth\AdminRole::fromSession($session)->value,
+            'role' => AdminRole::fromSession($session)->value,
         ];
-    }
-
-    /**
-     * Neutralizes spreadsheet formula injection (DDE / CSV Injection) on cells starting with formula triggers.
-     */
-    private static function neutralizeCsvFormula(string $value): string
-    {
-        if ($value === '') {
-            return '';
-        }
-
-        // Preserve valid signed numeric literals (e.g. -12500.00) while neutralizing formulas
-        if (preg_match('/^-[0-9]+(?:\.[0-9]+)?$/', $value) === 1) {
-            return $value;
-        }
-
-        $firstChar = $value[0];
-        if (in_array($firstChar, ['=', '+', '-', '@', "\t", "\r"], true)) {
-            return "'" . $value;
-        }
-
-        return $value;
     }
 }

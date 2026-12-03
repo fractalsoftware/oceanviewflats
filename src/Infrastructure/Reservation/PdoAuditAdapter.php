@@ -15,7 +15,8 @@ use OceanViewFlats\Domain\Reservation\Port\AuditPort;
 final class PdoAuditAdapter implements AuditPort
 {
     public function __construct(
-        private readonly PDO $pdo
+        private readonly PDO $pdo,
+        private readonly bool $strict = false
     ) {
     }
 
@@ -85,7 +86,10 @@ final class PdoAuditAdapter implements AuditPort
 
                 $id = $this->pdo->lastInsertId();
                 return $id !== false && $id !== '' ? (int) $id : null;
-            } catch (Throwable) {
+            } catch (Throwable $fallbackError) {
+                if ($this->strict) {
+                    throw $fallbackError;
+                }
                 // Silently tolerate missing audit table or non-fatal logging failure
                 return null;
             }
