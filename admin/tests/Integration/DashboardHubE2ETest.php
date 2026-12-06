@@ -11,6 +11,7 @@ use OceanViewFlats\Admin\Http\Request;
 use OceanViewFlats\Admin\Tests\Support\AdminDatabaseTestHelper;
 use OceanViewFlats\Domain\Fulfillment\CondominiumClearance;
 use OceanViewFlats\Domain\Fulfillment\PdoCondominiumClearanceRepository;
+use OceanViewFlats\Domain\Quote\PdoRateSource;
 use OceanViewFlats\Domain\Reservation\ChannelBlock;
 use OceanViewFlats\Domain\Reservation\ChannelSyncStatus;
 use OceanViewFlats\Domain\Reservation\InboundChannelSyncServiceInterface;
@@ -864,6 +865,7 @@ final class DashboardHubE2ETest extends TestCase
         $app = AdminApp::createDefault($this->pdo, [
             'channel_sync_service' => $syncService,
             'ledger' => $ledger,
+            'rate_source' => new PdoRateSource($this->pdo),
         ]);
 
         $session = [
@@ -1015,6 +1017,7 @@ final class DashboardHubE2ETest extends TestCase
         return AdminApp::createDefault($this->pdo, [
             'channel_sync_service' => $syncService,
             'ledger' => $ledger,
+            'rate_source' => new PdoRateSource($this->pdo),
         ]);
     }
 }
