@@ -12,7 +12,7 @@ use SplFileInfo;
 
 /**
  * Security regression tests for Issue #271:
- * - Local bundling of Admin Console Tailwind CSS + pinned HTMX 2.0.4 + extracted admin.js
+ * - Local bundling of Admin Console Tailwind CSS + pinned HTMX + extracted admin.js
  * - Zero inline <script> blocks, zero inline on* event handlers, and zero third-party CDN tags
  * - Enforcing strict CSP on Admin Console and Report-Only CSP rollout on public site
  */
@@ -64,7 +64,22 @@ final class AdminCspAndLocalAssetsTest extends TestCase
             );
         }
 
-        $this->assertStringContainsString('version:"2.0.4"', $htmxJs, 'Vendored htmx.min.js must be pinned to 2.0.4.');
+        $packageJson = json_decode((string) file_get_contents($this->rootDir . '/package.json'), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertIsArray($packageJson);
+        $devDependencies = $packageJson['devDependencies'] ?? null;
+        $this->assertIsArray($devDependencies);
+        $pinnedHtmxVersion = $devDependencies['htmx.org'] ?? null;
+        $this->assertIsString($pinnedHtmxVersion);
+        $this->assertMatchesRegularExpression(
+            '/^\d+\.\d+\.\d+$/',
+            $pinnedHtmxVersion,
+            'htmx.org in package.json must be pinned to an exact semver version.'
+        );
+        $this->assertStringContainsString(
+            'version:"' . $pinnedHtmxVersion . '"',
+            $htmxJs,
+            "Vendored htmx.min.js must match the pinned version ({$pinnedHtmxVersion}) in package.json."
+        );
         $this->assertNotEmpty($adminJs, 'Extracted admin.js must not be empty.');
         $this->assertMatchesRegularExpression(
             '/document\.addEventListener\(\s*"change"[\s\S]+?true,\s*\);/',

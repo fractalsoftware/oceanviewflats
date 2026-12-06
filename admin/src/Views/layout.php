@@ -19,7 +19,7 @@
     <link rel="stylesheet" href="/assets/admin.css">
     <!-- HTMX Configuration: Allow 422 Unprocessable Entity responses to swap into targets; enforce strict CSP-compatible flags -->
     <meta name="htmx-config" content='{"allowEval": false, "allowScriptTags": false, "includeIndicatorStyles": false, "responseHandling": [{"code": "204", "swap": false}, {"code": "[23]..", "swap": true}, {"code": "422", "swap": true}, {"code": "[45]..", "swap": false, "error": true}, {"code": "...", "swap": false}]}'>
-    <!-- Local Vendored HTMX 2.0.4 -->
+    <!-- Local Vendored HTMX -->
     <script src="/assets/htmx.min.js"></script>
     <?php $effectiveCsrfToken = (string) ($csrfToken ?? ($_SESSION['csrf_token'] ?? '')); ?>
     <meta name="csrf-token" content="<?= htmlspecialchars($effectiveCsrfToken, ENT_QUOTES, 'UTF-8') ?>">
