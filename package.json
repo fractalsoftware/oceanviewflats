@@ -31,7 +31,7 @@
 		"@types/react-dom": "^19.3.0",
 		"htmx.org": "2.0.4",
 		"tailwindcss": "^4.2.2",
-		"terser": "^5.51.2",
+		"terser": "^5.51.4",
 		"typescript": "^7.0.2",
 		"vite": "^8.3.8"
 	}
