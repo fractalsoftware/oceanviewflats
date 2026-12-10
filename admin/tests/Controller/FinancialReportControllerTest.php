@@ -2560,4 +2560,178 @@ final class FinancialReportControllerTest extends TestCase
         $this->assertSame(200, $revert1707Resp->getStatusCode());
         $this->assertStringContainsString('data-parafiscal-alert-badge="warning"', $revert1707Resp->getBody());
     }
+
+    public function testLedgerSummaryStripsLiveReservationTableSearchAndEmptyStates(): void
+    {
+        $this->pdo->exec('DELETE FROM reservations');
+        $this->pdo->exec('DELETE FROM operational_expenses');
+
+        // Seed reservations:
+        // - 1606 web: Markus Vance (6n, 2,880,000 COP)
+        // - 1707 airbnb: Sophie Laurent (4n, 1,600,000 COP)
+        // - 1707 cancelled retention: Carlos Mendoza (3n, 1,500,000 total, 750,000 refunded -> 750,000 retention)
+        $this->pdo->exec("
+            INSERT INTO reservations (
+                reservation_uid, property_id, guest_name, guest_email, guest_phone,
+                check_in, check_out, total_price, refunded_amount, status, payment_status, source
+            ) VALUES
+                ('ovf_strip_1606', '1606', 'Markus Vance', 'markus@example.com', '+573001112233', '2026-10-05', '2026-10-11', 2880000, 0, 'confirmed', 'approved', 'web'),
+                ('res-abnb-strip-1707', '1707', 'Sophie Laurent', 'sophie@guest.oceanviewflats.com', '+336000000', '2026-10-12', '2026-10-16', 1600000, 0, 'confirmed', 'approved', 'airbnb'),
+                ('ovf_strip_ret_1707', '1707', 'Carlos Mendoza', 'carlos@example.com', '+573004445566', '2026-10-18', '2026-10-21', 1500000, 750000, 'cancelled', 'partially_refunded', 'web');
+        ");
+
+        // Seed expenses:
+        // - 1606 cleaning: 200,000 COP (Marta Ospina)
+        // - 1707 utilities: 480,000 COP (Air-e)
+        // - shared supplies: 600,000 COP (Makro -> 300,000 allocated to 1606 on single-property view)
+        $this->pdo->exec("
+            INSERT INTO operational_expenses (expense_uid, property_id, category, title, amount, expense_date, vendor_name, reference_code, created_by)
+            VALUES
+                ('exp_strip_1606', '1606', 'cleaning', 'Turnover Cleaning 1606', 200000, '2026-10-06', 'Marta Ospina', 'CLN-01', 1),
+                ('exp_strip_1707', '1707', 'utilities', 'Utilities Air-e 1707', 480000, '2026-10-09', 'Air-e', 'UTL-01', 1),
+                ('exp_strip_shared', 'shared', 'supplies', 'Bulk Hotel Linens', 600000, '2026-10-11', 'Makro', 'SUP-01', 1);
+        ");
+
+        // 1. Operational Expenses Portfolio Summary Strip (Total 1,280,000 | Direct 680,000 | Shared Pool 100% 600,000 | 3 matching entries)
+        $expAllResp = $this->app->handle(
+            new Request('GET', '/financial-report', query: ['tab' => 'expenses', 'property_id' => 'all']),
+            $this->adminSession
+        );
+        $this->assertSame(200, $expAllResp->getStatusCode());
+        $expAllBody = $expAllResp->getBody();
+        $this->assertStringContainsString('id="expenses-summary-strip"', $expAllBody);
+        $this->assertStringContainsString('$ 1.280.000 COP', $expAllBody);
+        $this->assertStringContainsString('$ 680.000 COP', $expAllBody);
+        $this->assertStringContainsString('Shared Portfolio Pool (100%)', $expAllBody);
+        $this->assertStringContainsString('$ 600.000 COP', $expAllBody);
+        $this->assertStringContainsString('3 matching entries', $expAllBody);
+        // Full 8-category breakdown chart stays on Overview only
+        $this->assertStringNotContainsString('id="expense-category-breakdown-panel"', $expAllBody);
+
+        // 2. Operational Expenses Single Property (1606): Total 500,000 | Direct 200,000 | Allocated Shared (50%) 300,000 (50% of 600,000)
+        $exp1606Resp = $this->app->handle(
+            new Request('GET', '/financial-report', query: ['tab' => 'expenses', 'property_id' => '1606'], server: ['HTTP_HX_REQUEST' => 'true']),
+            $this->adminSession
+        );
+        $this->assertSame(200, $exp1606Resp->getStatusCode());
+        $exp1606Body = $exp1606Resp->getBody();
+        $this->assertStringContainsString('id="expenses-summary-strip"', $exp1606Body);
+        $this->assertStringContainsString('$ 500.000 COP', $exp1606Body);
+        $this->assertStringContainsString('$ 200.000 COP', $exp1606Body);
+        $this->assertStringContainsString('Allocated Shared Expenses (50%)', $exp1606Body);
+        $this->assertStringContainsString('$ 300.000 COP', $exp1606Body);
+        $this->assertStringContainsString('2 matching entries', $exp1606Body);
+
+        // 3. Filtering Operational Expenses by category alone, search alone, and combined updates both summary strip AND ledger rows, while Overview keeps full 1,280,000
+        $expCategoryOnlyResp = $this->app->handle(
+            new Request('GET', '/financial-report', query: ['tab' => 'expenses', 'category' => 'utilities'], server: ['HTTP_HX_REQUEST' => 'true']),
+            $this->adminSession
+        );
+        $expCatBody = $expCategoryOnlyResp->getBody();
+        $this->assertStringContainsString('$ 480.000 COP', $expCatBody);
+        $this->assertStringContainsString('1 matching entry', $expCatBody);
+        $this->assertStringContainsString('exp_strip_1707', $expCatBody);
+        $this->assertStringNotContainsString('exp_strip_1606', $expCatBody);
+
+        $expSearchOnlyResp = $this->app->handle(
+            new Request('GET', '/financial-report', query: ['tab' => 'expenses', 'search' => 'Makro'], server: ['HTTP_HX_REQUEST' => 'true']),
+            $this->adminSession
+        );
+        $expSrchBody = $expSearchOnlyResp->getBody();
+        $this->assertStringContainsString('$ 600.000 COP', $expSrchBody);
+        $this->assertStringContainsString('1 matching entry', $expSrchBody);
+        $this->assertStringContainsString('exp_strip_shared', $expSrchBody);
+        $this->assertStringNotContainsString('exp_strip_1606', $expSrchBody);
+
+        $expFilteredResp = $this->app->handle(
+            new Request('GET', '/financial-report', query: ['tab' => 'expenses', 'category' => 'cleaning', 'search' => 'Marta'], server: ['HTTP_HX_REQUEST' => 'true']),
+            $this->adminSession
+        );
+        $expFilteredBody = $expFilteredResp->getBody();
+        $this->assertStringContainsString('$ 200.000 COP', $expFilteredBody);
+        $this->assertStringContainsString('1 matching entry', $expFilteredBody);
+        $this->assertStringContainsString('Operational Expenses (1)', $expFilteredBody);
+        $this->assertStringContainsString('exp_strip_1606', $expFilteredBody);
+        $this->assertStringNotContainsString('exp_strip_1707', $expFilteredBody);
+        $this->assertStringNotContainsString('exp_strip_shared', $expFilteredBody);
+
+        $overviewUnfilteredResp = $this->app->handle(
+            new Request('GET', '/financial-report', query: ['tab' => 'overview', 'category' => 'cleaning', 'search' => 'Marta']),
+            $this->adminSession
+        );
+        $this->assertStringContainsString('$ 1.280.000 COP', $overviewUnfilteredResp->getBody());
+
+        // 4. Operational Expenses empty state when search matches zero entries
+        $expEmptyResp = $this->app->handle(
+            new Request('GET', '/financial-report', query: ['tab' => 'expenses', 'search' => 'no-such-vendor-xyz'], server: ['HTTP_HX_REQUEST' => 'true']),
+            $this->adminSession
+        );
+        $this->assertStringContainsString('id="expenses-summary-strip"', $expEmptyResp->getBody());
+        $this->assertStringContainsString('0 matching entries', $expEmptyResp->getBody());
+        $this->assertStringContainsString('No Operational Expenses match the current filter criteria.', $expEmptyResp->getBody());
+
+        // 5. Attributed Reservations Summary Strip (All: Revenue 5,230,000 | 2 Active Stays · 10 Occupied Nights | Policy Retention 750,000)
+        $resAllResp = $this->app->handle(
+            new Request('GET', '/financial-report', query: ['tab' => 'reservations', 'property_id' => 'all']),
+            $this->adminSession
+        );
+        $this->assertSame(200, $resAllResp->getStatusCode());
+        $resAllBody = $resAllResp->getBody();
+        $this->assertStringContainsString('id="reservations-summary-strip"', $resAllBody);
+        $this->assertStringContainsString('$ 5.230.000 COP', $resAllBody);
+        $this->assertStringContainsString('2 Active Stays', $resAllBody);
+        $this->assertStringContainsString('10 Occupied Nights', $resAllBody);
+        $this->assertStringContainsString('$ 750.000 COP', $resAllBody);
+        $this->assertStringContainsString('1 Settled Cancellation', $resAllBody);
+        $this->assertStringContainsString('Attributed Reservations (3)', $resAllBody);
+
+        // 6. Channel Contribution notice appears when filtered to single Booking Source on Attributed Reservations
+        $resAirbnbResp = $this->app->handle(
+            new Request('GET', '/financial-report', query: ['tab' => 'reservations', 'source' => 'airbnb'], server: ['HTTP_HX_REQUEST' => 'true']),
+            $this->adminSession
+        );
+        $this->assertStringContainsString('id="channel-contribution-notice"', $resAirbnbResp->getBody());
+        $this->assertStringContainsString('$ 1.600.000 COP', $resAirbnbResp->getBody());
+        $this->assertStringContainsString('Attributed Reservations (1)', $resAirbnbResp->getBody());
+
+        // 7. Live Search Reservations filters displayed rows, updates summary strip & tab count, and matches CSV export identically
+        $resSearchResp = $this->app->handle(
+            new Request(
+                method: 'GET',
+                uri: '/financial-report',
+                query: ['tab' => 'reservations', 'search' => 'Markus'],
+                server: ['HTTP_HX_REQUEST' => 'true', 'HTTP_HX_TRIGGER' => 'financial-report-filter-form']
+            ),
+            $this->adminSession
+        );
+        $this->assertSame(200, $resSearchResp->getStatusCode());
+        $resSearchBody = $resSearchResp->getBody();
+        $this->assertStringContainsString('ovf_strip_1606', $resSearchBody);
+        $this->assertStringNotContainsString('res-abnb-strip-1707', $resSearchBody);
+        $this->assertStringNotContainsString('ovf_strip_ret_1707', $resSearchBody);
+        $this->assertStringContainsString('$ 2.880.000 COP', $resSearchBody);
+        $this->assertStringContainsString('1 Active Stay', $resSearchBody);
+        $this->assertStringContainsString('6 Occupied Nights', $resSearchBody);
+        $this->assertStringContainsString('Attributed Reservations (1)', $resSearchBody);
+
+        $resSearchCsvResp = $this->app->handle(
+            new Request('GET', '/financial-report/export/reservations.csv', query: ['search' => 'Markus']),
+            $this->adminSession
+        );
+        $this->assertSame(200, $resSearchCsvResp->getStatusCode());
+        $this->assertStringContainsString('ovf_strip_1606', $resSearchCsvResp->getBody());
+        $this->assertStringNotContainsString('res-abnb-strip-1707', $resSearchCsvResp->getBody());
+
+        // 8. Attributed Reservations empty state when search matches zero rows
+        $resEmptyResp = $this->app->handle(
+            new Request('GET', '/financial-report', query: ['tab' => 'reservations', 'search' => 'nonexistent_guest_xyz'], server: ['HTTP_HX_REQUEST' => 'true']),
+            $this->adminSession
+        );
+        $this->assertSame(200, $resEmptyResp->getStatusCode());
+        $resEmptyBody = $resEmptyResp->getBody();
+        $this->assertStringContainsString('id="reservations-summary-strip"', $resEmptyBody);
+        $this->assertStringContainsString('Attributed Reservations (0)', $resEmptyBody);
+        $this->assertStringContainsString('0 Active Stays', $resEmptyBody);
+        $this->assertStringContainsString('No Attributed Reservations match the current filter criteria.', $resEmptyBody);
+    }
 }

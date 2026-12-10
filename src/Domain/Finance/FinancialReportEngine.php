@@ -51,6 +51,7 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
 
         $expenseCategory = $filter->tab === 'expenses' ? $filter->category : 'all';
         $expenseSearch = $filter->tab === 'expenses' ? $filter->search : '';
+        $reservationSearch = $filter->tab === 'reservations' ? $filter->search : '';
 
         $currentReservations = $this->reservationRepository->findOverlappingRange($periodStart, $periodEnd, 'all');
         $currentExpenses = $this->expenseRepository->listForPeriod(
@@ -79,7 +80,8 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
             reservations: $currentReservations,
             expenses: $currentExpenses,
             blockedNights1606: $blockedNights1606,
-            blockedNights1707: $blockedNights1707
+            blockedNights1707: $blockedNights1707,
+            reservationSearch: $reservationSearch
         );
 
         $property1606Slice = $this->computeSlice(
@@ -91,7 +93,8 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
             reservations: $currentReservations,
             expenses: $currentExpenses,
             blockedNights1606: $blockedNights1606,
-            blockedNights1707: $blockedNights1707
+            blockedNights1707: $blockedNights1707,
+            reservationSearch: $reservationSearch
         );
 
         $property1707Slice = $this->computeSlice(
@@ -103,7 +106,8 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
             reservations: $currentReservations,
             expenses: $currentExpenses,
             blockedNights1606: $blockedNights1606,
-            blockedNights1707: $blockedNights1707
+            blockedNights1707: $blockedNights1707,
+            reservationSearch: $reservationSearch
         );
 
         $currentSlice = match ($filter->propertyId) {
@@ -121,7 +125,8 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
             reservations: $previousReservations,
             expenses: $previousExpenses,
             blockedNights1606: $blockedNights1606,
-            blockedNights1707: $blockedNights1707
+            blockedNights1707: $blockedNights1707,
+            reservationSearch: $reservationSearch
         );
 
         $deltas = [
@@ -461,9 +466,10 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
         FinancialCsvDataset $dataset,
         ?DateTimeImmutable $now = null
     ): CsvExportDocument {
-        $effectiveFilter = $dataset === FinancialCsvDataset::OPERATIONAL_EXPENSES
-            ? $filter->withTab('expenses')
-            : $filter;
+        $effectiveFilter = match ($dataset) {
+            FinancialCsvDataset::OPERATIONAL_EXPENSES => $filter->withTab('expenses'),
+            FinancialCsvDataset::ATTRIBUTED_RESERVATIONS => $filter->withTab('reservations'),
+        };
         $reportData = $this->generate($effectiveFilter, $now);
         $slice = $reportData->current;
 
@@ -535,24 +541,9 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
             'attribution_type',
         ];
 
-        $searchNeedle = strtolower($filter->search);
         $dataRows = [];
 
         foreach ($slice->attributedReservations as $row) {
-            if ($searchNeedle !== '') {
-                $haystack = strtolower(implode(' ', [
-                    $row->reservationUid,
-                    $row->propertyId,
-                    $row->guestName,
-                    $row->source,
-                    $row->channelGroup->value,
-                    $row->channelGroup->label(),
-                ]));
-                if (!str_contains($haystack, $searchNeedle)) {
-                    continue;
-                }
-            }
-
             $dataRows[] = [
                 $row->reservationUid,
                 $row->propertyId,
@@ -821,7 +812,8 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
         array $reservations,
         array $expenses,
         array $blockedNights1606,
-        array $blockedNights1707
+        array $blockedNights1707,
+        string $reservationSearch = ''
     ): FinancialReportSlice {
         $evaluatedProperties = match ($propertyFilter) {
             '1606' => ['1606'],
@@ -916,6 +908,12 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
                     continue;
                 }
 
+                $isUnpricedAirbnb = ($channelGroup === BookingSourceGroup::AIRBNB && $netContract <= 0.0);
+                $attributedRow = $this->buildAttributedRow($reservation, $attribution, isRetention: false, isUnpricedAirbnb: $isUnpricedAirbnb);
+                if ($reservationSearch !== '' && !$attributedRow->matchesSearch($reservationSearch)) {
+                    continue;
+                }
+
                 $sourceKey = $channelGroup->value;
                 $sourceBucket = $bySource[$sourceKey] ?? $this->emptySourceBucket();
                 $sourceBucket['revenue'] = round($sourceBucket['revenue'] + $proratedNet, 2);
@@ -938,30 +936,22 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
                 $activeStaysCount++;
                 $totalActiveStayNights += $totalNights;
 
-                $isUnpricedAirbnb = ($channelGroup === BookingSourceGroup::AIRBNB && $netContract <= 0.0);
                 if ($isUnpricedAirbnb) {
                     $unpricedAirbnbCount++;
                     $unpricedAirbnbUids[] = $reservation->reservationUid;
                 }
 
-                $attributedReservations[] = AttributedReservationRow::fromReservation(
-                    reservation: $reservation,
-                    channelGroup: $channelGroup,
-                    totalNights: $totalNights,
-                    inPeriodNights: $inPeriodNights,
-                    prorationFactor: $factor,
-                    contractNet: $netContract,
-                    proratedCharged: $proratedCharged,
-                    proratedRefunded: $proratedRefunded,
-                    attributedRevenue: $proratedNet,
-                    isRetention: false,
-                    isUnpricedAirbnb: $isUnpricedAirbnb
-                );
+                $attributedReservations[] = $attributedRow;
             } elseif ($disposition === StayWindowDisposition::CANCELLED_SETTLED) {
                 $allSourcesGrossRevenue += $proratedNet;
                 $allSourcesPolicyRetention += $proratedNet;
 
                 if ($sourceFilter !== 'all' && $channelGroup->value !== $sourceFilter) {
+                    continue;
+                }
+
+                $attributedRow = $this->buildAttributedRow($reservation, $attribution, isRetention: true, isUnpricedAirbnb: false);
+                if ($reservationSearch !== '' && !$attributedRow->matchesSearch($reservationSearch)) {
                     continue;
                 }
 
@@ -977,19 +967,7 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
 
                 if ($proratedNet > 0.0) {
                     $cancelledWithRetentionCount++;
-                    $attributedReservations[] = AttributedReservationRow::fromReservation(
-                        reservation: $reservation,
-                        channelGroup: $channelGroup,
-                        totalNights: $totalNights,
-                        inPeriodNights: $inPeriodNights,
-                        prorationFactor: $factor,
-                        contractNet: $netContract,
-                        proratedCharged: $proratedCharged,
-                        proratedRefunded: $proratedRefunded,
-                        attributedRevenue: $proratedNet,
-                        isRetention: true,
-                        isUnpricedAirbnb: false
-                    );
+                    $attributedReservations[] = $attributedRow;
                 }
             }
         }
@@ -1246,6 +1224,27 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
         }
 
         return $dates;
+    }
+
+    private function buildAttributedRow(
+        Reservation $reservation,
+        StayWindowAttribution $attribution,
+        bool $isRetention,
+        bool $isUnpricedAirbnb
+    ): AttributedReservationRow {
+        return AttributedReservationRow::fromReservation(
+            reservation: $reservation,
+            channelGroup: $attribution->channelGroup,
+            totalNights: $attribution->totalNights,
+            inPeriodNights: $attribution->inPeriodNights,
+            prorationFactor: $attribution->factor,
+            contractNet: $attribution->netContract,
+            proratedCharged: $attribution->proratedCharged,
+            proratedRefunded: $attribution->proratedRefunded,
+            attributedRevenue: $attribution->proratedNet,
+            isRetention: $isRetention,
+            isUnpricedAirbnb: $isUnpricedAirbnb
+        );
     }
 
     /**

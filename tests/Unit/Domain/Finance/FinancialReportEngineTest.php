@@ -1640,4 +1640,124 @@ final class FinancialReportEngineTest extends TestCase
             $this->assertSame('/financial-report?tab=legal#fontur-parafiscal-section', $alert->actionPayload['target_url'] ?? null);
         }
     }
+
+    #[DataProvider('adapterModeProvider')]
+    public function testAttributedReservationsLiveSearchMatchesCsvSemanticsAndLeavesOverviewUnfiltered(string $mode): void
+    {
+        $harness = $this->createEngineHarness($mode);
+        $resRepo = $harness['resRepo'];
+        $engine = $harness['engine'];
+        $now = new DateTimeImmutable('2026-10-17 12:00:00', new DateTimeZone('America/Bogota'));
+
+        // Seed 4 stays in Oct 2026 across both properties, 3 sources, and 1 cancelled retention:
+        $resRepo->save(new Reservation(
+            propertyId: '1606',
+            checkIn: '2026-10-05',
+            checkOut: '2026-10-11',
+            guestName: 'Markus Vance',
+            guestEmail: 'markus@example.com',
+            guestPhone: '+573001112233',
+            totalPrice: 2880000.0,
+            status: ReservationStatus::CONFIRMED,
+            reservationUid: 'ovf_srch_1606',
+            source: 'web',
+            paymentStatus: 'approved'
+        ));
+        $resRepo->save(new Reservation(
+            propertyId: '1707',
+            checkIn: '2026-10-12',
+            checkOut: '2026-10-16',
+            guestName: 'Sophie Laurent',
+            guestEmail: 'sophie@guest.oceanviewflats.com',
+            guestPhone: '+336000000',
+            totalPrice: 1600000.0,
+            status: ReservationStatus::CONFIRMED,
+            reservationUid: 'res-abnb-srch-1707',
+            source: 'airbnb',
+            paymentStatus: 'approved'
+        ));
+        $resRepo->save(new Reservation(
+            propertyId: '1707',
+            checkIn: '2026-10-18',
+            checkOut: '2026-10-21',
+            guestName: 'Carlos Mendoza',
+            guestEmail: 'carlos@example.com',
+            guestPhone: '+573004445566',
+            totalPrice: 1500000.0,
+            status: ReservationStatus::CANCELLED,
+            reservationUid: 'res-man-srch-ret-1707',
+            source: 'bank_transfer',
+            paymentStatus: 'partially_refunded',
+            refundedAmount: 750000.0
+        ));
+
+        // 1. Search by Primary Guest (case-insensitive) on reservations tab
+        $guestFilter = FinancialReportFilter::fromQuery([
+            'tab' => 'reservations',
+            'property_id' => 'all',
+            'period' => 'this_month',
+            'search' => 'markus',
+        ]);
+        $guestReport = $engine->generate($guestFilter, $now);
+        $this->assertCount(1, $guestReport->current->attributedReservations);
+        $this->assertSame('ovf_srch_1606', $guestReport->current->attributedReservations[0]->reservationUid);
+        $this->assertSame(2880000.0, $guestReport->current->grossRevenue);
+        $this->assertSame(1, $guestReport->current->activeStaysCount);
+        $this->assertSame(6, $guestReport->current->occupiedNights);
+        $this->assertSame(0.0, $guestReport->current->policyRetention);
+
+        // CSV export matches the exact same single row
+        $guestCsv = $engine->exportCsv($guestFilter, FinancialCsvDataset::ATTRIBUTED_RESERVATIONS, $now);
+        $this->assertSame(1, $guestCsv->rowCount);
+        $this->assertStringContainsString('ovf_srch_1606', $guestCsv->content);
+        $this->assertStringNotContainsString('res-abnb-srch-1707', $guestCsv->content);
+
+        // 2. Search by Booking Source label/code ('airbnb') matches Sophie Laurent
+        $sourceSearchReport = $engine->generate(
+            FinancialReportFilter::fromQuery(['tab' => 'reservations', 'period' => 'this_month', 'search' => 'airbnb']),
+            $now
+        );
+        $this->assertCount(1, $sourceSearchReport->current->attributedReservations);
+        $this->assertSame('res-abnb-srch-1707', $sourceSearchReport->current->attributedReservations[0]->reservationUid);
+        $this->assertSame(1600000.0, $sourceSearchReport->current->grossRevenue);
+        $this->assertSame(4, $sourceSearchReport->current->occupiedNights);
+
+        // 3. Search by Reservation UID matching cancelled Policy Retention stay updates retention summary
+        $retSearchReport = $engine->generate(
+            FinancialReportFilter::fromQuery(['tab' => 'reservations', 'period' => 'this_month', 'search' => 'res-man-srch-ret-1707']),
+            $now
+        );
+        $this->assertCount(1, $retSearchReport->current->attributedReservations);
+        $this->assertSame(750000.0, $retSearchReport->current->grossRevenue);
+        $this->assertSame(750000.0, $retSearchReport->current->policyRetention);
+        $this->assertSame(0, $retSearchReport->current->activeStaysCount);
+        $this->assertSame(0, $retSearchReport->current->occupiedNights);
+        $this->assertSame(1, $retSearchReport->current->cancelledWithRetentionCount);
+
+        // 4. Search by Property ('1707') matches both 1707 rows
+        $propSearchReport = $engine->generate(
+            FinancialReportFilter::fromQuery(['tab' => 'reservations', 'period' => 'this_month', 'search' => '1707']),
+            $now
+        );
+        $this->assertCount(2, $propSearchReport->current->attributedReservations);
+
+        // 5. Search matching zero rows returns empty array and $0 summary metrics
+        $emptySearchReport = $engine->generate(
+            FinancialReportFilter::fromQuery(['tab' => 'reservations', 'period' => 'this_month', 'search' => 'nonexistent_guest_xyz']),
+            $now
+        );
+        $this->assertCount(0, $emptySearchReport->current->attributedReservations);
+        $this->assertSame(0.0, $emptySearchReport->current->grossRevenue);
+        $this->assertSame(0, $emptySearchReport->current->activeStaysCount);
+        $this->assertSame(0, $emptySearchReport->current->occupiedNights);
+        $this->assertSame(0.0, $emptySearchReport->current->policyRetention);
+
+        // 6. Overview tab ignores ?search= so Overview headline Gross Revenue remains all 3 stays (5,230,000 COP)
+        $overviewReport = $engine->generate(
+            FinancialReportFilter::fromQuery(['tab' => 'overview', 'period' => 'this_month', 'search' => 'markus']),
+            $now
+        );
+        $this->assertCount(3, $overviewReport->current->attributedReservations);
+        $this->assertSame(5230000.0, $overviewReport->current->grossRevenue);
+    }
 }

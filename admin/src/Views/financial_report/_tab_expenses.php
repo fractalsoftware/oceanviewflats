@@ -11,10 +11,64 @@
  */
 
 use OceanViewFlats\Admin\Views\FinancialCurrencyFormatter;
+use OceanViewFlats\Domain\Finance\ExpenseCategory;
 use OceanViewFlats\Domain\Finance\FinancialReportFilter;
 
+$propertyFilter = (string) ($filters['property_id'] ?? 'all');
+$categoryFilter = (string) ($filters['category'] ?? 'all');
+$isSingleProperty = in_array($propertyFilter, ['1606', '1707'], true);
+$matchingCount = count($slice->allocatedExpenses);
+$selectedCategoryEnum = $categoryFilter !== 'all' ? ExpenseCategory::tryFrom($categoryFilter) : null;
+$categoryScopeLabel = $selectedCategoryEnum !== null ? $selectedCategoryEnum->label() : 'All 8 Categories';
 $modalFilterQuery = http_build_query($activeQueryParams);
 ?>
+
+<!-- COMPACT 3-CARD FILTERED EXPENSE SUMMARY STRIP -->
+<div id="expenses-summary-strip" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+    <div id="expenses-summary-total" class="bg-white rounded-xl border border-gray-200 p-4 shadow-2xs">
+        <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Filtered Total Operational Expenses</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 text-indigo-700">
+                <?= $matchingCount ?> matching <?= $matchingCount === 1 ? 'entry' : 'entries' ?>
+            </span>
+        </div>
+        <div class="text-xl font-extrabold text-gray-900 mt-1.5 tabular-nums">
+            <?= FinancialCurrencyFormatter::formatCop($slice->totalExpenses) ?>
+        </div>
+        <div class="text-[11px] text-gray-500 mt-1">
+            <?= htmlspecialchars($categoryScopeLabel, ENT_QUOTES, 'UTF-8') ?> &middot; <?= htmlspecialchars($slice->periodLabel, ENT_QUOTES, 'UTF-8') ?>
+        </div>
+    </div>
+
+    <div id="expenses-summary-direct" class="bg-white rounded-xl border border-gray-200 p-4 shadow-2xs">
+        <span class="text-[11px] font-bold uppercase tracking-wider text-gray-500 block">Direct Property Expenses</span>
+        <div class="text-xl font-extrabold text-gray-900 mt-1.5 tabular-nums">
+            <?= FinancialCurrencyFormatter::formatCop($slice->directExpenses) ?>
+        </div>
+        <div class="text-[11px] text-gray-500 mt-1">
+            100% directly assigned to <?= $isSingleProperty ? 'Property ' . htmlspecialchars($propertyFilter, ENT_QUOTES, 'UTF-8') : 'Properties 1606 &amp; 1707' ?>
+        </div>
+    </div>
+
+    <div id="expenses-summary-shared" class="bg-white rounded-xl border border-gray-200 p-4 shadow-2xs">
+        <span class="text-[11px] font-bold uppercase tracking-wider text-gray-500 block">
+            <?= $isSingleProperty ? 'Allocated Shared Expenses (50%)' : 'Shared Portfolio Pool (100%)' ?>
+        </span>
+        <div class="text-xl font-extrabold text-amber-700 mt-1.5 tabular-nums">
+            <?= FinancialCurrencyFormatter::formatCop($slice->allocatedSharedExpenses) ?>
+        </div>
+        <div class="text-[11px] text-gray-500 mt-1 tabular-nums">
+            <?php if ($isSingleProperty && $slice->rawSharedExpenses > 0.0): ?>
+                50% of <?= FinancialCurrencyFormatter::formatCop($slice->rawSharedExpenses) ?> shared pool
+            <?php elseif ($isSingleProperty): ?>
+                50/50 split of shared portfolio expenses
+            <?php else: ?>
+                100% of shared portfolio expenses across 1606 &amp; 1707
+            <?php endif; ?>
+        </div>
+    </div>
+</div>
+
 <div class="bg-white rounded-xl border border-gray-200 shadow-2xs overflow-hidden">
     <div class="px-5 py-3.5 border-b border-gray-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-gray-50/60">
         <div>

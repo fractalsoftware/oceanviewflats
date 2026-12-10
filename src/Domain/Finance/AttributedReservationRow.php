@@ -78,4 +78,27 @@ final class AttributedReservationRow
     {
         return (int) round($this->prorationFactor * 100.0);
     }
+
+    /**
+     * Evaluates case-insensitive needle matching across Reservation UID, Property,
+     * Primary Guest name, and Booking Source identifiers/labels.
+     */
+    public function matchesSearch(string $search): bool
+    {
+        $needle = mb_strtolower(trim($search), 'UTF-8');
+        if ($needle === '') {
+            return true;
+        }
+
+        $haystack = mb_strtolower(implode(' ', [
+            $this->reservationUid,
+            $this->propertyId,
+            $this->guestName,
+            $this->source,
+            $this->channelGroup->value,
+            $this->channelGroup->label(),
+        ]), 'UTF-8');
+
+        return str_contains($haystack, $needle);
+    }
 }
