@@ -4,12 +4,14 @@
  *
  * @var array<string, string> $filters
  * @var string $headerActionsHtml
+ * @var string $tabNavHtml
  * @var string $reportContentHtml
  * @var string $csrfToken
  * @var array<string, mixed> $currentUser
  */
 
 use OceanViewFlats\Domain\Finance\ExpenseCategory;
+use OceanViewFlats\Domain\Finance\FinancialReportFilter;
 
 $propertyId = (string) ($filters['property_id'] ?? 'all');
 $period = (string) ($filters['period'] ?? 'this_month');
@@ -18,7 +20,7 @@ $dateTo = (string) ($filters['date_to'] ?? '');
 $compare = (string) ($filters['compare'] ?? 'prev_period');
 $source = (string) ($filters['source'] ?? 'all');
 $category = (string) ($filters['category'] ?? 'all');
-$tab = (string) ($filters['tab'] ?? 'expenses');
+$tab = (string) ($filters['tab'] ?? FinancialReportFilter::DEFAULT_TAB);
 $search = (string) ($filters['search'] ?? '');
 ?>
 
@@ -39,6 +41,9 @@ $search = (string) ($filters['search'] ?? '');
         </div>
         <?= $headerActionsHtml ?>
     </div>
+
+    <!-- Top-Level 4-Tab Workspace Navigation -->
+    <?= $tabNavHtml ?>
 
     <!-- 5-Control HTMX Filter Toolbar -->
     <div class="bg-white p-4 rounded-xl border border-gray-200 shadow-2xs">

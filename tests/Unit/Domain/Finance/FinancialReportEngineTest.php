@@ -1303,4 +1303,18 @@ final class FinancialReportEngineTest extends TestCase
         $this->assertSame("'-cmd", FinancialReportEngine::neutralizeCsvFormula('-cmd'));
         $this->assertSame('-12500.00', FinancialReportEngine::neutralizeCsvFormula('-12500.00'));
     }
+
+    public function testFinancialReportFilterNormalizesFourTopLevelTabsAndParafiscalAlias(): void
+    {
+        $this->assertSame('overview', FinancialReportFilter::fromQuery([])->tab);
+        $this->assertSame('overview', (new FinancialReportFilter())->tab);
+        $this->assertSame('overview', FinancialReportFilter::fromQuery(['tab' => ''])->tab);
+        $this->assertSame('overview', FinancialReportFilter::fromQuery(['tab' => 'unknown_tab'])->tab);
+        $this->assertSame('overview', FinancialReportFilter::fromQuery(['tab' => 'overview'])->tab);
+        $this->assertSame('expenses', FinancialReportFilter::fromQuery(['tab' => 'expenses'])->tab);
+        $this->assertSame('reservations', FinancialReportFilter::fromQuery(['tab' => 'reservations'])->tab);
+        $this->assertSame('legal', FinancialReportFilter::fromQuery(['tab' => 'legal'])->tab);
+        $this->assertSame('legal', FinancialReportFilter::fromQuery(['tab' => 'parafiscal'])->tab);
+        $this->assertSame('legal', FinancialReportFilter::fromQuery(['tab' => '  PARAFISCAL  '])->tab);
+    }
 }

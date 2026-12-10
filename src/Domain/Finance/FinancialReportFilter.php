@@ -24,7 +24,9 @@ final class FinancialReportFilter
     ];
     public const VALID_COMPARISONS = ['prev_period', 'yoy'];
     public const VALID_SOURCES = ['all', 'direct_online', 'direct_manual', 'airbnb'];
-    public const VALID_TABS = ['expenses', 'reservations'];
+    public const DEFAULT_TAB = 'overview';
+    public const VALID_TABS = ['overview', 'expenses', 'reservations', 'legal'];
+    public const TAB_ALIASES = ['parafiscal' => 'legal'];
 
     public readonly string $propertyId;
     public readonly string $period;
@@ -46,7 +48,7 @@ final class FinancialReportFilter
         string $compare = 'prev_period',
         string $source = 'all',
         string $category = 'all',
-        string $tab = 'expenses',
+        string $tab = self::DEFAULT_TAB,
         string $search = '',
         ?string $periodStart = null,
         ?string $periodEnd = null
@@ -87,8 +89,9 @@ final class FinancialReportFilter
         $normCat = trim($category);
         $this->category = ($normCat === 'all' || ExpenseCategory::tryFrom($normCat) !== null) ? $normCat : 'all';
 
-        $normTab = trim($tab);
-        $this->tab = in_array($normTab, self::VALID_TABS, true) ? $normTab : 'expenses';
+        $normTab = strtolower(trim($tab));
+        $normTab = self::TAB_ALIASES[$normTab] ?? $normTab;
+        $this->tab = in_array($normTab, self::VALID_TABS, true) ? $normTab : self::DEFAULT_TAB;
 
         $this->search = trim($search);
 
@@ -136,7 +139,7 @@ final class FinancialReportFilter
             compare: isset($input['compare']) && is_string($input['compare']) ? $input['compare'] : 'prev_period',
             source: isset($input['source']) && is_string($input['source']) ? $input['source'] : 'all',
             category: isset($input['category']) && is_string($input['category']) ? $input['category'] : 'all',
-            tab: isset($input['tab']) && is_string($input['tab']) ? $input['tab'] : 'expenses',
+            tab: isset($input['tab']) && is_string($input['tab']) ? $input['tab'] : self::DEFAULT_TAB,
             search: isset($input['search']) && is_string($input['search']) ? $input['search'] : '',
             periodStart: isset($input['period_start']) && is_string($input['period_start']) ? $input['period_start'] : null,
             periodEnd: isset($input['period_end']) && is_string($input['period_end']) ? $input['period_end'] : null

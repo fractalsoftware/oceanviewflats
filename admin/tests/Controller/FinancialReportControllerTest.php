@@ -632,9 +632,17 @@ final class FinancialReportControllerTest extends TestCase
         $this->assertStringContainsString('$ 1.040.000 COP', $body1606);
         $this->assertStringContainsString('Allocated Shared Expenses (50%)', $body1606);
         $this->assertStringContainsString('$ 320.000', $body1606);
-        $this->assertStringContainsString('50% of $ 640.000 COP', $body1606);
-        $this->assertStringContainsString('Shared (50% Alloc)', $body1606);
+        $this->assertStringContainsString('50% of $ 640.000', $body1606);
         $this->assertStringContainsString('$ 2.740.000 COP', $body1606);
+
+        $resp1606ExpTab = $this->app->handle(
+            new Request('GET', '/financial-report', query: ['property_id' => '1606', 'tab' => 'expenses'], server: ['HTTP_HX_REQUEST' => 'true']),
+            $this->adminSession
+        );
+        $this->assertSame(200, $resp1606ExpTab->getStatusCode());
+        $body1606ExpTab = $resp1606ExpTab->getBody();
+        $this->assertStringContainsString('50% of $ 640.000 COP', $body1606ExpTab);
+        $this->assertStringContainsString('Shared (50% Alloc)', $body1606ExpTab);
 
         // 3. Compare Against YoY (compare = yoy):
         // Oct 2026 Gross Revenue (6,780,000) vs Oct 2025 Gross Revenue (3,390,000) => +100.0% vs YoY (+$ 3.390.000 COP)
@@ -1071,8 +1079,8 @@ final class FinancialReportControllerTest extends TestCase
                 ('ovf_pf_1707_retention', '1707', 'Carlos Mendoza', 'carlos@example.com', '+573009990011', '2026-10-16', '2026-10-19', 1200000, 700000, 'cancelled', 'partially_refunded', 'web');
         ");
 
-        // 1. Portfolio View (property_id = all) renders all 3 cards (1606, 1707, Portfolio Total)
-        $respAll = $this->app->handle(new Request('GET', '/financial-report', query: ['property_id' => 'all']), $this->adminSession);
+        // 1. Portfolio View (property_id = all, tab = legal) renders all 3 cards (1606, 1707, Portfolio Total)
+        $respAll = $this->app->handle(new Request('GET', '/financial-report', query: ['property_id' => 'all', 'tab' => 'legal']), $this->adminSession);
         $this->assertSame(200, $respAll->getStatusCode());
         $bodyAll = $respAll->getBody();
 
@@ -1104,7 +1112,7 @@ final class FinancialReportControllerTest extends TestCase
 
         // 2. Single Property Filter: Property 1606 renders ONLY Property 1606 card
         $resp1606 = $this->app->handle(
-            new Request('GET', '/financial-report', query: ['property_id' => '1606'], server: ['HTTP_HX_REQUEST' => 'true']),
+            new Request('GET', '/financial-report', query: ['property_id' => '1606', 'tab' => 'legal'], server: ['HTTP_HX_REQUEST' => 'true']),
             $this->adminSession
         );
         $this->assertSame(200, $resp1606->getStatusCode());
@@ -1117,7 +1125,7 @@ final class FinancialReportControllerTest extends TestCase
 
         // 3. Single Property Filter: Property 1707 renders ONLY Property 1707 card
         $resp1707 = $this->app->handle(
-            new Request('GET', '/financial-report', query: ['property_id' => '1707'], server: ['HTTP_HX_REQUEST' => 'true']),
+            new Request('GET', '/financial-report', query: ['property_id' => '1707', 'tab' => 'legal'], server: ['HTTP_HX_REQUEST' => 'true']),
             $this->adminSession
         );
         $this->assertSame(200, $resp1707->getStatusCode());
@@ -1168,8 +1176,8 @@ final class FinancialReportControllerTest extends TestCase
                  'settled', 0.00, 0.00, 0.00, '2026-04-20', 'FNT-Q1-1707-ZERO', NULL, 1, '2026-04-20 15:05:00');
         ");
 
-        // 1. Portfolio view (property_id = all)
-        $respAll = $this->app->handle(new Request('GET', '/financial-report', query: ['property_id' => 'all']), $this->adminSession);
+        // 1. Portfolio view (property_id = all, tab = legal)
+        $respAll = $this->app->handle(new Request('GET', '/financial-report', query: ['property_id' => 'all', 'tab' => 'legal']), $this->adminSession);
         $this->assertSame(200, $respAll->getStatusCode());
         $bodyAll = $respAll->getBody();
 
@@ -1204,7 +1212,7 @@ final class FinancialReportControllerTest extends TestCase
 
         // 2. Scoped to Property 1606: only 1606 rows rendered
         $resp1606 = $this->app->handle(
-            new Request('GET', '/financial-report', query: ['property_id' => '1606'], server: ['HTTP_HX_REQUEST' => 'true']),
+            new Request('GET', '/financial-report', query: ['property_id' => '1606', 'tab' => 'legal'], server: ['HTTP_HX_REQUEST' => 'true']),
             $this->adminSession
         );
         $this->assertSame(200, $resp1606->getStatusCode());
@@ -1239,8 +1247,8 @@ final class FinancialReportControllerTest extends TestCase
 
         $pfsRepo = new \OceanViewFlats\Domain\Finance\PdoParafiscalSettlementRepository($this->pdo);
 
-        // 0. Verify Financial Report renders "Mark as Paid" triggers with explicit hx-swap="innerHTML" targeting #modal-container (Lesson #8)
-        $reportInitResp = $this->app->handle(new Request('GET', '/financial-report'), $this->adminSession);
+        // 0. Verify Financial Report Legal Contributions tab renders "Mark as Paid" triggers with explicit hx-swap="innerHTML" targeting #modal-container (Lesson #8)
+        $reportInitResp = $this->app->handle(new Request('GET', '/financial-report', query: ['tab' => 'legal']), $this->adminSession);
         $this->assertSame(200, $reportInitResp->getStatusCode());
         $reportInitBody = $reportInitResp->getBody();
         $this->assertStringContainsString('hx-get="/financial-report/parafiscal/2026-Q3/1606/modal', $reportInitBody);
@@ -1325,6 +1333,7 @@ final class FinancialReportControllerTest extends TestCase
                     'payment_date' => '2026-10-17',
                     'reference_code' => 'FNT-2026Q3-1606',
                     'notes' => 'Paid online PSE',
+                    'current_tab' => 'legal',
                 ],
                 server: ['HTTP_HX_REQUEST' => 'true', 'REMOTE_ADDR' => '190.10.20.40']
             ),
@@ -1375,6 +1384,7 @@ final class FinancialReportControllerTest extends TestCase
                     'payment_date' => '2026-10-17',
                     'reference_code' => 'FNT-2026Q3-1707-ZERO',
                     'notes' => 'Declaración en cero Q3',
+                    'current_tab' => 'legal',
                 ],
                 server: ['HTTP_HX_REQUEST' => 'true']
             ),
@@ -1557,7 +1567,7 @@ final class FinancialReportControllerTest extends TestCase
             );
         ");
 
-        $varianceReportResp = $this->app->handle(new Request('GET', '/financial-report'), $this->adminSession);
+        $varianceReportResp = $this->app->handle(new Request('GET', '/financial-report', query: ['tab' => 'legal']), $this->adminSession);
         $this->assertSame(200, $varianceReportResp->getStatusCode());
         $varianceBody = $varianceReportResp->getBody();
         // Live calculated contribution is now (4,000,000 + 2,000,000) * 0.0025 = 15,000 COP vs snapshot 10,000 COP
@@ -1837,5 +1847,376 @@ final class FinancialReportControllerTest extends TestCase
         $this->assertStringContainsString('value="Updated HOA Fee Draft"', $updateBody);
         $this->assertStringContainsString('value="710000"', $updateBody);
         $this->assertStringContainsString('Preserve update note on failure', $updateBody);
+    }
+
+    public function testFourTopLevelTabsRenderDirectlyUnderHeaderAndIsolateEachWorkspace(): void
+    {
+        $this->pdo->exec('DELETE FROM operational_expenses');
+        $this->pdo->exec("
+            INSERT INTO operational_expenses (expense_uid, property_id, category, title, amount, expense_date, vendor_name, reference_code, created_by)
+            VALUES
+                ('exp_tab_1606', '1606', 'cleaning', 'Turnover Cleaning 1606', 180000, '2026-10-10', 'Marta Ospina', 'CLN-1606', 1),
+                ('exp_tab_1707', '1707', 'utilities', 'Utilities 1707', 240000, '2026-10-12', 'Air-e', 'UTL-1707', 1);
+        ");
+
+        // 1. Default GET /financial-report (no ?tab=) renders Overview tab only and places 4-tab nav directly beneath header (above filter form)
+        $defaultResp = $this->app->handle(new Request('GET', '/financial-report'), $this->adminSession);
+        $this->assertSame(200, $defaultResp->getStatusCode());
+        $defaultBody = $defaultResp->getBody();
+
+        $this->assertStringContainsString('id="financial-report-tab-nav"', $defaultBody);
+        $posHeader = strpos($defaultBody, 'id="financial-report-header-actions"');
+        $posTabNav = strpos($defaultBody, 'id="financial-report-tab-nav"');
+        $posFilterForm = strpos($defaultBody, 'id="financial-report-filter-form"');
+        $this->assertNotFalse($posHeader);
+        $this->assertNotFalse($posTabNav);
+        $this->assertNotFalse($posFilterForm);
+        $this->assertLessThan($posTabNav, $posHeader);
+        $this->assertLessThan($posFilterForm, $posTabNav);
+
+        // All 4 top-level tabs appear with active period counts on Operational Expenses (2) and Attributed Reservations (2),
+        // semantic aria-current="page" on active Overview link, hx-push-url="true", and NO pre-click hidden-input mutation
+        $this->assertStringContainsString('data-financial-tab="overview"', $defaultBody);
+        $this->assertStringContainsString('data-financial-tab="expenses"', $defaultBody);
+        $this->assertStringContainsString('data-financial-tab="reservations"', $defaultBody);
+        $this->assertStringContainsString('data-financial-tab="legal"', $defaultBody);
+        $this->assertStringContainsString('aria-current="page"', $defaultBody);
+        $this->assertStringContainsString('hx-get="/financial-report?property_id=all&amp;period=this_month&amp;compare=prev_period&amp;source=all&amp;category=all&amp;tab=expenses"', $defaultBody);
+        $this->assertStringNotContainsString('data-target-id="financial-report-tab-input"', $defaultBody);
+        $this->assertStringContainsString('Operational Expenses (2)', $defaultBody);
+        $this->assertStringContainsString('Attributed Reservations (2)', $defaultBody);
+        $this->assertStringContainsString('Legal Contributions', $defaultBody);
+        $this->assertStringContainsString('id="financial-report-tab-input" value="overview"', $defaultBody);
+
+        // Overview renders P&L/KPIs/Matrix/Breakdowns ONLY — excludes Legal Contributions and bottom ledger tables
+        $this->assertStringContainsString('id="pnl-hero-cards"', $defaultBody);
+        $this->assertStringContainsString('id="hospitality-kpi-cards"', $defaultBody);
+        $this->assertStringContainsString('id="multi-property-comparison-matrix"', $defaultBody);
+        $this->assertStringContainsString('id="dimensional-breakdowns"', $defaultBody);
+        $this->assertStringNotContainsString('id="fontur-parafiscal-section"', $defaultBody);
+        $this->assertStringNotContainsString('id="operational-expenses-ledger-panel"', $defaultBody);
+        $this->assertStringNotContainsString('id="attributed-reservations-ledger-panel"', $defaultBody);
+
+        // 2. Unrecognized ?tab= falls back to Overview
+        $unknownTabResp = $this->app->handle(new Request('GET', '/financial-report', query: ['tab' => 'nonexistent']), $this->adminSession);
+        $this->assertSame(200, $unknownTabResp->getStatusCode());
+        $this->assertStringContainsString('id="pnl-hero-cards"', $unknownTabResp->getBody());
+        $this->assertStringNotContainsString('id="fontur-parafiscal-section"', $unknownTabResp->getBody());
+
+        // 3. HTMX tab switch to Operational Expenses (?tab=expenses) updates tab nav & hidden tab input OOB + renders only Expenses Ledger
+        $expResp = $this->app->handle(
+            new Request('GET', '/financial-report', query: ['tab' => 'expenses'], server: ['HTTP_HX_REQUEST' => 'true']),
+            $this->adminSession
+        );
+        $this->assertSame(200, $expResp->getStatusCode());
+        $expBody = $expResp->getBody();
+        $this->assertStringContainsString('id="financial-report-tab-nav"', $expBody);
+        $this->assertStringContainsString('hx-push-url="true"', $expBody);
+        $this->assertStringContainsString('hx-swap-oob="outerHTML"', $expBody);
+        $this->assertStringContainsString('<input type="hidden" name="tab" id="financial-report-tab-input" value="expenses" hx-swap-oob="outerHTML">', $expBody);
+        $this->assertStringContainsString('id="operational-expenses-ledger-panel"', $expBody);
+        $this->assertStringContainsString('Turnover Cleaning 1606', $expBody);
+        $this->assertStringNotContainsString('id="pnl-hero-cards"', $expBody);
+        $this->assertStringNotContainsString('id="fontur-parafiscal-section"', $expBody);
+        $this->assertStringNotContainsString('id="attributed-reservations-ledger-panel"', $expBody);
+
+        // 4. HTMX tab switch to Attributed Reservations (?tab=reservations) renders only Attributed Reservations Ledger
+        $resResp = $this->app->handle(
+            new Request('GET', '/financial-report', query: ['tab' => 'reservations'], server: ['HTTP_HX_REQUEST' => 'true']),
+            $this->adminSession
+        );
+        $this->assertSame(200, $resResp->getStatusCode());
+        $resBody = $resResp->getBody();
+        $this->assertStringContainsString('id="attributed-reservations-ledger-panel"', $resBody);
+        $this->assertStringContainsString('ovf_1606_stay', $resBody);
+        $this->assertStringNotContainsString('id="pnl-hero-cards"', $resBody);
+        $this->assertStringNotContainsString('id="operational-expenses-ledger-panel"', $resBody);
+        $this->assertStringNotContainsString('id="fontur-parafiscal-section"', $resBody);
+
+        // 5. Full-page and HTMX navigation to Legal Contributions (?tab=legal and alias ?tab=parafiscal) renders only FONTUR section
+        foreach (['legal', 'parafiscal'] as $legalTabQuery) {
+            $legalResp = $this->app->handle(
+                new Request('GET', '/financial-report', query: ['tab' => $legalTabQuery]),
+                $this->adminSession
+            );
+            $this->assertSame(200, $legalResp->getStatusCode());
+            $legalBody = $legalResp->getBody();
+            $this->assertStringContainsString('id="fontur-parafiscal-section"', $legalBody);
+            $this->assertStringContainsString('id="parafiscal-settlements-table"', $legalBody);
+            $this->assertStringContainsString('id="financial-report-tab-input" value="legal"', $legalBody);
+            $this->assertStringNotContainsString('id="pnl-hero-cards"', $legalBody);
+            $this->assertStringNotContainsString('id="operational-expenses-ledger-panel"', $legalBody);
+            $this->assertStringNotContainsString('id="attributed-reservations-ledger-panel"', $legalBody);
+        }
+
+        // 6. RBAC remains enforced on every tab for both full-page and HTMX requests for manager & viewer
+        foreach (['overview', 'expenses', 'reservations', 'legal'] as $tabName) {
+            $mgrResp = $this->app->handle(new Request('GET', '/financial-report', query: ['tab' => $tabName]), $this->managerSession);
+            $this->assertSame(403, $mgrResp->getStatusCode());
+            $mgrHtmxResp = $this->app->handle(
+                new Request('GET', '/financial-report', query: ['tab' => $tabName], server: ['HTTP_HX_REQUEST' => 'true']),
+                $this->managerSession
+            );
+            $this->assertSame(403, $mgrHtmxResp->getStatusCode());
+            $vwrResp = $this->app->handle(new Request('GET', '/financial-report', query: ['tab' => $tabName]), $this->viewerSession);
+            $this->assertSame(403, $vwrResp->getStatusCode());
+            $vwrHtmxResp = $this->app->handle(
+                new Request('GET', '/financial-report', query: ['tab' => $tabName], server: ['HTTP_HX_REQUEST' => 'true']),
+                $this->viewerSession
+            );
+            $this->assertSame(403, $vwrHtmxResp->getStatusCode());
+        }
+    }
+
+    public function testUnpricedAirbnbBannerRendersOnOverviewReservationsAndLegalOnly(): void
+    {
+        $this->pdo->exec("
+            INSERT INTO reservations (
+                reservation_uid, property_id, guest_name, guest_email, guest_phone,
+                check_in, check_out, total_price, refunded_amount, status, payment_status, source
+            ) VALUES (
+                'res-abnb-tab-zero', '1707', 'Unpriced Guest', 'unpriced@guest.oceanviewflats.com', '+336000001',
+                '2026-10-14', '2026-10-18', 0, 0, 'confirmed', 'approved', 'airbnb'
+            );
+        ");
+
+        foreach (['overview', 'reservations', 'legal'] as $tabWithBanner) {
+            $resp = $this->app->handle(
+                new Request('GET', '/financial-report', query: ['tab' => $tabWithBanner], server: ['HTTP_HX_REQUEST' => 'true']),
+                $this->adminSession
+            );
+            $this->assertSame(200, $resp->getStatusCode());
+            $this->assertStringContainsString('id="unpriced-airbnb-banner"', $resp->getBody(), "Banner missing on tab={$tabWithBanner}");
+            $this->assertStringContainsString('Set Host Payout (res-abnb-tab-zero)', $resp->getBody());
+        }
+
+        $expResp = $this->app->handle(
+            new Request('GET', '/financial-report', query: ['tab' => 'expenses'], server: ['HTTP_HX_REQUEST' => 'true']),
+            $this->adminSession
+        );
+        $this->assertSame(200, $expResp->getStatusCode());
+        $this->assertStringNotContainsString('id="unpriced-airbnb-banner"', $expResp->getBody());
+    }
+
+    public function testExpenseAndParafiscalMutationsPreserveActiveTabAndRefreshTabCountsAcrossHtmxAndRedirects(): void
+    {
+        $this->pdo->exec('DELETE FROM operational_expenses');
+        $this->pdo->exec('DELETE FROM parafiscal_settlements');
+        $this->pdo->exec("
+            INSERT INTO reservations (
+                reservation_uid, property_id, guest_name, guest_email, guest_phone,
+                check_in, check_out, total_price, refunded_amount, status, payment_status, source
+            ) VALUES (
+                'ovf_q3_tab_sync', '1606', 'Q3 Guest', 'q3@example.com', '+573001119900',
+                '2026-08-10', '2026-08-15', 4080000, 0, 'confirmed', 'approved', 'web'
+            );
+        ");
+
+        // 1. Opening New Expense modal from Overview preserves current_tab=overview
+        $newFromOverview = $this->app->handle(
+            new Request('GET', '/financial-report/expenses/new', query: ['tab' => 'overview'], server: ['HTTP_HX_REQUEST' => 'true']),
+            $this->adminSession
+        );
+        $this->assertSame(200, $newFromOverview->getStatusCode());
+        $this->assertStringContainsString('name="current_tab" value="overview"', $newFromOverview->getBody());
+
+        // 2. Creating an expense via HTMX while on Overview preserves Overview view AND updates tab nav count to (1) via OOB
+        $createOnOverview = $this->app->handle(
+            new Request(
+                method: 'POST',
+                uri: '/financial-report/expenses',
+                post: [
+                    'csrf_token' => 'valid-csrf-token',
+                    'property_id' => '1606',
+                    'category' => 'cleaning',
+                    'title' => 'Overview Tab Expense',
+                    'amount' => '200000',
+                    'expense_date' => '2026-10-12',
+                    'current_tab' => 'overview',
+                ],
+                server: ['HTTP_HX_REQUEST' => 'true']
+            ),
+            $this->adminSession
+        );
+        $this->assertSame(200, $createOnOverview->getStatusCode());
+        $createBody = $createOnOverview->getBody();
+        $this->assertStringContainsString('id="pnl-hero-cards"', $createBody);
+        $this->assertStringNotContainsString('id="operational-expenses-ledger-panel"', $createBody);
+        $this->assertStringContainsString('id="financial-report-tab-nav"', $createBody);
+        $this->assertStringContainsString('Operational Expenses (1)', $createBody);
+
+        $createdExp = $this->expenseRepo->listForPeriod('2026-10-01', '2026-11-01', 'all')[0];
+        $expId = (int) $createdExp->id;
+
+        // 3. Duplicating and editing an expense via HTMX while on Expenses tab stays on Expenses tab
+        $duplicateModalResp = $this->app->handle(
+            new Request(
+                method: 'GET',
+                uri: '/financial-report/expenses/new',
+                query: ['duplicate_from' => (string) $expId, 'tab' => 'expenses'],
+                server: ['HTTP_HX_REQUEST' => 'true']
+            ),
+            $this->adminSession
+        );
+        $this->assertSame(200, $duplicateModalResp->getStatusCode());
+        $this->assertStringContainsString('name="current_tab" value="expenses"', $duplicateModalResp->getBody());
+
+        $editOnExpenses = $this->app->handle(
+            new Request(
+                method: 'POST',
+                uri: "/financial-report/expenses/{$expId}",
+                post: [
+                    'csrf_token' => 'valid-csrf-token',
+                    'property_id' => '1606',
+                    'category' => 'cleaning',
+                    'title' => 'Updated Tab Expense',
+                    'amount' => '250000',
+                    'expense_date' => '2026-10-12',
+                    'current_tab' => 'expenses',
+                ],
+                server: ['HTTP_HX_REQUEST' => 'true']
+            ),
+            $this->adminSession
+        );
+        $this->assertSame(200, $editOnExpenses->getStatusCode());
+        $this->assertStringContainsString('id="operational-expenses-ledger-panel"', $editOnExpenses->getBody());
+        $this->assertStringContainsString('Updated Tab Expense', $editOnExpenses->getBody());
+        $this->assertStringNotContainsString('id="pnl-hero-cards"', $editOnExpenses->getBody());
+
+        // 4. Settling and reverting FONTUR Parafiscal via HTMX on Legal tab stays on Legal tab AND syncs Operational Expenses count (1 -> 2 -> 1)
+        $settleOnLegal = $this->app->handle(
+            new Request(
+                method: 'POST',
+                uri: '/financial-report/parafiscal/2026-Q3/1606/settle',
+                post: [
+                    'csrf_token' => 'valid-csrf-token',
+                    'settled_amount' => '10000',
+                    'payment_date' => '2026-10-17',
+                    'reference_code' => 'FNT-TAB-TEST',
+                    'current_tab' => 'legal',
+                ],
+                server: ['HTTP_HX_REQUEST' => 'true']
+            ),
+            $this->adminSession
+        );
+        $this->assertSame(200, $settleOnLegal->getStatusCode());
+        $this->assertStringContainsString('id="fontur-parafiscal-section"', $settleOnLegal->getBody());
+        $this->assertStringContainsString('Operational Expenses (2)', $settleOnLegal->getBody());
+
+        $revertOnLegal = $this->app->handle(
+            new Request(
+                method: 'POST',
+                uri: '/financial-report/parafiscal/2026-Q3/1606/revert',
+                post: [
+                    'csrf_token' => 'valid-csrf-token',
+                    'current_tab' => 'legal',
+                ],
+                server: ['HTTP_HX_REQUEST' => 'true']
+            ),
+            $this->adminSession
+        );
+        $this->assertSame(200, $revertOnLegal->getStatusCode());
+        $this->assertStringContainsString('id="fontur-parafiscal-section"', $revertOnLegal->getBody());
+        $this->assertStringContainsString('Operational Expenses (1)', $revertOnLegal->getBody());
+
+        // 4b. Deleting an expense via HTMX on Expenses tab stays on Expenses tab and decrements OOB tab count (1 -> 0)
+        $htmxDeleteResp = $this->app->handle(
+            new Request(
+                method: 'POST',
+                uri: "/financial-report/expenses/{$expId}/delete",
+                post: [
+                    'csrf_token' => 'valid-csrf-token',
+                    'current_tab' => 'expenses',
+                ],
+                server: ['HTTP_HX_REQUEST' => 'true']
+            ),
+            $this->adminSession
+        );
+        $this->assertSame(200, $htmxDeleteResp->getStatusCode());
+        $this->assertStringContainsString('Operational Expenses (0)', $htmxDeleteResp->getBody());
+        $this->assertStringContainsString('<input type="hidden" name="tab" id="financial-report-tab-input" value="expenses" hx-swap-oob="outerHTML">', $htmxDeleteResp->getBody());
+        $this->assertStringContainsString('No Operational Expenses match the current filter criteria.', $htmxDeleteResp->getBody());
+        $this->assertStringNotContainsString('id="pnl-hero-cards"', $htmxDeleteResp->getBody());
+
+        // 5. Non-HTMX create, delete, and parafiscal settle/edit/revert redirects preserve the active tab and filters
+        $nonHtmxCreate = $this->app->handle(
+            new Request(
+                method: 'POST',
+                uri: '/financial-report/expenses',
+                post: [
+                    'csrf_token' => 'valid-csrf-token',
+                    'property_id' => '1707',
+                    'category' => 'supplies',
+                    'title' => 'Non-HTMX Redirect Expense',
+                    'amount' => '120000',
+                    'expense_date' => '2026-10-15',
+                    'current_property_id' => '1707',
+                    'current_period' => 'this_quarter',
+                    'current_tab' => 'reservations',
+                ]
+            ),
+            $this->adminSession
+        );
+        $this->assertSame(302, $nonHtmxCreate->getStatusCode());
+        $createLocation = (string) $nonHtmxCreate->getHeader('Location');
+        $this->assertStringContainsString('tab=reservations', $createLocation);
+        $this->assertStringContainsString('property_id=1707', $createLocation);
+        $this->assertStringContainsString('period=this_quarter', $createLocation);
+
+        $redirectCreatedExp = $this->expenseRepo->listForPeriod('2026-10-01', '2026-11-01', 'all')[0];
+        $redirectExpId = (int) $redirectCreatedExp->id;
+
+        $nonHtmxDelete = $this->app->handle(
+            new Request(
+                method: 'POST',
+                uri: "/financial-report/expenses/{$redirectExpId}/delete",
+                post: [
+                    'csrf_token' => 'valid-csrf-token',
+                    'current_property_id' => '1606',
+                    'current_period' => 'ytd',
+                    'current_tab' => 'overview',
+                ]
+            ),
+            $this->adminSession
+        );
+        $this->assertSame(302, $nonHtmxDelete->getStatusCode());
+        $deleteLocation = (string) $nonHtmxDelete->getHeader('Location');
+        $this->assertStringContainsString('tab=overview', $deleteLocation);
+        $this->assertStringContainsString('property_id=1606', $deleteLocation);
+        $this->assertStringContainsString('period=ytd', $deleteLocation);
+
+        $nonHtmxParafiscalSettle = $this->app->handle(
+            new Request(
+                method: 'POST',
+                uri: '/financial-report/parafiscal/2026-Q3/1606/settle',
+                post: [
+                    'csrf_token' => 'valid-csrf-token',
+                    'settled_amount' => '10000',
+                    'payment_date' => '2026-10-17',
+                    'current_property_id' => '1606',
+                    'current_tab' => 'legal',
+                ]
+            ),
+            $this->adminSession
+        );
+        $this->assertSame(302, $nonHtmxParafiscalSettle->getStatusCode());
+        $this->assertStringContainsString('tab=legal', (string) $nonHtmxParafiscalSettle->getHeader('Location'));
+        $this->assertStringContainsString('property_id=1606', (string) $nonHtmxParafiscalSettle->getHeader('Location'));
+
+        $nonHtmxParafiscalRevert = $this->app->handle(
+            new Request(
+                method: 'POST',
+                uri: '/financial-report/parafiscal/2026-Q3/1606/revert',
+                post: [
+                    'csrf_token' => 'valid-csrf-token',
+                    'current_property_id' => '1606',
+                    'current_tab' => 'legal',
+                ]
+            ),
+            $this->adminSession
+        );
+        $this->assertSame(302, $nonHtmxParafiscalRevert->getStatusCode());
+        $this->assertStringContainsString('tab=legal', (string) $nonHtmxParafiscalRevert->getHeader('Location'));
+        $this->assertStringContainsString('property_id=1606', (string) $nonHtmxParafiscalRevert->getHeader('Location'));
     }
 }

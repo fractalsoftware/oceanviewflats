@@ -81,7 +81,7 @@ $modalHeading = $isEdit
             <input type="hidden" name="current_compare" value="<?= htmlspecialchars((string) ($filters['compare'] ?? 'prev_period'), ENT_QUOTES, 'UTF-8') ?>">
             <input type="hidden" name="current_source" value="<?= htmlspecialchars((string) ($filters['source'] ?? 'all'), ENT_QUOTES, 'UTF-8') ?>">
             <input type="hidden" name="current_category" value="<?= htmlspecialchars((string) ($filters['category'] ?? 'all'), ENT_QUOTES, 'UTF-8') ?>">
-            <input type="hidden" name="current_tab" value="<?= htmlspecialchars((string) ($filters['tab'] ?? 'expenses'), ENT_QUOTES, 'UTF-8') ?>">
+            <input type="hidden" name="current_tab" value="<?= htmlspecialchars((string) ($filters['tab'] ?? \OceanViewFlats\Domain\Finance\FinancialReportFilter::DEFAULT_TAB), ENT_QUOTES, 'UTF-8') ?>">
             <input type="hidden" name="current_search" value="<?= htmlspecialchars((string) ($filters['search'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
 
             <?php if (!empty($errors)): ?>

@@ -11,6 +11,9 @@
  * @var string $csrfToken
  */
 
+use OceanViewFlats\Admin\Views\FinancialCurrencyFormatter;
+use OceanViewFlats\Domain\Finance\FinancialReportFilter;
+
 $isEdit = !empty($isEdit);
 $periodKey = $parafiscalPeriod->periodKey;
 $propertyId = $parafiscalPeriod->propertyId;
@@ -28,13 +31,6 @@ $revertUrl = sprintf('/financial-report/parafiscal/%s/%s/revert', urlencode($per
 $modalHeading = $isEdit
     ? sprintf('Edit FONTUR Parafiscal Settlement — %s (Property %s · RNT #%s)', $periodKey, $propertyId, $rntNumber)
     : sprintf('Settle FONTUR Parafiscal Contribution — %s (Property %s · RNT #%s)', $periodKey, $propertyId, $rntNumber);
-
-if (!function_exists('formatModalCopCurrency')) {
-    function formatModalCopCurrency(float $amount): string
-    {
-        return '$ ' . number_format(round($amount), 0, ',', '.') . ' COP';
-    }
-}
 ?>
 
 <div id="parafiscal-modal" class="fixed inset-0 z-50 bg-gray-900/50 backdrop-blur-xs flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="parafiscal-modal-title">
@@ -74,7 +70,7 @@ if (!function_exists('formatModalCopCurrency')) {
             <input type="hidden" name="current_compare" value="<?= htmlspecialchars((string) ($filters['compare'] ?? 'prev_period'), ENT_QUOTES, 'UTF-8') ?>">
             <input type="hidden" name="current_source" value="<?= htmlspecialchars((string) ($filters['source'] ?? 'all'), ENT_QUOTES, 'UTF-8') ?>">
             <input type="hidden" name="current_category" value="<?= htmlspecialchars((string) ($filters['category'] ?? 'all'), ENT_QUOTES, 'UTF-8') ?>">
-            <input type="hidden" name="current_tab" value="<?= htmlspecialchars((string) ($filters['tab'] ?? 'expenses'), ENT_QUOTES, 'UTF-8') ?>">
+            <input type="hidden" name="current_tab" value="<?= htmlspecialchars((string) ($filters['tab'] ?? FinancialReportFilter::DEFAULT_TAB), ENT_QUOTES, 'UTF-8') ?>">
             <input type="hidden" name="current_search" value="<?= htmlspecialchars((string) ($filters['search'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
 
             <?php if (!empty($errors)): ?>
@@ -92,24 +88,24 @@ if (!function_exists('formatModalCopCurrency')) {
             <div class="rounded-xl bg-indigo-50/50 border border-indigo-200 p-3.5 text-xs space-y-1.5 tabular-nums">
                 <div class="flex items-center justify-between text-gray-600">
                     <span>Commercial Stay Revenue (<?= htmlspecialchars($parafiscalPeriod->periodStart, ENT_QUOTES, 'UTF-8') ?> &rarr; <?= htmlspecialchars($parafiscalPeriod->periodEnd, ENT_QUOTES, 'UTF-8') ?>)</span>
-                    <span class="font-semibold text-gray-900"><?= formatModalCopCurrency($parafiscalPeriod->activeStayRevenue) ?></span>
+                    <span class="font-semibold text-gray-900"><?= FinancialCurrencyFormatter::formatCop($parafiscalPeriod->activeStayRevenue) ?></span>
                 </div>
                 <div class="flex items-center justify-between text-gray-600">
                     <span>Prorated Direct Cleaning Fees Deducted</span>
-                    <span class="font-medium text-rose-700">- <?= formatModalCopCurrency($parafiscalPeriod->deductedDirectFees) ?></span>
+                    <span class="font-medium text-rose-700">- <?= FinancialCurrencyFormatter::formatCop($parafiscalPeriod->deductedDirectFees) ?></span>
                 </div>
                 <div class="pt-1.5 border-t border-indigo-200/70 flex items-center justify-between font-bold text-gray-900">
                     <span>Parafiscal Taxable Base</span>
-                    <span><?= formatModalCopCurrency($parafiscalPeriod->taxableBase) ?></span>
+                    <span><?= FinancialCurrencyFormatter::formatCop($parafiscalPeriod->taxableBase) ?></span>
                 </div>
                 <div class="flex items-center justify-between font-extrabold text-emerald-700 text-sm pt-0.5">
                     <span>Calculated Contribution (0.25% Rounded to 1 COP)</span>
-                    <span><?= formatModalCopCurrency($parafiscalPeriod->calculatedContribution) ?></span>
+                    <span><?= FinancialCurrencyFormatter::formatCop($parafiscalPeriod->calculatedContribution) ?></span>
                 </div>
                 <?php if ($parafiscalPeriod->hasRecalculationVariance && $settlement !== null): ?>
                     <div class="pt-1.5 border-t border-amber-200 flex items-center justify-between text-[11px] text-amber-800 font-semibold">
                         <span>Recalculated Variance vs. Settled Snapshot</span>
-                        <span>Snapshot: <?= formatModalCopCurrency($settlement->settledCalculatedAmount ?? 0.0) ?> (Delta: <?= ($parafiscalPeriod->recalculationVarianceDelta >= 0 ? '+' : '') . formatModalCopCurrency($parafiscalPeriod->recalculationVarianceDelta) ?>)</span>
+                        <span>Snapshot: <?= FinancialCurrencyFormatter::formatCop($settlement->settledCalculatedAmount ?? 0.0) ?> (Delta: <?= ($parafiscalPeriod->recalculationVarianceDelta >= 0 ? '+' : '') . FinancialCurrencyFormatter::formatCop($parafiscalPeriod->recalculationVarianceDelta) ?>)</span>
                     </div>
                 <?php endif; ?>
             </div>
@@ -178,7 +174,7 @@ if (!function_exists('formatModalCopCurrency')) {
                                     'current_compare' => $filters['compare'] ?? 'prev_period',
                                     'current_source' => $filters['source'] ?? 'all',
                                     'current_category' => $filters['category'] ?? 'all',
-                                    'current_tab' => $filters['tab'] ?? 'expenses',
+                                    'current_tab' => $filters['tab'] ?? FinancialReportFilter::DEFAULT_TAB,
                                     'current_search' => $filters['search'] ?? '',
                                 ], JSON_UNESCAPED_SLASHES), ENT_QUOTES, 'UTF-8') ?>'
                                 hx-target="#financial-report-content"

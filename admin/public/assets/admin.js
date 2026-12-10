@@ -748,7 +748,7 @@
 						"date-from-input": "",
 						"date-to-input": "",
 						"expense-search-input": "",
-						"financial-report-tab-input": "expenses",
+						"financial-report-tab-input": "overview",
 					};
 					for (const [id, value] of Object.entries(defaults)) {
 						const field = document.getElementById(id);

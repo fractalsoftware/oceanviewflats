@@ -3,6 +3,7 @@
  * Header Actions Partial for Financial Report.
  *
  * @var array<string, string> $filters
+ * @var array<string, string> $activeQueryParams
  * @var bool $oob
  */
 
@@ -10,16 +11,13 @@ $oobAttr = !empty($oob) ? ' hx-swap-oob="outerHTML"' : '';
 $propertyId = (string) ($filters['property_id'] ?? 'all');
 $newExpenseProp = in_array($propertyId, ['1606', '1707', 'shared'], true) ? $propertyId : '1606';
 
-$exportQuery = http_build_query(array_filter([
-    'property_id' => $filters['property_id'] ?? 'all',
-    'period' => $filters['period'] ?? 'this_month',
-    'date_from' => $filters['date_from'] ?? '',
-    'date_to' => $filters['date_to'] ?? '',
-    'compare' => $filters['compare'] ?? 'prev_period',
-    'source' => $filters['source'] ?? 'all',
-    'category' => $filters['category'] ?? 'all',
-    'search' => $filters['search'] ?? '',
-], static fn (string $v): bool => $v !== ''));
+$exportParams = $activeQueryParams;
+unset($exportParams['tab']);
+$exportQuery = http_build_query($exportParams);
+$newExpenseQuery = http_build_query(array_merge(
+    $activeQueryParams,
+    ['property_id' => $filters['property_id'] ?? $newExpenseProp]
+));
 ?>
 <div id="financial-report-header-actions" class="flex flex-wrap items-center gap-2.5"<?= $oobAttr ?>>
     <a id="export-reservations-csv-btn"
@@ -39,17 +37,7 @@ $exportQuery = http_build_query(array_filter([
         Export Expenses CSV
     </a>
     <button type="button"
-            hx-get="/financial-report/expenses/new?<?= htmlspecialchars(http_build_query(array_filter([
-                'property_id' => $filters['property_id'] ?? $newExpenseProp,
-                'period' => $filters['period'] ?? 'this_month',
-                'date_from' => $filters['date_from'] ?? '',
-                'date_to' => $filters['date_to'] ?? '',
-                'compare' => $filters['compare'] ?? 'prev_period',
-                'source' => $filters['source'] ?? 'all',
-                'category' => $filters['category'] ?? 'all',
-                'tab' => $filters['tab'] ?? 'expenses',
-                'search' => $filters['search'] ?? '',
-            ], static fn (string $v): bool => $v !== '')), ENT_QUOTES, 'UTF-8') ?>"
+            hx-get="/financial-report/expenses/new?<?= htmlspecialchars($newExpenseQuery, ENT_QUOTES, 'UTF-8') ?>"
             hx-target="#modal-container"
             hx-swap="innerHTML"
             class="inline-flex items-center px-4 py-2 border border-transparent shadow-sm text-xs font-semibold rounded-lg text-white bg-indigo-600 hover:bg-indigo-700 transition cursor-pointer">
