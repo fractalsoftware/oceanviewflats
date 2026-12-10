@@ -6,6 +6,7 @@ namespace OceanViewFlats\Tests\Integration\Api;
 
 use OceanViewFlats\Domain\Security\CaptchaChallengeService;
 use OceanViewFlats\Tests\Support\PdoQueryAssertionsTrait;
+use OceanViewFlats\Tests\Support\RelativeStayDates;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -18,10 +19,17 @@ final class GuestRegistryEndpointTest extends TestCase
     private string $dbPath;
     private string $nonceStorePath;
     private PDO $pdo;
+    private string $activeCheckIn;
+    private string $activeCheckOut;
+    private string $concludedCheckIn;
+    private string $concludedCheckOut;
 
     protected function setUp(): void
     {
         parent::setUp();
+
+        [$this->activeCheckIn, $this->activeCheckOut] = RelativeStayDates::future(30, 5);
+        [$this->concludedCheckIn, $this->concludedCheckOut] = RelativeStayDates::past(30, 4);
 
         $_ENV['APP_ENCRYPTION_KEY'] = 'test-registry-encryption-key-32b';
 
@@ -150,13 +158,15 @@ final class GuestRegistryEndpointTest extends TestCase
 
     private function seedFixtures(): void
     {
+        [$cancelledCheckIn, $cancelledCheckOut] = RelativeStayDates::future(40, 4);
+
         $this->pdo->exec("
             INSERT INTO reservations (
                 reservation_uid, property_id, guest_name, guest_email, guest_phone,
                 check_in, check_out, total_price, status, payment_status, registry_completed
             ) VALUES (
                 'ovf_conf_100', '1606', 'Maria Gomez', 'maria@example.com', '+573001234567',
-                '2027-11-15', '2027-11-20', 1600000.0, 'confirmed', 'approved', 0
+                '{$this->activeCheckIn}', '{$this->activeCheckOut}', 1600000.0, 'confirmed', 'approved', 0
             );
 
             INSERT INTO reservations (
@@ -164,7 +174,7 @@ final class GuestRegistryEndpointTest extends TestCase
                 check_in, check_out, total_price, status, payment_status, registry_completed
             ) VALUES (
                 'ovf_canc_200', '1606', 'Cancelled Guest', 'canc@example.com', '+573009998877',
-                '2026-12-01', '2026-12-05', 1200000.0, 'cancelled', 'refunded', 0
+                '{$cancelledCheckIn}', '{$cancelledCheckOut}', 1200000.0, 'cancelled', 'refunded', 0
             );
 
             INSERT INTO reservations (
@@ -172,7 +182,7 @@ final class GuestRegistryEndpointTest extends TestCase
                 check_in, check_out, total_price, status, payment_status, registry_completed
             ) VALUES (
                 'ovf_concluded_300', '1606', 'Concluded Guest', 'concluded@example.com', '+573009998877',
-                '2020-01-01', '2020-01-05', 1200000.0, 'confirmed', 'approved', 0
+                '{$this->concludedCheckIn}', '{$this->concludedCheckOut}', 1200000.0, 'confirmed', 'approved', 0
             );
         ");
     }
@@ -203,8 +213,8 @@ final class GuestRegistryEndpointTest extends TestCase
         return array_merge([
             'reservation_code' => 'ovf_conf_100',
             'property' => '1606',
-            'check_in' => '2027-11-15',
-            'check_out' => '2027-11-20',
+            'check_in' => $this->activeCheckIn,
+            'check_out' => $this->activeCheckOut,
             'guest_count' => 2,
             'guest_email_1' => 'maria.gomez@example.com',
             'guest_name_1' => 'Maria Gomez',
@@ -373,8 +383,8 @@ final class GuestRegistryEndpointTest extends TestCase
         $reg = $stmtReg->fetch();
         $this->assertIsArray($reg);
         $this->assertSame('1606', $reg['property_id']);
-        $this->assertSame('2027-11-15', $reg['check_in']);
-        $this->assertSame('2027-11-20', $reg['check_out']);
+        $this->assertSame($this->activeCheckIn, $reg['check_in']);
+        $this->assertSame($this->activeCheckOut, $reg['check_out']);
         $this->assertSame(2, (int) $reg['guest_count']);
         $this->assertSame('ABC-123', $reg['car_plates']);
         $this->assertSame('Mazda CX-5', $reg['car_model']);
@@ -405,8 +415,8 @@ final class GuestRegistryEndpointTest extends TestCase
         $payload = array_merge([
             'reservation_code' => 'ovf_conf_100',
             'property_id' => '1606',
-            'check_in' => '2027-11-15',
-            'check_out' => '2027-11-20',
+            'check_in' => $this->activeCheckIn,
+            'check_out' => $this->activeCheckOut,
             'primary_guest_email' => 'maria.gomez@example.com',
             'occupants' => [
                 [
@@ -438,8 +448,8 @@ final class GuestRegistryEndpointTest extends TestCase
         $payload = $this->createValidRegistryData([
             'reservation_code' => '',
             'property' => '1606',
-            'check_in' => '2027-11-15',
-            'check_out' => '2027-11-20',
+            'check_in' => $this->activeCheckIn,
+            'check_out' => $this->activeCheckOut,
         ]);
 
         $res = $this->callRegistryEndpoint($payload);
@@ -491,8 +501,8 @@ final class GuestRegistryEndpointTest extends TestCase
     public function testInvalidSubmissionRejectsReversedDatesWith400(): void
     {
         $payload = $this->createValidRegistryData([
-            'check_in' => '2027-11-20',
-            'check_out' => '2027-11-15',
+            'check_in' => $this->activeCheckOut,
+            'check_out' => $this->activeCheckIn,
         ]);
 
         $res = $this->callRegistryEndpoint($payload);
@@ -548,11 +558,12 @@ final class GuestRegistryEndpointTest extends TestCase
 
     public function testUnmatchedReservationReturns400Error(): void
     {
+        [$unmatchedCheckIn, $unmatchedCheckOut] = RelativeStayDates::future(70, 4);
         $payload = $this->createValidRegistryData([
             'reservation_code' => 'ovf_nonexistent_999',
             'property' => '1707',
-            'check_in' => '2027-01-01',
-            'check_out' => '2027-01-05',
+            'check_in' => $unmatchedCheckIn,
+            'check_out' => $unmatchedCheckOut,
         ]);
 
         $res = $this->callRegistryEndpoint($payload);
@@ -586,8 +597,8 @@ final class GuestRegistryEndpointTest extends TestCase
     {
         $payload = $this->createValidRegistryData([
             'reservation_code' => 'ovf_concluded_300',
-            'check_in' => '2020-01-01',
-            'check_out' => '2020-01-05',
+            'check_in' => $this->concludedCheckIn,
+            'check_out' => $this->concludedCheckOut,
         ]);
 
         $res = $this->callRegistryEndpoint($payload);
@@ -660,6 +671,7 @@ final class GuestRegistryEndpointTest extends TestCase
 
     public function testSelectiveEmailEnrichmentForAirbnbVsWebReservations(): void
     {
+        [$abnbCheckIn, $abnbCheckOut] = RelativeStayDates::future(37, 3);
         // 1. Airbnb reservation: initial relay email should be enriched
         $this->pdo->exec("
             INSERT INTO reservations (
@@ -667,14 +679,14 @@ final class GuestRegistryEndpointTest extends TestCase
                 check_in, check_out, total_price, status, source, payment_status, registry_completed
             ) VALUES (
                 'res-abnb-endpoint-test', '1606', 'Airbnb Guest', 'relay-encrypted@guest.airbnb.com', '+12025550199',
-                '2027-11-22', '2027-11-25', 0.0, 'confirmed', 'airbnb', 'approved', 0
+                '{$abnbCheckIn}', '{$abnbCheckOut}', 0.0, 'confirmed', 'airbnb', 'approved', 0
             );
         ");
 
         $abnbPayload = $this->createValidRegistryData([
             'reservation_code' => 'res-abnb-endpoint-test',
-            'check_in' => '2027-11-22',
-            'check_out' => '2027-11-25',
+            'check_in' => $abnbCheckIn,
+            'check_out' => $abnbCheckOut,
             'guest_email_1' => 'verified.traveler@example.com',
             'guest_name_1' => 'Verified Traveler',
         ]);
@@ -689,8 +701,8 @@ final class GuestRegistryEndpointTest extends TestCase
         // 2. Direct web reservation with valid customer email: preserved, not overwritten
         $webPayload = $this->createValidRegistryData([
             'reservation_code' => 'ovf_conf_100',
-            'check_in' => '2027-11-15',
-            'check_out' => '2027-11-20',
+            'check_in' => $this->activeCheckIn,
+            'check_out' => $this->activeCheckOut,
             'guest_email_1' => 'companion.traveler@example.com',
             'guest_name_1' => 'Companion Traveler',
         ]);
@@ -702,6 +714,7 @@ final class GuestRegistryEndpointTest extends TestCase
         $webEmail = $this->assertQueryColumn($this->pdo, "SELECT guest_email FROM reservations WHERE reservation_uid = 'ovf_conf_100'");
         $this->assertSame('maria@example.com', $webEmail);
 
+        [$placeholderCheckIn, $placeholderCheckOut] = RelativeStayDates::future(41, 4);
         // 3. Direct web reservation with placeholder email: enriched
         $this->pdo->exec("
             INSERT INTO reservations (
@@ -709,13 +722,13 @@ final class GuestRegistryEndpointTest extends TestCase
                 check_in, check_out, total_price, status, source, payment_status, registry_completed
             ) VALUES (
                 'ovf_web_placeholder_test', '1606', 'Web Placeholder', 'guest@oceanviewflats.com', '+12025550199',
-                '2027-11-26', '2027-11-30', 500000.0, 'confirmed', 'web', 'approved', 0
+                '{$placeholderCheckIn}', '{$placeholderCheckOut}', 500000.0, 'confirmed', 'web', 'approved', 0
             );
         ");
         $placeholderPayload = $this->createValidRegistryData([
             'reservation_code' => 'ovf_web_placeholder_test',
-            'check_in' => '2027-11-26',
-            'check_out' => '2027-11-30',
+            'check_in' => $placeholderCheckIn,
+            'check_out' => $placeholderCheckOut,
             'guest_email_1' => 'actual.guest@example.com',
             'guest_name_1' => 'Actual Guest',
         ]);
@@ -837,8 +850,8 @@ PHP;
         $payload = array_merge([
             'reservation_code' => 'ovf_conf_100',
             'property' => '1606',
-            'check_in' => '2027-11-15',
-            'check_out' => '2027-11-20',
+            'check_in' => $this->activeCheckIn,
+            'check_out' => $this->activeCheckOut,
             'guest_count' => 2,
             'guest_email_1' => 'lucia.mendez@example.com',
             'guest_first_name_1' => 'Lucia',
@@ -890,8 +903,8 @@ PHP;
         $payload = array_merge([
             'reservation_code' => 'ovf_conf_100',
             'property' => '1606',
-            'check_in' => '2027-11-15',
-            'check_out' => '2027-11-20',
+            'check_in' => $this->activeCheckIn,
+            'check_out' => $this->activeCheckOut,
             'guest_count' => 1,
             'guest_email_1' => 'lucia.mendez@example.com',
             'guest_first_name_1' => 'Lucia',
@@ -919,8 +932,8 @@ PHP;
         $payload = array_merge([
             'reservation_code' => 'ovf_conf_100',
             'property' => '1606',
-            'check_in' => '2027-11-15',
-            'check_out' => '2027-11-20',
+            'check_in' => $this->activeCheckIn,
+            'check_out' => $this->activeCheckOut,
             'guest_count' => 2,
             'guest_email_1' => 'lucia.mendez@example.com',
             'guest_first_name_1' => 'Lucia',
@@ -1006,16 +1019,19 @@ PHP;
 
     public function testOccupancyOverrideAllows8And12GuestsAndRejectsExceedingOrCompleted(): void
     {
+        [$override8In, $override8Out] = RelativeStayDates::future(50, 4);
+        [$override12In, $override12Out] = RelativeStayDates::future(55, 4);
+
         $this->pdo->exec("
             INSERT INTO reservations (
                 reservation_uid, property_id, guest_name, guest_email, guest_phone,
                 check_in, check_out, total_price, status, payment_status, registry_completed, max_guests
             ) VALUES (
                 'ovf_override_8', '1707', 'Group Host 8', 'group8@example.com', '+573001234567',
-                '2026-12-01', '2026-12-05', 2500000.0, 'confirmed', 'approved', 0, 8
+                '{$override8In}', '{$override8Out}', 2500000.0, 'confirmed', 'approved', 0, 8
             ), (
                 'ovf_override_12', '1707', 'Group Host 12', 'group12@example.com', '+573001234567',
-                '2026-12-06', '2026-12-10', 3500000.0, 'confirmed', 'approved', 0, 12
+                '{$override12In}', '{$override12Out}', 3500000.0, 'confirmed', 'approved', 0, 12
             );
         ");
 
@@ -1023,8 +1039,8 @@ PHP;
         $sevenData = $this->createValidCaptcha();
         $sevenData['reservation_code'] = 'ovf_conf_100';
         $sevenData['property'] = '1606';
-        $sevenData['check_in'] = '2027-11-15';
-        $sevenData['check_out'] = '2027-11-20';
+        $sevenData['check_in'] = $this->activeCheckIn;
+        $sevenData['check_out'] = $this->activeCheckOut;
         $sevenData['guest_count'] = 7;
         $sevenData['guest_email_1'] = 'maria@example.com';
         $sevenData['guest_phone_1'] = '+573001234567';
@@ -1047,8 +1063,8 @@ PHP;
         $nineData = $this->createValidCaptcha();
         $nineData['reservation_code'] = 'ovf_override_8';
         $nineData['property'] = '1707';
-        $nineData['check_in'] = '2026-12-01';
-        $nineData['check_out'] = '2026-12-05';
+        $nineData['check_in'] = $override8In;
+        $nineData['check_out'] = $override8Out;
         $nineData['guest_count'] = 9;
         $nineData['guest_email_1'] = 'group8@example.com';
         $nineData['guest_phone_1'] = '+573001234567';
@@ -1071,8 +1087,8 @@ PHP;
         $twelveData = $this->createValidCaptcha();
         $twelveData['reservation_code'] = 'ovf_override_12';
         $twelveData['property'] = '1707';
-        $twelveData['check_in'] = '2026-12-06';
-        $twelveData['check_out'] = '2026-12-10';
+        $twelveData['check_in'] = $override12In;
+        $twelveData['check_out'] = $override12Out;
         $twelveData['guest_count'] = 12;
         $twelveData['guest_email_1'] = 'group12@example.com';
         $twelveData['guest_phone_1'] = '+573001234567';

@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Admin\Tests\Http;
 
-use DateTimeImmutable;
-use DateTimeZone;
 use OceanViewFlats\Admin\AdminApp;
 use OceanViewFlats\Admin\Http\Request;
 use OceanViewFlats\Admin\Http\Response;
@@ -18,6 +16,7 @@ use OceanViewFlats\Domain\Reservation\InMemoryChannelBlockSource;
 use OceanViewFlats\Domain\Reservation\PdoMaintenanceBlockRepository;
 use OceanViewFlats\Domain\Reservation\PdoReservationRepository;
 use OceanViewFlats\Domain\Reservation\ReservationLedger;
+use OceanViewFlats\Tests\Support\RelativeStayDates;
 use PDO;
 use PDOStatement;
 use PHPUnit\Framework\TestCase;
@@ -117,9 +116,7 @@ final class AdminReservationRoutesTest extends TestCase
 
     private function futureDate(int $daysFromToday): string
     {
-        return (new DateTimeImmutable('today', new DateTimeZone('America/Bogota')))
-            ->modify("+{$daysFromToday} days")
-            ->format('Y-m-d');
+        return RelativeStayDates::date($daysFromToday);
     }
 
     private function dispatchAdmin(Request $request): Response
@@ -521,6 +518,7 @@ final class AdminReservationRoutesTest extends TestCase
         $pendingOut = $this->futureDate(14);
         $cancelledIn = $this->futureDate(15);
         $cancelledOut = $this->futureDate(18);
+        [$concludedIn, $concludedOut] = RelativeStayDates::past(30, 5);
 
         $this->pdo->exec("
             INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, source)
@@ -528,7 +526,7 @@ final class AdminReservationRoutesTest extends TestCase
                 ('res-edit-active', '1606', 'Active Confirmed', 'active@test.com', '+573001112233', '{$activeIn}', '{$activeOut}', 1400000.00, 'confirmed', 'web'),
                 ('res-edit-pending', '1606', 'Pending Guest', 'pending@test.com', '+573001112233', '{$pendingIn}', '{$pendingOut}', 1100000.00, 'pending_payment', 'web'),
                 ('res-edit-cancelled', '1606', 'Cancelled Guest', 'cancelled@test.com', '+573001112233', '{$cancelledIn}', '{$cancelledOut}', 900000.00, 'cancelled', 'web'),
-                ('res-edit-concluded', '1606', 'Concluded Guest', 'concluded@test.com', '+573001112233', '2024-01-10', '2024-01-15', 1000000.00, 'confirmed', 'web');
+                ('res-edit-concluded', '1606', 'Concluded Guest', 'concluded@test.com', '+573001112233', '{$concludedIn}', '{$concludedOut}', 1000000.00, 'confirmed', 'web');
         ");
 
         // 1. Reservations table shows Edit Reservation only for active confirmed reservations

@@ -12,6 +12,7 @@ use OceanViewFlats\Domain\Reservation\ReservationLifecycleEngineInterface;
 use OceanViewFlats\Domain\Reservation\ReservationStatus;
 use OceanViewFlats\Domain\Security\CaptchaChallengeService;
 use OceanViewFlats\Infrastructure\Reservation\ReservationLifecycleEngineFactory;
+use OceanViewFlats\Tests\Support\RelativeStayDates;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -140,10 +141,12 @@ final class BookingPaymentEndpointTest extends TestCase
      */
     private function createValidRequest(array $overrides = []): BookingPaymentRequest
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 4);
+
         $data = array_merge([
             'property_id' => '1606',
-            'check_in' => '2027-11-10',
-            'check_out' => '2027-11-14',
+            'check_in' => $checkIn,
+            'check_out' => $checkOut,
             'guest_name' => 'Carlos Rodriguez',
             'guest_email' => 'carlos@example.com',
             'guest_phone' => '+57 300 987 6543',
@@ -308,16 +311,19 @@ final class BookingPaymentEndpointTest extends TestCase
      */
     public function testAvailabilityCollisionReturns409Conflict(): void
     {
+        [$existingIn, $existingOut] = RelativeStayDates::future(47, 4);
+        [$reqIn, $reqOut] = RelativeStayDates::future(45, 4);
+
         // Pre-insert an active confirmed reservation covering overlapping dates
         $this->pdo->exec("
             INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, payment_status)
-            VALUES ('ovf-exist-123', '1606', 'Existing Guest', 'exist@example.com', '+573001234567', '2027-11-12', '2027-11-16', 1500000.00, 'confirmed', 'approved');
+            VALUES ('ovf-exist-123', '1606', 'Existing Guest', 'exist@example.com', '+573001234567', '{$existingIn}', '{$existingOut}', 1500000.00, 'confirmed', 'approved');
         ");
 
         $request = $this->createValidRequest([
             'property_id' => '1606',
-            'check_in' => '2027-11-10',
-            'check_out' => '2027-11-14',
+            'check_in' => $reqIn,
+            'check_out' => $reqOut,
         ]);
 
         $result = $this->engine->settleDirectCheckout($request);
@@ -336,11 +342,13 @@ final class BookingPaymentEndpointTest extends TestCase
      */
     public function testMinimumStayViolationReturns422Error(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 1);
+
         // Property 1606 requires at least 2 nights. Request only 1 night.
         $request = $this->createValidRequest([
             'property_id' => '1606',
-            'check_in' => '2027-11-10',
-            'check_out' => '2027-11-11', // 1 night
+            'check_in' => $checkIn,
+            'check_out' => $checkOut, // 1 night
         ]);
 
         $result = $this->engine->settleDirectCheckout($request);
@@ -388,15 +396,17 @@ final class BookingPaymentEndpointTest extends TestCase
         $this->assertSame(400, $resBadPhone->httpStatusCode);
 
         // 5. Check-out date before or equal to check-in
+        [$futureIn, $futureOut] = RelativeStayDates::future(45, 5);
         $resReversedDates = $this->engine->settleDirectCheckout(
-            $this->createValidRequest(['check_in' => '2027-11-15', 'check_out' => '2027-11-10'])
+            $this->createValidRequest(['check_in' => $futureOut, 'check_out' => $futureIn])
         );
         $this->assertFalse($resReversedDates->success);
         $this->assertSame(400, $resReversedDates->httpStatusCode);
 
         // 6. Past check-in date
+        [$pastIn, $pastOut] = RelativeStayDates::past(30, 4);
         $resPastDate = $this->engine->settleDirectCheckout(
-            $this->createValidRequest(['check_in' => '2020-01-01', 'check_out' => '2020-01-05'])
+            $this->createValidRequest(['check_in' => $pastIn, 'check_out' => $pastOut])
         );
         $this->assertFalse($resPastDate->success);
         $this->assertSame(400, $resPastDate->httpStatusCode);
@@ -436,11 +446,12 @@ final class BookingPaymentEndpointTest extends TestCase
 
     public function testIdempotencyShieldRespectsConfirmedReservationStatus(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 4);
         $idempotencyKey = 'idem_replay_conf_777';
         $paymentId = 'pay_conf_888';
         $this->pdo->exec("INSERT INTO payment_idempotency (idempotency_key, payment_id) VALUES ('{$idempotencyKey}', '{$paymentId}')");
         $this->pdo->exec("INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, mercadopago_payment_id)
-            VALUES ('ovf_int_conf_1', '1606', 'Maria Gomez', 'maria@example.com', '+573009998888', '2027-11-10', '2027-11-14', 1610000, 'confirmed', '{$paymentId}')");
+            VALUES ('ovf_int_conf_1', '1606', 'Maria Gomez', 'maria@example.com', '+573009998888', '{$checkIn}', '{$checkOut}', 1610000, 'confirmed', '{$paymentId}')");
 
         $request = $this->createValidRequest([
             'idempotency_key' => $idempotencyKey,
@@ -458,11 +469,12 @@ final class BookingPaymentEndpointTest extends TestCase
 
     public function testIdempotencyShieldRespectsPendingPaymentReservationStatus(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 4);
         $idempotencyKey = 'idem_replay_pend_777';
         $paymentId = 'pay_pend_888';
         $this->pdo->exec("INSERT INTO payment_idempotency (idempotency_key, payment_id) VALUES ('{$idempotencyKey}', '{$paymentId}')");
         $this->pdo->exec("INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, mercadopago_payment_id)
-            VALUES ('ovf_int_pend_1', '1606', 'Maria Gomez', 'maria@example.com', '+573009998888', '2027-11-10', '2027-11-14', 1610000, 'pending_payment', '{$paymentId}')");
+            VALUES ('ovf_int_pend_1', '1606', 'Maria Gomez', 'maria@example.com', '+573009998888', '{$checkIn}', '{$checkOut}', 1610000, 'pending_payment', '{$paymentId}')");
 
         $request = $this->createValidRequest([
             'idempotency_key' => $idempotencyKey,
@@ -551,9 +563,20 @@ final class BookingPaymentEndpointTest extends TestCase
         $tempCacheDir = sys_get_temp_dir() . '/ovf_book_sync_' . bin2hex(random_bytes(6));
         mkdir($tempCacheDir, 0755, true);
 
-        // Seed a stale cache (> 300s old) with no conflict on 2026-12-15
+        $staleCacheDate = RelativeStayDates::date(10);
+        [$blockStart, $blockEnd] = RelativeStayDates::future(45, 3);
+        $expectedBlockNights = [
+            RelativeStayDates::date(45),
+            RelativeStayDates::date(46),
+            RelativeStayDates::date(47),
+        ];
+        [$reqCheckIn, $reqCheckOut] = RelativeStayDates::future(43, 4);
+        $icalDtStart = str_replace('-', '', $blockStart);
+        $icalDtEnd = str_replace('-', '', $blockEnd);
+
+        // Seed a stale cache (> 300s old) with no conflict on the upcoming Channel Block
         $availFile = $tempCacheDir . '/avail_1606.json';
-        file_put_contents($availFile, json_encode(['2027-11-01']));
+        file_put_contents($availFile, json_encode([$staleCacheDate]));
         touch($availFile, time() - 360);
 
         $autoloadPath = var_export(dirname(__DIR__, 3) . '/vendor/autoload.php', true);
@@ -617,7 +640,7 @@ require_once {$autoloadPath};
 )");
 \$GLOBALS['TEST_PDO'] = \$pdo;
 \$GLOBALS['TEST_EMAIL_SENDER'] = new \\OceanViewFlats\\Domain\\Fulfillment\\InMemoryEmailSender();
-\$icalBody = "BEGIN:VCALENDAR\\nVERSION:2.0\\nBEGIN:VEVENT\\nDTSTART;VALUE=DATE:20261215\\nDTEND;VALUE=DATE:20261218\\nUID:abnb-sync-1@airbnb.com\\nEND:VEVENT\\nEND:VCALENDAR";
+\$icalBody = "BEGIN:VCALENDAR\\nVERSION:2.0\\nBEGIN:VEVENT\\nDTSTART;VALUE=DATE:{$icalDtStart}\\nDTEND;VALUE=DATE:{$icalDtEnd}\\nUID:abnb-sync-1@airbnb.com\\nEND:VEVENT\\nEND:VCALENDAR";
 \$mockTransport = new class(\$icalBody) implements \\OceanViewFlats\\Domain\\Reservation\\HttpTransportInterface {
     public function __construct(private string \$body) {}
     public function get(string \$url, array \$options = []): array {
@@ -634,8 +657,8 @@ PHP;
         try {
             $res = $this->callBookRequestEndpoint([
                 'property_id' => '1606',
-                'check_in' => '2026-12-13',
-                'check_out' => '2026-12-17',
+                'check_in' => $reqCheckIn,
+                'check_out' => $reqCheckOut,
                 'guest_name' => 'Carlos Rodriguez',
                 'guest_email' => 'carlos@example.com',
                 'guest_phone' => '+573001234567',
@@ -647,11 +670,11 @@ PHP;
             $this->assertSame(0, $res['exitCode'], $res['stderr']);
             $this->assertIsArray($res['json']);
             $this->assertFalse($res['json']['success']);
-            $this->assertStringContainsString('2026-12-15', (string) ($res['json']['error'] ?? ''));
+            $this->assertStringContainsString($blockStart, (string) ($res['json']['error'] ?? ''));
 
             // Verify cache file was refreshed with the synced block
             $cachedDates = json_decode((string) file_get_contents($availFile), true);
-            $this->assertSame(['2026-12-15', '2026-12-16', '2026-12-17'], $cachedDates);
+            $this->assertSame($expectedBlockNights, $cachedDates);
         } finally {
             foreach (glob($tempCacheDir . '/*') ?: [] as $f) {
                 @unlink($f);
@@ -664,6 +687,11 @@ PHP;
     {
         $tempCacheDir = sys_get_temp_dir() . '/ovf_book_turnover_' . bin2hex(random_bytes(6));
         mkdir($tempCacheDir, 0755, true);
+
+        [$blockStart, $blockEnd] = RelativeStayDates::future(45, 3);
+        [$reqCheckIn, $reqCheckOut] = RelativeStayDates::future(41, 4);
+        $icalDtStart = str_replace('-', '', $blockStart);
+        $icalDtEnd = str_replace('-', '', $blockEnd);
 
         $autoloadPath = var_export(dirname(__DIR__, 3) . '/vendor/autoload.php', true);
         $cacheDirExport = var_export($tempCacheDir, true);
@@ -726,7 +754,7 @@ require_once {$autoloadPath};
 )");
 \$GLOBALS['TEST_PDO'] = \$pdo;
 \$GLOBALS['TEST_EMAIL_SENDER'] = new \\OceanViewFlats\\Domain\\Fulfillment\\InMemoryEmailSender();
-\$icalBody = "BEGIN:VCALENDAR\\nVERSION:2.0\\nBEGIN:VEVENT\\nDTSTART;VALUE=DATE:20261215\\nDTEND;VALUE=DATE:20261218\\nUID:abnb-sync-2@airbnb.com\\nEND:VEVENT\\nEND:VCALENDAR";
+\$icalBody = "BEGIN:VCALENDAR\\nVERSION:2.0\\nBEGIN:VEVENT\\nDTSTART;VALUE=DATE:{$icalDtStart}\\nDTEND;VALUE=DATE:{$icalDtEnd}\\nUID:abnb-sync-2@airbnb.com\\nEND:VEVENT\\nEND:VCALENDAR";
 \$mockTransport = new class(\$icalBody) implements \\OceanViewFlats\\Domain\\Reservation\\HttpTransportInterface {
     public function __construct(private string \$body) {}
     public function get(string \$url, array \$options = []): array {
@@ -741,11 +769,11 @@ require_once {$autoloadPath};
 PHP;
 
         try {
-            // Check-in 2026-12-11, Check-out 2026-12-15 (4 nights, same-day Turnover with Airbnb check-in on 2026-12-15)
+            // 4 nights ending on the exact same-day turnover date as the synced Airbnb Channel Block start
             $res = $this->callBookRequestEndpoint([
                 'property_id' => '1606',
-                'check_in' => '2026-12-11',
-                'check_out' => '2026-12-15',
+                'check_in' => $reqCheckIn,
+                'check_out' => $reqCheckOut,
                 'guest_name' => 'Carlos Rodriguez',
                 'guest_email' => 'carlos@example.com',
                 'guest_phone' => '+573001234567',
@@ -768,17 +796,22 @@ PHP;
 
     public function testBookRequestAndPaymentProcessorUseDatabaseSeasonalRateTiersAndMinimumStay(): void
     {
-        // Insert a database Seasonal Rate Tier for 1606 in November 2026: 500,000 COP/night, 4-night minimum stay
+        [$tierStart, $tierEnd] = RelativeStayDates::future(60, 29);
+        [$shortIn, $shortOut] = RelativeStayDates::future(65, 3);
+        [$validIn, $validOut] = RelativeStayDates::future(65, 4);
+        [$holdIn, $holdOut] = RelativeStayDates::future(70, 4);
+
+        // Insert a database Seasonal Rate Tier for 1606: 500,000 COP/night, 4-night minimum stay
         $this->pdo->exec("
             INSERT INTO property_rates (property_id, start_date, end_date, season_name, price_per_night, min_stay)
-            VALUES ('1606', '2027-11-01', '2027-11-30', 'November Special Tier', 500000, 4)
+            VALUES ('1606', '{$tierStart}', '{$tierEnd}', 'Seasonal Special Tier', 500000, 4)
         ");
 
         // 1. BookingPaymentProcessor rejects a 3-night stay (violating DB 4-night min_stay)
         $shortPaymentReq = $this->createValidRequest([
             'property_id' => '1606',
-            'check_in' => '2027-11-10',
-            'check_out' => '2027-11-13',
+            'check_in' => $shortIn,
+            'check_out' => $shortOut,
         ]);
         $shortResult = $this->engine->settleDirectCheckout($shortPaymentReq);
         $this->assertFalse($shortResult->success);
@@ -801,8 +834,8 @@ PHP;
 
         $validPaymentReq = $this->createValidRequest([
             'property_id' => '1606',
-            'check_in' => '2027-11-10',
-            'check_out' => '2027-11-14',
+            'check_in' => $validIn,
+            'check_out' => $validOut,
         ]);
         $validResult = $this->engine->settleDirectCheckout($validPaymentReq);
         $this->assertTrue($validResult->success);
@@ -889,7 +922,7 @@ require_once {$autoloadPath};
 )");
 \$pdo->exec("
     INSERT INTO property_rates (property_id, start_date, end_date, season_name, price_per_night, min_stay)
-    VALUES ('1606', '2027-11-01', '2027-11-30', 'November Special Tier', 500000, 4)
+    VALUES ('1606', '{$tierStart}', '{$tierEnd}', 'Seasonal Special Tier', 500000, 4)
 ");
 \$GLOBALS['TEST_PDO'] = \$pdo;
 \$GLOBALS['TEST_CACHE_DIR'] = {$cacheDirExport};
@@ -899,8 +932,8 @@ PHP;
         try {
             $resHold = $this->callBookRequestEndpoint([
                 'property_id' => '1606',
-                'check_in' => '2027-11-20',
-                'check_out' => '2027-11-24',
+                'check_in' => $holdIn,
+                'check_out' => $holdOut,
                 'guest_name' => 'Carlos Rodriguez',
                 'guest_email' => 'carlos@example.com',
                 'guest_phone' => '+573001234567',
@@ -1193,6 +1226,8 @@ require_once {$autoloadExport};
 );
 PHP;
 
+        [$twoStepIn, $twoStepOut] = RelativeStayDates::future(50, 4);
+
         try {
             // Step 1: book-request.php creates Pending Reservation hold and issues payment_token
             $step1 = $this->callBookRequestEndpoint([
@@ -1200,8 +1235,8 @@ PHP;
                 'guest_name' => 'Maria TwoStep',
                 'guest_email' => 'maria.twostep@example.com',
                 'guest_phone' => '+573001112233',
-                'check_in' => '2027-09-10',
-                'check_out' => '2027-09-14',
+                'check_in' => $twoStepIn,
+                'check_out' => $twoStepOut,
                 'total_price_cop' => '1480000',
                 'lang' => 'en',
                 'privacy_consent' => '1',
@@ -1234,8 +1269,8 @@ PHP;
                 'guest_name' => 'Maria TwoStep',
                 'guest_email' => 'maria.twostep@example.com',
                 'guest_phone' => '+573001112233',
-                'check_in' => '2027-09-10',
-                'check_out' => '2027-09-14',
+                'check_in' => $twoStepIn,
+                'check_out' => $twoStepOut,
                 'payment_method_id' => 'visa',
                 'token' => 'tok_twostep_card_123',
                 'installments' => 1,

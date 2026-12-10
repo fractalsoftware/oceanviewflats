@@ -4,12 +4,11 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Tests\Integration;
 
-use DateTimeImmutable;
-use DateTimeZone;
 use PDO;
 use PHPUnit\Framework\TestCase;
 use OceanViewFlats\Admin\Views\ViewRenderer;
 use OceanViewFlats\Domain\Security\CaptchaChallengeService;
+use OceanViewFlats\Tests\Support\RelativeStayDates;
 
 /**
  * End-to-end integration test suite verifying the complete lifecycle of Airbnb reservations:
@@ -178,7 +177,7 @@ final class AirbnbGuestLifecycleE2ETest extends TestCase
         $guestName = 'Jane Doe';
         $confirmationCode = 'HM48291038';
         $channelBlockUid = 'ical-block-airbnb-4829';
-        [$checkIn, $checkOut] = $this->futureStayDates(30, 5);
+        [$checkIn, $checkOut] = RelativeStayDates::future(30, 5);
 
         $this->seedAirbnbReservation([
             'uid' => $reservationUid,
@@ -385,7 +384,7 @@ final class AirbnbGuestLifecycleE2ETest extends TestCase
         $guestName = 'Carlos Rodriguez';
         $confirmationCode = 'HMPREMARK88';
         $doorCode = '0170799#';
-        [$checkIn, $checkOut] = $this->futureStayDates(30, 4);
+        [$checkIn, $checkOut] = RelativeStayDates::future(30, 4);
 
         $stmt = $this->pdo->prepare("
             INSERT INTO reservations (
@@ -431,8 +430,8 @@ final class AirbnbGuestLifecycleE2ETest extends TestCase
     public function testOutboundIcalFeedExcludesAirbnbReservations(): void
     {
         $propertyId = '1606';
-        [$webCheckIn, $webCheckOut] = $this->futureStayDates(20, 5);
-        [$airbnbCheckIn, $airbnbCheckOut] = $this->futureStayDates(26, 4);
+        [$webCheckIn, $webCheckOut] = RelativeStayDates::future(20, 5);
+        [$airbnbCheckIn, $airbnbCheckOut] = RelativeStayDates::future(26, 4);
 
         $this->pdo->exec("
             INSERT INTO reservations (
@@ -459,21 +458,6 @@ final class AirbnbGuestLifecycleE2ETest extends TestCase
         $this->assertMatchesRegularExpression('/UID:ovf-evt-[a-f0-9]{32}@oceanviewflats\.com/', $icalRes['stdout']);
         $this->assertStringNotContainsString('res-web-direct-100', $icalRes['stdout']);
         $this->assertStringNotContainsString('res-abnb-export-test', $icalRes['stdout']);
-    }
-
-    /**
-     * Generates a non-concluded upcoming check-in / check-out pair in Colombia time (ADR 0009).
-     *
-     * @return array{0: string, 1: string}
-     */
-    private function futureStayDates(int $offsetDays = 30, int $nights = 4): array
-    {
-        $today = new DateTimeImmutable('today', new DateTimeZone('America/Bogota'));
-
-        return [
-            $today->modify("+{$offsetDays} days")->format('Y-m-d'),
-            $today->modify('+' . ($offsetDays + $nights) . ' days')->format('Y-m-d'),
-        ];
     }
 
     private function renderDetailDrawer(string $reservationUid): string

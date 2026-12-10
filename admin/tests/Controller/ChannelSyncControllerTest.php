@@ -17,6 +17,7 @@ use OceanViewFlats\Domain\Reservation\ChannelSyncStatus;
 use OceanViewFlats\Domain\Reservation\InboundChannelSyncServiceInterface;
 use OceanViewFlats\Domain\Reservation\PdoReservationRepository;
 use OceanViewFlats\Domain\Reservation\ReservationLedgerInterface;
+use OceanViewFlats\Tests\Support\RelativeStayDates;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -495,13 +496,15 @@ final class ChannelSyncControllerTest extends TestCase
 
         $fakeService = new FakeInboundChannelSyncService(['1606' => $status1606]);
 
+        [$blockStart, $blockEnd] = RelativeStayDates::future(30, 4);
+
         /** @var \PHPUnit\Framework\MockObject\MockObject&ReservationLedgerInterface $ledger */
         $ledger = $this->createMock(ReservationLedgerInterface::class);
         $ledger->method('getChannelBlocks')
-            ->willReturnCallback(function (string $propertyId) {
+            ->willReturnCallback(function (string $propertyId) use ($blockStart, $blockEnd) {
                 if ($propertyId === '1606') {
                     return [
-                        new ChannelBlock('1606', '2027-11-01', '2027-11-05', 'airbnb', 'Airbnb (Not available)')
+                        new ChannelBlock('1606', $blockStart, $blockEnd, 'airbnb', 'Airbnb (Not available)')
                     ];
                 }
                 return [];
@@ -526,8 +529,8 @@ final class ChannelSyncControllerTest extends TestCase
 
         $this->assertStringContainsString('Detected External Platform Bookings (Airbnb)', $body);
         $this->assertStringContainsString('Onboard Guest', $body);
-        $this->assertStringContainsString('2027-11-01 &rarr; 2027-11-05', $body);
-        $this->assertStringContainsString('/reservations/new?property_id=1606&check_in=2027-11-01&check_out=2027-11-05&source=airbnb', $body);
+        $this->assertStringContainsString("{$blockStart} &rarr; {$blockEnd}", $body);
+        $this->assertStringContainsString("/reservations/new?property_id=1606&check_in={$blockStart}&check_out={$blockEnd}&source=airbnb", $body);
     }
 }
 
