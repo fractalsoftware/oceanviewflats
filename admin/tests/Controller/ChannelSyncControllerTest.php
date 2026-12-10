@@ -568,11 +568,17 @@ final class FakeInboundChannelSyncService implements InboundChannelSyncServiceIn
 
         $this->statuses[$propertyId] = $status;
 
+        $today = RelativeStayDates::today();
         return new ChannelSyncResult(
             propertyId: $propertyId,
             status: $status,
             wasSkippedDueToCooldown: $this->cooldownActive,
-            blockedNights: ['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04'],
+            blockedNights: [
+                RelativeStayDates::date(30, $today),
+                RelativeStayDates::date(31, $today),
+                RelativeStayDates::date(32, $today),
+                RelativeStayDates::date(33, $today),
+            ],
             message: $this->cooldownActive ? 'Cooldown active: attempted 10s ago' : 'Sync succeeded'
         );
     }
@@ -623,6 +629,14 @@ final class FakeInboundChannelSyncService implements InboundChannelSyncServiceIn
 
     public function getCachedNights(string $propertyId): ?array
     {
-        return isset($this->statuses[$propertyId]) ? ['2026-11-01', '2026-11-02'] : null;
+        if (!isset($this->statuses[$propertyId])) {
+            return null;
+        }
+
+        $today = RelativeStayDates::today();
+        return [
+            RelativeStayDates::date(30, $today),
+            RelativeStayDates::date(31, $today),
+        ];
     }
 }

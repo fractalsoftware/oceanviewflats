@@ -65,6 +65,14 @@ final class RelativeStayDatesTest extends TestCase
         $this->assertSame('2029-04-30', RelativeStayDates::date(-1, $utcAfterMidnight));
     }
 
+    public function testTodayReturnsMidnightInColombiaTimezone(): void
+    {
+        $today = RelativeStayDates::today();
+
+        $this->assertSame(RelativeStayDates::TIMEZONE, $today->getTimezone()->getName());
+        $this->assertSame('00:00:00', $today->format('H:i:s'));
+    }
+
     public function testInvalidArgumentsThrowInvalidArgumentException(): void
     {
         $this->expectException(InvalidArgumentException::class);

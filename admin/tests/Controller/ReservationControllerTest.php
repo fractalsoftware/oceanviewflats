@@ -1533,15 +1533,16 @@ final class ReservationControllerTest extends TestCase
 
     public function testCreateManualAirbnbReservationSuccessSavesWithResAbnbPrefixAndAbsorbsBlock(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 4);
         $this->ledger->expects($this->once())
             ->method('isAvailable')
-            ->with('1606', '2026-11-01', '2026-11-05', null, 'airbnb')
+            ->with('1606', $checkIn, $checkOut, null, 'airbnb')
             ->willReturn(true);
 
         $request = new Request('POST', '/reservations/create-manual', post: [
             'property_id' => '1606',
-            'check_in' => '2026-11-01',
-            'check_out' => '2026-11-05',
+            'check_in' => $checkIn,
+            'check_out' => $checkOut,
             'source' => 'airbnb',
             'external_confirmation_code' => 'HM789XYZ',
             'channel_block_uid' => 'ical-airbnb-block-456',

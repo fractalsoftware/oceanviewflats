@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Tests\Integration\Api;
 
+use DateTimeImmutable;
 use OceanViewFlats\Domain\Security\CaptchaChallengeService;
+use OceanViewFlats\Tests\Support\RelativeStayDates;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -30,10 +32,22 @@ final class CaptchaSecurityEndpointTest extends TestCase
     private string $nonceStorePath;
     private string $emptyConfigRoot;
     private string $dbPath;
+    private DateTimeImmutable $today;
+    private string $bookCheckIn;
+    private string $bookCheckOut;
+    private string $registryCheckIn;
+    private string $registryCheckOut;
+    private string $paymentCheckIn;
+    private string $paymentCheckOut;
 
     protected function setUp(): void
     {
         parent::setUp();
+
+        $this->today = RelativeStayDates::today();
+        [$this->bookCheckIn, $this->bookCheckOut] = RelativeStayDates::future(45, 4, $this->today);
+        [$this->registryCheckIn, $this->registryCheckOut] = RelativeStayDates::future(50, 5, $this->today);
+        [$this->paymentCheckIn, $this->paymentCheckOut] = RelativeStayDates::future(56, 4, $this->today);
 
         $this->tempDir = sys_get_temp_dir() . '/ovf_captcha_sec_' . bin2hex(random_bytes(6));
         mkdir($this->tempDir, 0700, true);
@@ -106,9 +120,10 @@ final class CaptchaSecurityEndpointTest extends TestCase
         $this->assertNotEmpty($firstRes['json']['payment_token'] ?? '');
 
         // 3. Replaying the exact same CAPTCHA tuple must be rejected with HTTP 400
+        [$replayIn, $replayOut] = RelativeStayDates::future(62, 4, $this->today);
         $replayRes = $this->invokeBookRequestPost($solved, [
-            'check_in' => '2027-12-10',
-            'check_out' => '2027-12-14',
+            'check_in' => $replayIn,
+            'check_out' => $replayOut,
         ]);
         $this->assertSame(0, $replayRes['exitCode'], $replayRes['stderr']);
         $this->assertSame(400, $replayRes['httpCode']);
@@ -163,8 +178,8 @@ final class CaptchaSecurityEndpointTest extends TestCase
         $solved = $this->solveIssuedCaptcha($issued);
 
         $firstRes = $this->invokePaymentPost($solved, [
-            'check_in' => '2027-11-20',
-            'check_out' => '2027-11-24',
+            'check_in' => $this->paymentCheckIn,
+            'check_out' => $this->paymentCheckOut,
         ]);
         $this->assertSame(0, $firstRes['exitCode'], $firstRes['stderr']);
         $this->assertSame(200, $firstRes['httpCode'], $firstRes['stdout']);
@@ -172,9 +187,10 @@ final class CaptchaSecurityEndpointTest extends TestCase
         $this->assertTrue($firstRes['json']['success'], (string) ($firstRes['json']['error'] ?? ''));
 
         // 3. Replaying the exact same CAPTCHA tuple must be rejected with HTTP 400
+        [$replayPayIn, $replayPayOut] = RelativeStayDates::future(68, 4, $this->today);
         $replayRes = $this->invokePaymentPost($solved, [
-            'check_in' => '2027-12-01',
-            'check_out' => '2027-12-05',
+            'check_in' => $replayPayIn,
+            'check_out' => $replayPayOut,
         ]);
         $this->assertSame(0, $replayRes['exitCode'], $replayRes['stderr']);
         $this->assertSame(400, $replayRes['httpCode']);
@@ -258,8 +274,8 @@ final class CaptchaSecurityEndpointTest extends TestCase
             jsonBody: array_merge([
                 'reservation_code' => 'ovf_reg_test_100',
                 'property' => '1606',
-                'check_in' => '2027-11-15',
-                'check_out' => '2027-11-20',
+                'check_in' => $this->registryCheckIn,
+                'check_out' => $this->registryCheckOut,
                 'privacy_consent' => '1',
                 'lang' => 'en',
             ], $solvedForged),
@@ -275,8 +291,8 @@ final class CaptchaSecurityEndpointTest extends TestCase
             method: 'POST',
             jsonBody: array_merge([
                 'property_id' => '1606',
-                'check_in' => '2027-11-20',
-                'check_out' => '2027-11-24',
+                'check_in' => $this->paymentCheckIn,
+                'check_out' => $this->paymentCheckOut,
                 'privacy_consent' => true,
                 'lang' => 'en',
             ], $solvedForged),
@@ -290,14 +306,17 @@ final class CaptchaSecurityEndpointTest extends TestCase
 
     public function testBookRequestToPaymentTokenHandoffIsSingleUseExpiringAndStayBound(): void
     {
+        [$handoffIn, $handoffOut] = RelativeStayDates::future(74, 4, $this->today);
+        [$failIn, $failOut] = RelativeStayDates::future(82, 4, $this->today);
+
         // Step 1: Complete book-request.php with a fresh math CAPTCHA
         $issued = $this->fetchCaptchaChallenge('book-request.php');
         $solved = $this->solveIssuedCaptcha($issued);
 
         $bookRes = $this->invokeBookRequestPost($solved, [
             'property_id' => '1606',
-            'check_in' => '2027-12-10',
-            'check_out' => '2027-12-14',
+            'check_in' => $handoffIn,
+            'check_out' => $handoffOut,
         ]);
         $this->assertSame(200, $bookRes['httpCode'], $bookRes['stdout']);
         $this->assertIsArray($bookRes['json']);
@@ -312,8 +331,8 @@ final class CaptchaSecurityEndpointTest extends TestCase
         $replayMathRes = $this->invokePaymentPost($solved, [
             'reservation_uid' => $reservationUid,
             'property_id' => '1606',
-            'check_in' => '2027-12-10',
-            'check_out' => '2027-12-14',
+            'check_in' => $handoffIn,
+            'check_out' => $handoffOut,
         ]);
         $this->assertSame(400, $replayMathRes['httpCode']);
         $this->assertFalse($replayMathRes['json']['success'] ?? true);
@@ -323,8 +342,8 @@ final class CaptchaSecurityEndpointTest extends TestCase
             'reservation_uid' => $reservationUid,
             'payment_token' => $paymentToken,
             'property_id' => '1707',
-            'check_in' => '2027-12-10',
-            'check_out' => '2027-12-14',
+            'check_in' => $handoffIn,
+            'check_out' => $handoffOut,
         ]);
         $this->assertSame(400, $mismatchRes['httpCode']);
         $this->assertFalse($mismatchRes['json']['success'] ?? true);
@@ -333,8 +352,8 @@ final class CaptchaSecurityEndpointTest extends TestCase
         $expiredPaymentToken = CaptchaChallengeService::signPaymentToken(
             $reservationUid,
             '1606',
-            '2027-12-10',
-            '2027-12-14',
+            $handoffIn,
+            $handoffOut,
             time() - 30,
             bin2hex(random_bytes(16)),
             self::TEST_SECRET
@@ -343,8 +362,8 @@ final class CaptchaSecurityEndpointTest extends TestCase
             'reservation_uid' => $reservationUid,
             'payment_token' => $expiredPaymentToken,
             'property_id' => '1606',
-            'check_in' => '2027-12-10',
-            'check_out' => '2027-12-14',
+            'check_in' => $handoffIn,
+            'check_out' => $handoffOut,
         ]);
         $this->assertSame(400, $expiredTokenRes['httpCode']);
         $this->assertFalse($expiredTokenRes['json']['success'] ?? true);
@@ -354,8 +373,8 @@ final class CaptchaSecurityEndpointTest extends TestCase
             'reservation_uid' => $reservationUid,
             'payment_token' => $paymentToken,
             'property_id' => '1606',
-            'check_in' => '2027-12-10',
-            'check_out' => '2027-12-14',
+            'check_in' => $handoffIn,
+            'check_out' => $handoffOut,
         ]);
         $this->assertSame(200, $payOk['httpCode'], $payOk['stdout']);
         $this->assertTrue($payOk['json']['success'] ?? false);
@@ -366,8 +385,8 @@ final class CaptchaSecurityEndpointTest extends TestCase
             'reservation_uid' => $reservationUid,
             'payment_token' => $paymentToken,
             'property_id' => '1606',
-            'check_in' => '2027-12-10',
-            'check_out' => '2027-12-14',
+            'check_in' => $handoffIn,
+            'check_out' => $handoffOut,
         ]);
         $this->assertSame(400, $payReplay['httpCode']);
         $this->assertIsArray($payReplay['json']);
@@ -379,16 +398,16 @@ final class CaptchaSecurityEndpointTest extends TestCase
         $singleUseTokenForFailure = CaptchaChallengeService::issuePaymentToken(
             $reservationUid,
             '1606',
-            '2027-12-20',
-            '2027-12-24',
+            $failIn,
+            $failOut,
             self::TEST_SECRET
         );
         $failedPaymentRes = $this->invokePaymentPost([], [
             'reservation_uid' => $reservationUid,
             'payment_token' => $singleUseTokenForFailure,
             'property_id' => '1606',
-            'check_in' => '2027-12-20',
-            'check_out' => '2027-12-24',
+            'check_in' => $failIn,
+            'check_out' => $failOut,
             'guest_email' => 'not-an-email',
         ]);
         $this->assertSame(400, $failedPaymentRes['httpCode']);
@@ -507,8 +526,8 @@ final class CaptchaSecurityEndpointTest extends TestCase
 
         $post = array_merge([
             'property_id' => '1606',
-            'check_in' => '2027-11-10',
-            'check_out' => '2027-11-14',
+            'check_in' => $this->bookCheckIn,
+            'check_out' => $this->bookCheckOut,
             'guest_name' => 'Carlos Rodriguez',
             'guest_email' => 'carlos@example.com',
             'guest_phone' => '+573001234567',
@@ -556,8 +575,8 @@ PHP;
         $body = array_merge([
             'reservation_code' => 'ovf_reg_test_100',
             'property' => '1606',
-            'check_in' => '2027-11-15',
-            'check_out' => '2027-11-20',
+            'check_in' => $this->registryCheckIn,
+            'check_out' => $this->registryCheckOut,
             'guest_count' => 1,
             'guest_email_1' => 'maria.gomez@example.com',
             'guest_name_1' => 'Maria Gomez',
@@ -622,8 +641,8 @@ PHP;
         $this->clearRateLimitFiles();
         $body = array_merge([
             'property_id' => '1606',
-            'check_in' => '2027-11-20',
-            'check_out' => '2027-11-24',
+            'check_in' => $this->paymentCheckIn,
+            'check_out' => $this->paymentCheckOut,
             'guest_name' => 'Carlos Rodriguez',
             'guest_email' => 'carlos@example.com',
             'guest_phone' => '+573001234567',
@@ -893,7 +912,7 @@ PHP;
                 check_in, check_out, total_price, status, payment_status, registry_completed
             ) VALUES (
                 'ovf_reg_test_100', '1606', 'Maria Gomez', 'maria.gomez@example.com', '+573001234567',
-                '2027-11-15', '2027-11-20', 1750000.0, 'confirmed', 'approved', 0
+                '{$this->registryCheckIn}', '{$this->registryCheckOut}', 1750000.0, 'confirmed', 'approved', 0
             );
         ");
     }

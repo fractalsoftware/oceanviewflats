@@ -563,14 +563,15 @@ final class BookingPaymentEndpointTest extends TestCase
         $tempCacheDir = sys_get_temp_dir() . '/ovf_book_sync_' . bin2hex(random_bytes(6));
         mkdir($tempCacheDir, 0755, true);
 
-        $staleCacheDate = RelativeStayDates::date(10);
-        [$blockStart, $blockEnd] = RelativeStayDates::future(45, 3);
+        $today = RelativeStayDates::today();
+        $staleCacheDate = RelativeStayDates::date(10, $today);
+        [$blockStart, $blockEnd] = RelativeStayDates::future(45, 3, $today);
         $expectedBlockNights = [
-            RelativeStayDates::date(45),
-            RelativeStayDates::date(46),
-            RelativeStayDates::date(47),
+            RelativeStayDates::date(45, $today),
+            RelativeStayDates::date(46, $today),
+            RelativeStayDates::date(47, $today),
         ];
-        [$reqCheckIn, $reqCheckOut] = RelativeStayDates::future(43, 4);
+        [$reqCheckIn, $reqCheckOut] = RelativeStayDates::future(43, 4, $today);
         $icalDtStart = str_replace('-', '', $blockStart);
         $icalDtEnd = str_replace('-', '', $blockEnd);
 
@@ -688,8 +689,9 @@ PHP;
         $tempCacheDir = sys_get_temp_dir() . '/ovf_book_turnover_' . bin2hex(random_bytes(6));
         mkdir($tempCacheDir, 0755, true);
 
-        [$blockStart, $blockEnd] = RelativeStayDates::future(45, 3);
-        [$reqCheckIn, $reqCheckOut] = RelativeStayDates::future(41, 4);
+        $today = RelativeStayDates::today();
+        [$blockStart, $blockEnd] = RelativeStayDates::future(45, 3, $today);
+        [$reqCheckIn, $reqCheckOut] = RelativeStayDates::future(41, 4, $today);
         $icalDtStart = str_replace('-', '', $blockStart);
         $icalDtEnd = str_replace('-', '', $blockEnd);
 
@@ -796,10 +798,11 @@ PHP;
 
     public function testBookRequestAndPaymentProcessorUseDatabaseSeasonalRateTiersAndMinimumStay(): void
     {
-        [$tierStart, $tierEnd] = RelativeStayDates::future(60, 29);
-        [$shortIn, $shortOut] = RelativeStayDates::future(65, 3);
-        [$validIn, $validOut] = RelativeStayDates::future(65, 4);
-        [$holdIn, $holdOut] = RelativeStayDates::future(70, 4);
+        $today = RelativeStayDates::today();
+        [$tierStart, $tierEnd] = RelativeStayDates::future(60, 29, $today);
+        [$shortIn, $shortOut] = RelativeStayDates::future(65, 3, $today);
+        [$validIn, $validOut] = RelativeStayDates::future(65, 4, $today);
+        [$holdIn, $holdOut] = RelativeStayDates::future(70, 4, $today);
 
         // Insert a database Seasonal Rate Tier for 1606: 500,000 COP/night, 4-night minimum stay
         $this->pdo->exec("

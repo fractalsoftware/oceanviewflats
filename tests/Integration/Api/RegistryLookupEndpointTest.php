@@ -4,19 +4,21 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Tests\Integration\Api;
 
+use DateTimeImmutable;
 use OceanViewFlats\Tests\Support\RelativeStayDates;
 use PHPUnit\Framework\TestCase;
 
 final class RegistryLookupEndpointTest extends TestCase
 {
+    private DateTimeImmutable $today;
     private string $manualCheckIn;
     private string $manualCheckOut;
 
     private function getSqliteSetupCode(): string
     {
-        [$pendingIn, $pendingOut] = RelativeStayDates::future(20, 3);
-        [$completedIn, $completedOut] = RelativeStayDates::future(31, 4);
-        [$concludedIn, $concludedOut] = RelativeStayDates::past(30, 4);
+        [$pendingIn, $pendingOut] = RelativeStayDates::future(20, 3, $this->today);
+        [$completedIn, $completedOut] = RelativeStayDates::future(31, 4, $this->today);
+        [$concludedIn, $concludedOut] = RelativeStayDates::past(30, 4, $this->today);
 
         return strtr(<<<'PHP'
 $pdo = new PDO("sqlite::memory:");
@@ -76,7 +78,8 @@ PHP, [
     protected function setUp(): void
     {
         parent::setUp();
-        [$this->manualCheckIn, $this->manualCheckOut] = RelativeStayDates::future(24, 4);
+        $this->today = RelativeStayDates::today();
+        [$this->manualCheckIn, $this->manualCheckOut] = RelativeStayDates::future(24, 4, $this->today);
         $rateLimitFile = sys_get_temp_dir() . '/ovf_registry_lookup_rate_limits.json';
         if (file_exists($rateLimitFile)) {
             @unlink($rateLimitFile);
