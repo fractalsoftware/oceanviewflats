@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   ci:
+    # Keep this display name aligned with ciJobPrefix in security-alert-issue below
     name: Scheduled CI & Security Audit
     uses: ./.github/workflows/ci.yml
     permissions:
@@ -22,34 +23,122 @@ jobs:
     name: Open/Update Security Alert Issue (Scheduled Scan)
     runs-on: ubuntu-latest
     needs: [ci]
-    if: always() && github.event_name == 'schedule' && needs.ci.result == 'failure'
+    if: always() && github.event_name == 'schedule' && needs.ci.result != 'success'
     permissions:
+      actions: read
       issues: write
 
     steps:
       - name: Create or update deduplicated security audit issue
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          NEEDS_CI_RESULT: ${{ needs.ci.result }}
         with:
           script: |
             const title = 'Weekly Security Audit Failed — Action Required';
+            const ciJobPrefix = 'Scheduled CI & Security Audit / ';
+            const runAttempt = Number.parseInt(process.env.GITHUB_RUN_ATTEMPT || '1', 10) || 1;
+            const needsCiResult = process.env.NEEDS_CI_RESULT || 'unknown';
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            const { data: openIssues } = await github.rest.issues.listForRepo({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              state: 'open',
-              labels: 'security',
-              per_page: 50,
-            });
-            const existing = openIssues.find((issue) => issue.title === title);
-            const body = [
-              'The scheduled weekly **CI / Security** scan detected one or more **HIGH or CRITICAL** vulnerabilities, secret findings, SAST errors, or workflow issues.',
+            const formatOutcome = (job) => job.conclusion || job.status || 'unknown';
+            const shortName = (job) => job.name.slice(ciJobPrefix.length);
+
+            const jobs = await github.paginate(
+              github.rest.actions.listJobsForWorkflowRunAttempt,
+              {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                run_id: context.runId,
+                attempt_number: runAttempt,
+                per_page: 100,
+              },
+            );
+
+            const ciJobs = jobs.filter((job) => job.name.startsWith(ciJobPrefix));
+            const securityJob = ciJobs.find(
+              (job) =>
+                job.name === `${ciJobPrefix}Security` ||
+                job.name.startsWith(`${ciJobPrefix}Security (`),
+            );
+            const nonSecurityJobs = ciJobs.filter((job) => !securityJob || job.id !== securityJob.id);
+            const failedNonSecurityJobs = nonSecurityJobs.filter((job) => job.conclusion !== 'success');
+
+            if (securityJob && securityJob.conclusion === 'success') {
+              const ignoredNonSecurityFailures = failedNonSecurityJobs.map(
+                (job) => `${shortName(job)} (${formatOutcome(job)})`,
+              );
+              core.info(
+                `Security job succeeded; skipping security alert issue. Non-security CI failures: ${
+                  ignoredNonSecurityFailures.length > 0 ? ignoredNonSecurityFailures.join(', ') : 'none'
+                }.`,
+              );
+              return;
+            }
+
+            const securityOutcome = securityJob ? formatOutcome(securityJob) : 'missing';
+            const failedSecuritySteps = (securityJob?.steps ?? [])
+              .filter((step) => step.conclusion && !['success', 'skipped'].includes(step.conclusion))
+              .map((step) => `${step.name} (${step.conclusion})`);
+            const nonSecuritySummary = nonSecurityJobs.map(
+              (job) => `${shortName(job)}: \`${formatOutcome(job)}\``,
+            );
+            const nonSecurityFailures = failedNonSecurityJobs.map(
+              (job) => `${shortName(job)} (\`${formatOutcome(job)}\`)`,
+            );
+
+            let headline;
+            if (!securityJob) {
+              headline = `The scheduled weekly **CI / Security** job did not complete with a \`success\` conclusion (no Security job was reported for this workflow run attempt; reusable CI result: \`${needsCiResult}\`).`;
+            } else if (securityOutcome === 'failure') {
+              headline =
+                'The scheduled weekly **CI / Security** job failed (`conclusion: failure`). Inspect the failing security step(s) below to verify whether a vulnerability, secret finding, SAST error, workflow lint issue, or tool error occurred.';
+            } else {
+              headline = `The scheduled weekly **CI / Security** job did not succeed (\`conclusion: ${securityOutcome}\`).`;
+            }
+
+            const bodyLines = [
+              headline,
               '',
               `- **Workflow Run**: ${runUrl}`,
               `- **Commit**: \`${context.sha}\``,
               `- **Timestamp (UTC)**: ${new Date().toISOString()}`,
+              `- **Security Job Outcome**: \`${securityOutcome}\`${
+                securityJob?.html_url ? ` ([job logs](${securityJob.html_url}))` : ''
+              }`,
+            ];
+
+            if (failedSecuritySteps.length > 0) {
+              bodyLines.push(
+                `- **Failed Security Step(s)**: ${failedSecuritySteps.map((step) => `\`${step}\``).join(', ')}`,
+              );
+            }
+
+            if (nonSecuritySummary.length > 0) {
+              bodyLines.push(`- **Other CI Jobs (non-security)**: ${nonSecuritySummary.join('; ')}`);
+            }
+
+            if (nonSecurityFailures.length > 0) {
+              bodyLines.push(
+                '',
+                `> **Note:** Non-security CI job(s) also did not pass (${nonSecurityFailures.join(', ')}); those failures are separate from security scan findings.`,
+              );
+            }
+
+            bodyLines.push(
               '',
-              'Inspect the run logs and **Security → Code scanning alerts** tab to triage and remediate.',
-            ].join('\n');
+              'Inspect the Security job logs and **Security → Code scanning alerts** tab to triage and remediate.',
+            );
+
+            const body = bodyLines.join('\n');
+
+            const openIssues = await github.paginate(github.rest.issues.listForRepo, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: 'security',
+              per_page: 100,
+            });
+            const existing = openIssues.find((issue) => !issue.pull_request && issue.title === title);
 
             if (existing) {
               await github.rest.issues.createComment({
