@@ -1303,4 +1303,461 @@ final class FinancialReportEngineTest extends TestCase
         $this->assertSame("'-cmd", FinancialReportEngine::neutralizeCsvFormula('-cmd'));
         $this->assertSame('-12500.00', FinancialReportEngine::neutralizeCsvFormula('-12500.00'));
     }
+
+    public function testFinancialReportFilterNormalizesFourTopLevelTabsAndParafiscalAlias(): void
+    {
+        $this->assertSame('overview', FinancialReportFilter::fromQuery([])->tab);
+        $this->assertSame('overview', (new FinancialReportFilter())->tab);
+        $this->assertSame('overview', FinancialReportFilter::fromQuery(['tab' => ''])->tab);
+        $this->assertSame('overview', FinancialReportFilter::fromQuery(['tab' => 'unknown_tab'])->tab);
+        $this->assertSame('overview', FinancialReportFilter::fromQuery(['tab' => 'overview'])->tab);
+        $this->assertSame('expenses', FinancialReportFilter::fromQuery(['tab' => 'expenses'])->tab);
+        $this->assertSame('reservations', FinancialReportFilter::fromQuery(['tab' => 'reservations'])->tab);
+        $this->assertSame('legal', FinancialReportFilter::fromQuery(['tab' => 'legal'])->tab);
+        $this->assertSame('legal', FinancialReportFilter::fromQuery(['tab' => 'parafiscal'])->tab);
+        $this->assertSame('legal', FinancialReportFilter::fromQuery(['tab' => '  PARAFISCAL  '])->tab);
+    }
+
+    public function testTabSwitchQueryParamsPreserveSharedScopeAndDropIrrelevantFilters(): void
+    {
+        // Overview with compare=yoy, source=airbnb, custom dates -> switching to Reservations preserves source & dates, drops compare
+        $fromOverview = FinancialReportFilter::fromQuery([
+            'tab' => 'overview',
+            'property_id' => '1606',
+            'period' => 'custom',
+            'date_from' => '2026-10-01',
+            'date_to' => '2026-10-20',
+            'compare' => 'yoy',
+            'source' => 'airbnb',
+            'category' => 'cleaning',
+            'search' => 'Marta',
+        ]);
+
+        $toReservations = $fromOverview->queryParamsForTab('reservations');
+        $this->assertSame([
+            'property_id' => '1606',
+            'period' => 'custom',
+            'date_from' => '2026-10-01',
+            'date_to' => '2026-10-20',
+            'source' => 'airbnb',
+            'tab' => 'reservations',
+        ], $toReservations);
+
+        // Overview -> Expenses or Legal drops source, compare, category, search
+        $toExpenses = $fromOverview->queryParamsForTab('expenses');
+        $this->assertSame([
+            'property_id' => '1606',
+            'period' => 'custom',
+            'date_from' => '2026-10-01',
+            'date_to' => '2026-10-20',
+            'tab' => 'expenses',
+        ], $toExpenses);
+
+        $toLegal = $fromOverview->queryParamsForTab('legal');
+        $this->assertSame([
+            'property_id' => '1606',
+            'period' => 'custom',
+            'date_from' => '2026-10-01',
+            'date_to' => '2026-10-20',
+            'tab' => 'legal',
+        ], $toLegal);
+
+        // Reservations with source=direct_online & search -> Overview preserves source, drops search
+        $fromReservations = FinancialReportFilter::fromQuery([
+            'tab' => 'reservations',
+            'property_id' => 'all',
+            'period' => 'this_quarter',
+            'source' => 'direct_online',
+            'search' => 'Markus',
+        ]);
+        $this->assertSame([
+            'property_id' => 'all',
+            'period' => 'this_quarter',
+            'source' => 'direct_online',
+            'tab' => 'overview',
+        ], $fromReservations->queryParamsForTab('overview'));
+
+        // Expenses with category & search -> Overview drops category & search
+        $fromExpenses = FinancialReportFilter::fromQuery([
+            'tab' => 'expenses',
+            'property_id' => '1707',
+            'period' => 'ytd',
+            'category' => 'utilities',
+            'search' => 'Air-e',
+        ]);
+        $this->assertSame([
+            'property_id' => '1707',
+            'period' => 'ytd',
+            'tab' => 'overview',
+        ], $fromExpenses->queryParamsForTab('overview'));
+    }
+
+    #[DataProvider('adapterModeProvider')]
+    public function testOverviewPnlIgnoresLedgerCategoryAndSearchWhileExpensesTabAndCsvHonorThem(string $mode): void
+    {
+        $harness = $this->createEngineHarness($mode);
+        $resRepo = $harness['resRepo'];
+        $expRepo = $harness['expRepo'];
+        $engine = $harness['engine'];
+        $now = new DateTimeImmutable('2026-10-17 12:00:00', new DateTimeZone('America/Bogota'));
+
+        $resRepo->save(new Reservation(
+            propertyId: '1606',
+            checkIn: '2026-10-05',
+            checkOut: '2026-10-10',
+            guestName: 'Markus Vance',
+            guestEmail: 'markus@example.com',
+            guestPhone: '+573001112233',
+            totalPrice: 3000000.0,
+            status: ReservationStatus::CONFIRMED,
+            reservationUid: 'ovf_iso_1606',
+            source: 'web',
+            paymentStatus: 'approved'
+        ));
+
+        $expRepo->save(new OperationalExpense(
+            propertyId: '1606',
+            category: ExpenseCategory::CLEANING,
+            title: 'Turnover Cleaning 1606',
+            amount: 200000.0,
+            expenseDate: '2026-10-10',
+            vendorName: 'Marta Ospina'
+        ));
+        $expRepo->save(new OperationalExpense(
+            propertyId: '1606',
+            category: ExpenseCategory::UTILITIES,
+            title: 'Utilities Air-e 1606',
+            amount: 500000.0,
+            expenseDate: '2026-10-12',
+            vendorName: 'Air-e'
+        ));
+
+        // Overview tab ignores category=cleaning and search=Marta -> totalExpenses = 700,000 COP, NOI = 2,300,000 COP
+        $overviewReport = $engine->generate(
+            FinancialReportFilter::fromQuery([
+                'tab' => 'overview',
+                'property_id' => '1606',
+                'period' => 'this_month',
+                'category' => 'cleaning',
+                'search' => 'Marta',
+            ]),
+            $now
+        );
+        $this->assertSame(700000.0, $overviewReport->current->totalExpenses);
+        $this->assertSame(2300000.0, $overviewReport->current->noi);
+        $this->assertCount(2, $overviewReport->current->allocatedExpenses);
+        $this->assertSame(500000.0, $overviewReport->current->byCategory['utilities']);
+        $this->assertSame(200000.0, $overviewReport->current->byCategory['cleaning']);
+
+        // Operational Expenses tab honors category=cleaning and search=Marta -> totalExpenses = 200,000 COP (1 entry)
+        $expensesReport = $engine->generate(
+            FinancialReportFilter::fromQuery([
+                'tab' => 'expenses',
+                'property_id' => '1606',
+                'period' => 'this_month',
+                'category' => 'cleaning',
+                'search' => 'Marta',
+            ]),
+            $now
+        );
+        $this->assertSame(200000.0, $expensesReport->current->totalExpenses);
+        $this->assertCount(1, $expensesReport->current->allocatedExpenses);
+        $this->assertSame('Turnover Cleaning 1606', $expensesReport->current->allocatedExpenses[0]->expense->title);
+
+        // Direct Expenses CSV export honors category=cleaning even when tab is omitted (defaults to overview)
+        $expCsv = $engine->exportCsv(
+            FinancialReportFilter::fromQuery([
+                'property_id' => '1606',
+                'period' => 'this_month',
+                'category' => 'cleaning',
+                'search' => 'Marta',
+            ]),
+            FinancialCsvDataset::OPERATIONAL_EXPENSES,
+            $now
+        );
+        $this->assertSame(1, $expCsv->rowCount);
+        $this->assertStringContainsString('Turnover Cleaning 1606', $expCsv->content);
+        $this->assertStringNotContainsString('Utilities Air-e 1606', $expCsv->content);
+    }
+
+    #[DataProvider('adapterModeProvider')]
+    public function testLiveParafiscalMetricsAlwaysEvaluateAcrossAllCommercialBookingSourcesRegardlessOfSourceFilter(string $mode): void
+    {
+        $harness = $this->createEngineHarness($mode);
+        $resRepo = $harness['resRepo'];
+        $engine = $harness['engine'];
+        $now = new DateTimeImmutable('2026-10-17 12:00:00', new DateTimeZone('America/Bogota'));
+
+        // Property 1606 (flat surcharge = 80,000 COP):
+        // - Direct Online (web): 2,080,000 COP (5n) -> Deducted: 80,000, Taxable Base: 2,000,000
+        // - External OTA (airbnb): 1,500,000 COP (3n) -> Deducted: 0, Taxable Base: 1,500,000
+        // - Cancelled Settled Policy Retention (web): 1,200,000 total, 700,000 refunded -> 500,000 excluded
+        // => All-sources Parafiscal: Active Stay Rev = 3,580,000, Deducted = 80,000, Excluded Retention = 500,000,
+        //    Taxable Base = 3,500,000, Contribution (0.25%) = 8,750 COP, Active Stays = 2, Occupied Nights = 8
+        $resRepo->save(new Reservation(
+            propertyId: '1606',
+            checkIn: '2026-10-05',
+            checkOut: '2026-10-10',
+            guestName: 'Direct Web Guest',
+            guestEmail: 'web@example.com',
+            guestPhone: '+573001112233',
+            totalPrice: 2080000.0,
+            status: ReservationStatus::CONFIRMED,
+            reservationUid: 'ovf_pf_src_web',
+            source: 'web',
+            paymentStatus: 'approved'
+        ));
+        $resRepo->save(new Reservation(
+            propertyId: '1606',
+            checkIn: '2026-10-12',
+            checkOut: '2026-10-15',
+            guestName: 'Airbnb Guest',
+            guestEmail: 'airbnb@example.com',
+            guestPhone: '+33612345678',
+            totalPrice: 1500000.0,
+            status: ReservationStatus::CONFIRMED,
+            reservationUid: 'res-abnb-pf-src',
+            source: 'airbnb',
+            paymentStatus: 'approved'
+        ));
+        $resRepo->save(new Reservation(
+            propertyId: '1606',
+            checkIn: '2026-10-18',
+            checkOut: '2026-10-21',
+            guestName: 'Cancelled Retention Guest',
+            guestEmail: 'ret@example.com',
+            guestPhone: '+573004445566',
+            totalPrice: 1200000.0,
+            status: ReservationStatus::CANCELLED,
+            reservationUid: 'ovf_pf_src_ret',
+            source: 'web',
+            paymentStatus: 'partially_refunded',
+            refundedAmount: 700000.0
+        ));
+
+        $allSourcesReport = $engine->generate(
+            FinancialReportFilter::fromQuery(['property_id' => '1606', 'period' => 'this_month', 'source' => 'all']),
+            $now
+        );
+        $airbnbOnlyReport = $engine->generate(
+            FinancialReportFilter::fromQuery(['property_id' => '1606', 'period' => 'this_month', 'source' => 'airbnb']),
+            $now
+        );
+
+        // Channel-scoped revenue still reflects Airbnb only (1,500,000 COP)
+        $this->assertSame(1500000.0, $airbnbOnlyReport->current->grossRevenue);
+
+        // Live Parafiscal assessment MUST remain identical to all-sources statutory figures (ADR 0013)
+        foreach ([$allSourcesReport->current, $airbnbOnlyReport->current, $airbnbOnlyReport->property1606Slice] as $slice) {
+            $this->assertSame(3580000.0, $slice->parafiscalActiveStayRevenue);
+            $this->assertSame(80000.0, $slice->parafiscalDeductedFees);
+            $this->assertSame(500000.0, $slice->excludedPolicyRetention);
+            $this->assertSame(3500000.0, $slice->parafiscalTaxableBase);
+            $this->assertSame(8750.0, $slice->parafiscalContribution);
+            $this->assertSame(2, $slice->parafiscalActiveStaysCount);
+            $this->assertSame(8, $slice->parafiscalOccupiedNights);
+        }
+    }
+
+    public function testPendingParafiscalAlertSummaryAndLegalTabDeepLinkUrl(): void
+    {
+        $harness = $this->createEngineHarness('in_memory');
+        $resRepo = $harness['resRepo'];
+        $pfsRepo = $harness['pfsRepo'];
+        $engine = $harness['engine'];
+
+        // Clock = 2026-10-15 COT:
+        // - 2026-Q3 due date is 2026-10-29 (14 days remaining -> WARNING)
+        // - 2026-Q2 due date is 2026-07-29 (overdue -> CRITICAL)
+        $now = new DateTimeImmutable('2026-10-15 12:00:00', new DateTimeZone('America/Bogota'));
+
+        $resRepo->save(new Reservation(
+            propertyId: '1606',
+            checkIn: '2026-05-10',
+            checkOut: '2026-05-15',
+            guestName: 'Q2 Guest',
+            guestEmail: 'q2@example.com',
+            guestPhone: '+573001112233',
+            totalPrice: 4080000.0,
+            status: ReservationStatus::CONFIRMED,
+            reservationUid: 'ovf_q2_alert_1606',
+            source: 'web',
+            paymentStatus: 'approved'
+        ));
+        $resRepo->save(new Reservation(
+            propertyId: '1707',
+            checkIn: '2026-08-10',
+            checkOut: '2026-08-15',
+            guestName: 'Q3 Guest',
+            guestEmail: 'q3@example.com',
+            guestPhone: '+573004445566',
+            totalPrice: 2100000.0,
+            status: ReservationStatus::CONFIRMED,
+            reservationUid: 'ovf_q3_alert_1707',
+            source: 'web',
+            paymentStatus: 'approved'
+        ));
+
+        // Settle Q2 on 1707 so 1707 only has WARNING (Q3 due in 14 days), while 1606 has CRITICAL (Q2 overdue) + WARNING (Q3)
+        $pfsRepo->save(new ParafiscalSettlement(
+            propertyId: '1707',
+            rntNumber: '268781',
+            periodKey: '2026-Q2',
+            periodStart: '2026-04-01',
+            periodEnd: '2026-07-01',
+            dueDate: '2026-07-29',
+            status: 'settled',
+            settledTaxableBase: 0.0,
+            settledCalculatedAmount: 0.0,
+            settledAmount: 0.0,
+            paymentDate: '2026-07-20',
+            settlementUid: 'pfs_q2_1707_settled'
+        ));
+
+        $report = $engine->generate(
+            FinancialReportFilter::fromQuery(['property_id' => 'all', 'period' => 'this_month']),
+            $now
+        );
+
+        // Portfolio summary sees 3 unsettled closed quarters (1606 Q2 overdue + 1606 Q3 pending + 1707 Q3 pending) => CRITICAL
+        $allSummary = $report->getPendingParafiscalAlertSummary('all');
+        $this->assertSame(3, $allSummary['count']);
+        $this->assertSame(1, $allSummary['overdue_count']);
+        $this->assertSame(AlertSeverity::CRITICAL, $allSummary['severity']);
+        $this->assertSame(15000.0, $allSummary['total_contribution']);
+
+        // Scoped to Property 1707: only 2026-Q3 pending (14 days out) => WARNING
+        $prop1707Summary = $report->getPendingParafiscalAlertSummary('1707');
+        $this->assertSame(1, $prop1707Summary['count']);
+        $this->assertSame(0, $prop1707Summary['overdue_count']);
+        $this->assertSame(AlertSeverity::WARNING, $prop1707Summary['severity']);
+        $this->assertSame(5000.0, $prop1707Summary['total_contribution']);
+
+        // OperationalAlert target_url points directly to ?tab=legal#fontur-parafiscal-section
+        $alerts = $engine->getPendingParafiscalAlerts('all', $now);
+        $this->assertNotEmpty($alerts);
+        foreach ($alerts as $alert) {
+            $this->assertSame('/financial-report?tab=legal#fontur-parafiscal-section', $alert->actionPayload['target_url'] ?? null);
+        }
+    }
+
+    #[DataProvider('adapterModeProvider')]
+    public function testAttributedReservationsLiveSearchMatchesCsvSemanticsAndLeavesOverviewUnfiltered(string $mode): void
+    {
+        $harness = $this->createEngineHarness($mode);
+        $resRepo = $harness['resRepo'];
+        $engine = $harness['engine'];
+        $now = new DateTimeImmutable('2026-10-17 12:00:00', new DateTimeZone('America/Bogota'));
+
+        // Seed 4 stays in Oct 2026 across both properties, 3 sources, and 1 cancelled retention:
+        $resRepo->save(new Reservation(
+            propertyId: '1606',
+            checkIn: '2026-10-05',
+            checkOut: '2026-10-11',
+            guestName: 'Markus Vance',
+            guestEmail: 'markus@example.com',
+            guestPhone: '+573001112233',
+            totalPrice: 2880000.0,
+            status: ReservationStatus::CONFIRMED,
+            reservationUid: 'ovf_srch_1606',
+            source: 'web',
+            paymentStatus: 'approved'
+        ));
+        $resRepo->save(new Reservation(
+            propertyId: '1707',
+            checkIn: '2026-10-12',
+            checkOut: '2026-10-16',
+            guestName: 'Sophie Laurent',
+            guestEmail: 'sophie@guest.oceanviewflats.com',
+            guestPhone: '+336000000',
+            totalPrice: 1600000.0,
+            status: ReservationStatus::CONFIRMED,
+            reservationUid: 'res-abnb-srch-1707',
+            source: 'airbnb',
+            paymentStatus: 'approved'
+        ));
+        $resRepo->save(new Reservation(
+            propertyId: '1707',
+            checkIn: '2026-10-18',
+            checkOut: '2026-10-21',
+            guestName: 'Carlos Mendoza',
+            guestEmail: 'carlos@example.com',
+            guestPhone: '+573004445566',
+            totalPrice: 1500000.0,
+            status: ReservationStatus::CANCELLED,
+            reservationUid: 'res-man-srch-ret-1707',
+            source: 'bank_transfer',
+            paymentStatus: 'partially_refunded',
+            refundedAmount: 750000.0
+        ));
+
+        // 1. Search by Primary Guest (case-insensitive) on reservations tab
+        $guestFilter = FinancialReportFilter::fromQuery([
+            'tab' => 'reservations',
+            'property_id' => 'all',
+            'period' => 'this_month',
+            'search' => 'markus',
+        ]);
+        $guestReport = $engine->generate($guestFilter, $now);
+        $this->assertCount(1, $guestReport->current->attributedReservations);
+        $this->assertSame('ovf_srch_1606', $guestReport->current->attributedReservations[0]->reservationUid);
+        $this->assertSame(2880000.0, $guestReport->current->grossRevenue);
+        $this->assertSame(1, $guestReport->current->activeStaysCount);
+        $this->assertSame(6, $guestReport->current->occupiedNights);
+        $this->assertSame(0.0, $guestReport->current->policyRetention);
+
+        // CSV export matches the exact same single row
+        $guestCsv = $engine->exportCsv($guestFilter, FinancialCsvDataset::ATTRIBUTED_RESERVATIONS, $now);
+        $this->assertSame(1, $guestCsv->rowCount);
+        $this->assertStringContainsString('ovf_srch_1606', $guestCsv->content);
+        $this->assertStringNotContainsString('res-abnb-srch-1707', $guestCsv->content);
+
+        // 2. Search by Booking Source label/code ('airbnb') matches Sophie Laurent
+        $sourceSearchReport = $engine->generate(
+            FinancialReportFilter::fromQuery(['tab' => 'reservations', 'period' => 'this_month', 'search' => 'airbnb']),
+            $now
+        );
+        $this->assertCount(1, $sourceSearchReport->current->attributedReservations);
+        $this->assertSame('res-abnb-srch-1707', $sourceSearchReport->current->attributedReservations[0]->reservationUid);
+        $this->assertSame(1600000.0, $sourceSearchReport->current->grossRevenue);
+        $this->assertSame(4, $sourceSearchReport->current->occupiedNights);
+
+        // 3. Search by Reservation UID matching cancelled Policy Retention stay updates retention summary
+        $retSearchReport = $engine->generate(
+            FinancialReportFilter::fromQuery(['tab' => 'reservations', 'period' => 'this_month', 'search' => 'res-man-srch-ret-1707']),
+            $now
+        );
+        $this->assertCount(1, $retSearchReport->current->attributedReservations);
+        $this->assertSame(750000.0, $retSearchReport->current->grossRevenue);
+        $this->assertSame(750000.0, $retSearchReport->current->policyRetention);
+        $this->assertSame(0, $retSearchReport->current->activeStaysCount);
+        $this->assertSame(0, $retSearchReport->current->occupiedNights);
+        $this->assertSame(1, $retSearchReport->current->cancelledWithRetentionCount);
+
+        // 4. Search by Property ('1707') matches both 1707 rows
+        $propSearchReport = $engine->generate(
+            FinancialReportFilter::fromQuery(['tab' => 'reservations', 'period' => 'this_month', 'search' => '1707']),
+            $now
+        );
+        $this->assertCount(2, $propSearchReport->current->attributedReservations);
+
+        // 5. Search matching zero rows returns empty array and $0 summary metrics
+        $emptySearchReport = $engine->generate(
+            FinancialReportFilter::fromQuery(['tab' => 'reservations', 'period' => 'this_month', 'search' => 'nonexistent_guest_xyz']),
+            $now
+        );
+        $this->assertCount(0, $emptySearchReport->current->attributedReservations);
+        $this->assertSame(0.0, $emptySearchReport->current->grossRevenue);
+        $this->assertSame(0, $emptySearchReport->current->activeStaysCount);
+        $this->assertSame(0, $emptySearchReport->current->occupiedNights);
+        $this->assertSame(0.0, $emptySearchReport->current->policyRetention);
+
+        // 6. Overview tab ignores ?search= so Overview headline Gross Revenue remains all 3 stays (5,230,000 COP)
+        $overviewReport = $engine->generate(
+            FinancialReportFilter::fromQuery(['tab' => 'overview', 'period' => 'this_month', 'search' => 'markus']),
+            $now
+        );
+        $this->assertCount(3, $overviewReport->current->attributedReservations);
+        $this->assertSame(5230000.0, $overviewReport->current->grossRevenue);
+    }
 }

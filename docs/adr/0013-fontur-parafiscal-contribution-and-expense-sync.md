@@ -15,7 +15,7 @@ Two structural constraints exist in the persistence model:
 ## Decision
 
 1. **Per-Property Quarterly Assessment & Parafiscal Taxable Base**:
-   - **Parafiscal Settlements** are evaluated and tracked independently per **Property** (`1606` → `RNT #270413`, `1707` → `RNT #268781`) across calendar quarters (`YYYY-Q1` through `YYYY-Q4`), alongside a live calculation for whatever custom filter window is active in the **Financial Report**.
+   - **Parafiscal Settlements** are evaluated and tracked independently per **Property** (`1606` → `RNT #270413`, `1707` → `RNT #268781`) across calendar quarters (`YYYY-Q1` through `YYYY-Q4`), alongside a live calculation for whatever custom filter window is active in the **Financial Report** (**Legal Contributions** tab). Both quarterly declarations and live-window assessments always evaluate across **all commercial Booking Sources** regardless of any channel filter, ensuring live accrual figures never contradict statutory filings.
    - Rather than backfilling historical surcharge columns onto `reservations`, the **Parafiscal Taxable Base** is derived deterministically from confirmed/concluded commercial Reservations (excluding `owner_stay` and excluding cancelled-stay **Policy Retention**):
      - For Direct Reservations (`web` and `direct_manual`), the Property's configured flat `Cleaning Fee` (`PropertyRatesConfig`) is deducted from `netContract` prior to accrual night proration (`max(0.0, (netContract - flatSurcharges) * (inPeriodNights / totalNights))`).
      - For External OTA Reservations (`airbnb`), 100% of the prorated net host payout is included.
@@ -23,7 +23,7 @@ Two structural constraints exist in the persistence model:
 
 2. **Statutory Deadline & Dashboard Hub Operational Alert**:
    - Each **Parafiscal Period** deadline is computed as the 20th Colombian business day (Monday–Friday, excluding Colombian statutory holidays) of April (`Q1`), July (`Q2`), October (`Q3`), and January (`Q4`).
-   - Once a calendar quarter closes and its **Parafiscal Settlement** for a Property remains `pending`, an **Operational Alert** is surfaced on both the **Dashboard Hub** and the **Financial Report** (`WARNING` severity upon quarter close, escalating to `CRITICAL` within 7 calendar days of the due date or when overdue) and clears automatically once settled.
+   - Once a calendar quarter closes and its **Parafiscal Settlement** for a Property remains `pending`, an **Operational Alert** is surfaced on both the **Dashboard Hub** (deep-linking to `/financial-report?tab=legal#fontur-parafiscal-section`, matching **Audit Log** links) and the **Financial Report** (`WARNING` severity upon quarter close, escalating to `CRITICAL` within 7 calendar days of the due date or when overdue) — displayed across all tabs via a severity-colored count badge on the **Legal Contributions** tab button, a compact actionable banner at the top of **Overview**, and full pending declaration callouts inside **Legal Contributions** — and clears automatically once settled.
 
 3. **Immutable Settlement Snapshot & Bidirectional `Operational Expense` Synchronization**:
    - Settling a quarter captures an immutable snapshot of the settled amount (defaulting to the calculated 0.25% rounded to the nearest `1 COP`, editable by the Admin User), payment date, and optional FONTUR filing reference. If underlying reservations change retroactively after settlement, the settled record and its linked expense remain untouched while the UI surfaces a recalculation variance indicator.

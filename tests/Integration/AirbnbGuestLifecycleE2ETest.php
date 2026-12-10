@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Tests\Integration;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use PDO;
 use PHPUnit\Framework\TestCase;
 use OceanViewFlats\Admin\Views\ViewRenderer;
@@ -176,8 +178,7 @@ final class AirbnbGuestLifecycleE2ETest extends TestCase
         $guestName = 'Jane Doe';
         $confirmationCode = 'HM48291038';
         $channelBlockUid = 'ical-block-airbnb-4829';
-        $checkIn = '2027-11-20';
-        $checkOut = '2027-11-25';
+        [$checkIn, $checkOut] = $this->futureStayDates(30, 5);
 
         $this->seedAirbnbReservation([
             'uid' => $reservationUid,
@@ -384,6 +385,7 @@ final class AirbnbGuestLifecycleE2ETest extends TestCase
         $guestName = 'Carlos Rodriguez';
         $confirmationCode = 'HMPREMARK88';
         $doorCode = '0170799#';
+        [$checkIn, $checkOut] = $this->futureStayDates(30, 4);
 
         $stmt = $this->pdo->prepare("
             INSERT INTO reservations (
@@ -393,7 +395,7 @@ final class AirbnbGuestLifecycleE2ETest extends TestCase
                 registry_completed, registry_completed_at, door_code, created_at
             ) VALUES (
                 :uid, :property_id, :guest_name, 'carlos@example.com', '+573009998877',
-                '2026-12-01', '2026-12-05', 0.0, 'confirmed', 'airbnb',
+                :check_in, :check_out, 0.0, 'confirmed', 'airbnb',
                 :external_code, 'external_ota',
                 1, datetime('now'), :door_code, datetime('now')
             )
@@ -402,6 +404,8 @@ final class AirbnbGuestLifecycleE2ETest extends TestCase
             'uid' => $reservationUid,
             'property_id' => $propertyId,
             'guest_name' => $guestName,
+            'check_in' => $checkIn,
+            'check_out' => $checkOut,
             'external_code' => $confirmationCode,
             'door_code' => $doorCode,
         ]);
@@ -427,6 +431,8 @@ final class AirbnbGuestLifecycleE2ETest extends TestCase
     public function testOutboundIcalFeedExcludesAirbnbReservations(): void
     {
         $propertyId = '1606';
+        [$webCheckIn, $webCheckOut] = $this->futureStayDates(20, 5);
+        [$airbnbCheckIn, $airbnbCheckOut] = $this->futureStayDates(26, 4);
 
         $this->pdo->exec("
             INSERT INTO reservations (
@@ -434,7 +440,7 @@ final class AirbnbGuestLifecycleE2ETest extends TestCase
                 total_price, status, source, created_at
             ) VALUES (
                 'res-web-direct-100', '{$propertyId}', 'Direct Guest', 'direct@example.com',
-                '2027-11-10', '2027-11-15', 2500000.0, 'confirmed', 'web', datetime('now')
+                '{$webCheckIn}', '{$webCheckOut}', 2500000.0, 'confirmed', 'web', datetime('now')
             );
 
             INSERT INTO reservations (
@@ -442,7 +448,7 @@ final class AirbnbGuestLifecycleE2ETest extends TestCase
                 total_price, status, source, external_confirmation_code, created_at
             ) VALUES (
                 'res-abnb-export-test', '{$propertyId}', 'Airbnb Guest', 'airbnb@example.com',
-                '2027-11-16', '2027-11-20', 0.0, 'confirmed', 'airbnb', 'HMEXPORT99', datetime('now')
+                '{$airbnbCheckIn}', '{$airbnbCheckOut}', 0.0, 'confirmed', 'airbnb', 'HMEXPORT99', datetime('now')
             );
         ");
 
@@ -453,6 +459,21 @@ final class AirbnbGuestLifecycleE2ETest extends TestCase
         $this->assertMatchesRegularExpression('/UID:ovf-evt-[a-f0-9]{32}@oceanviewflats\.com/', $icalRes['stdout']);
         $this->assertStringNotContainsString('res-web-direct-100', $icalRes['stdout']);
         $this->assertStringNotContainsString('res-abnb-export-test', $icalRes['stdout']);
+    }
+
+    /**
+     * Generates a non-concluded upcoming check-in / check-out pair in Colombia time (ADR 0009).
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function futureStayDates(int $offsetDays = 30, int $nights = 4): array
+    {
+        $today = new DateTimeImmutable('today', new DateTimeZone('America/Bogota'));
+
+        return [
+            $today->modify("+{$offsetDays} days")->format('Y-m-d'),
+            $today->modify('+' . ($offsetDays + $nights) . ' days')->format('Y-m-d'),
+        ];
     }
 
     private function renderDetailDrawer(string $reservationUid): string

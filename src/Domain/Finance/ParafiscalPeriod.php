@@ -25,6 +25,7 @@ final class ParafiscalPeriod implements ArrayAccess
     public const STATUS_PENDING = 'pending';
     public const STATUS_OVERDUE = 'overdue';
     public const STATUS_SETTLED = 'settled';
+    public const DEEP_LINK_URL = '/financial-report?tab=legal#fontur-parafiscal-section';
 
     public function __construct(
         public readonly string $periodKey,
@@ -209,7 +210,7 @@ final class ParafiscalPeriod implements ArrayAccess
                 'calculated_amount' => $this->calculatedContribution,
                 'due_date' => $this->dueDate,
                 'days_until_due' => $this->daysUntilDue,
-                'target_url' => '/financial-report#fontur-parafiscal-section',
+                'target_url' => self::DEEP_LINK_URL,
             ]
         );
     }

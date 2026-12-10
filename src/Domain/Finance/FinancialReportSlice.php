@@ -62,7 +62,10 @@ final class FinancialReportSlice
         public readonly float $parafiscalContribution = 0.0,
         public readonly ?string $rntNumber = null,
         public readonly float $deductedDirectFees = 0.0,
-        public readonly float $excludedPolicyRetention = 0.0
+        public readonly float $excludedPolicyRetention = 0.0,
+        public readonly float $parafiscalActiveStayRevenue = 0.0,
+        public readonly int $parafiscalActiveStaysCount = 0,
+        public readonly int $parafiscalOccupiedNights = 0
     ) {
     }
 }

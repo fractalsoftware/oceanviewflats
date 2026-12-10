@@ -738,6 +738,10 @@
 			} else if (action === "reset-financial-filters") {
 				const form = el.closest("form");
 				if (form) {
+					const tabInput = document.getElementById(
+						"financial-report-tab-input",
+					);
+					const activeTab = tabInput ? tabInput.value : "overview";
 					form.reset();
 					const defaults = {
 						"property-filter-select": "all",
@@ -748,11 +752,16 @@
 						"date-from-input": "",
 						"date-to-input": "",
 						"expense-search-input": "",
-						"financial-report-tab-input": "expenses",
+						"reservation-search-input": "",
+						"financial-report-tab-input": activeTab,
 					};
 					for (const [id, value] of Object.entries(defaults)) {
 						const field = document.getElementById(id);
 						if (field) field.value = value;
+					}
+					const customRow = document.getElementById("custom-date-range-fields");
+					if (customRow) {
+						customRow.classList.add("hidden");
 					}
 				}
 			}
@@ -889,7 +898,12 @@
 					partialInput.required = isPartial;
 				}
 			} else if (action === "financial-period-change") {
-				if (el.value !== "custom") {
+				const isCustom = el.value === "custom";
+				const customRow = document.getElementById("custom-date-range-fields");
+				if (customRow) {
+					customRow.classList.toggle("hidden", !isCustom);
+				}
+				if (!isCustom) {
 					const df = document.getElementById("date-from-input");
 					const dt = document.getElementById("date-to-input");
 					if (df) df.value = "";
@@ -899,6 +913,10 @@
 				const pe = document.getElementById("period-select");
 				if (pe && el.value) {
 					pe.value = "custom";
+				}
+				const customRow = document.getElementById("custom-date-range-fields");
+				if (customRow && el.value) {
+					customRow.classList.remove("hidden");
 				}
 			}
 		},

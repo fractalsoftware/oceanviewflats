@@ -55,19 +55,35 @@ final class FinancialReportController
         }
 
         $filters = $this->resolveFiltersFromRequest($request);
-        $reportContentHtml = $this->renderReportContentHtml($filters, $session, oob: false);
+        $isHtmxPartial = $request->isHtmx() && $request->getHeader('HX-Target') !== 'body';
+        $triggeredByFilterForm = ($request->getHeader('HX-Trigger') === 'financial-report-filter-form');
+        $bundle = $this->renderReportBundle(
+            filters: $filters,
+            session: $session,
+            contentOob: false,
+            chromeOob: $isHtmxPartial
+        );
 
-        if ($request->isHtmx() && $request->getHeader('HX-Target') !== 'body') {
-            $headerActionsHtml = $this->renderHeaderActionsHtml($filters, oob: true);
-            return Response::html($reportContentHtml . "\n" . $headerActionsHtml, 200);
+        if ($isHtmxPartial) {
+            $parts = [
+                $bundle['reportContentHtml'],
+                $bundle['tabNavHtml'],
+                $bundle['headerActionsHtml'],
+            ];
+            if (!$triggeredByFilterForm) {
+                $parts[] = $bundle['filterBarHtml'];
+            } else {
+                $parts[] = $bundle['tabInputOobHtml'];
+            }
+            return Response::html(implode("\n", $parts), 200);
         }
 
-        $headerActionsHtml = $this->renderHeaderActionsHtml($filters, oob: false);
-
         $fullHtml = $this->viewRenderer->render('financial_report/index.php', [
-            'filters' => $filters,
-            'headerActionsHtml' => $headerActionsHtml,
-            'reportContentHtml' => $reportContentHtml,
+            'filters' => $bundle['filters'],
+            'headerActionsHtml' => $bundle['headerActionsHtml'],
+            'tabNavHtml' => $bundle['tabNavHtml'],
+            'filterBarHtml' => $bundle['filterBarHtml'],
+            'reportContentHtml' => $bundle['reportContentHtml'],
             'csrfToken' => (string) ($session['csrf_token'] ?? ''),
             'currentUser' => $currentUser,
             'currentRoute' => '/financial-report',
@@ -321,8 +337,13 @@ final class FinancialReportController
             $deleted->expenseUid
         );
 
-        $reportContentHtml = $this->renderReportContentHtml($filters, $session, oob: false, flashMessage: $flashMessage);
-        $headerActionsHtml = $this->renderHeaderActionsHtml($filters, oob: true);
+        $bundle = $this->renderReportBundle(
+            filters: $filters,
+            session: $session,
+            contentOob: false,
+            chromeOob: true,
+            flashMessage: $flashMessage
+        );
 
         if ($request->isHtmx()) {
             return new Response(
@@ -331,15 +352,14 @@ final class FinancialReportController
                     'Content-Type' => 'text/html; charset=UTF-8',
                     'HX-Trigger' => 'expenseDeleted',
                 ],
-                body: $reportContentHtml . "\n" . $headerActionsHtml
+                body: $bundle['reportContentHtml']
+                    . "\n" . $bundle['tabNavHtml']
+                    . "\n" . $bundle['tabInputOobHtml']
+                    . "\n" . $bundle['headerActionsHtml']
             );
         }
 
-        return Response::redirect('/financial-report?' . http_build_query([
-            'property_id' => $filters['property_id'],
-            'category' => $filters['category'],
-            'tab' => 'expenses',
-        ]));
+        return Response::redirect('/financial-report?' . http_build_query($this->buildRedirectQueryParams($filters)));
     }
 
     /**
@@ -697,8 +717,13 @@ final class FinancialReportController
         string $flashMessage,
         string $triggerName
     ): Response {
-        $reportContentHtml = $this->renderReportContentHtml($filters, $session, oob: true, flashMessage: $flashMessage);
-        $headerActionsHtml = $this->renderHeaderActionsHtml($filters, oob: true);
+        $bundle = $this->renderReportBundle(
+            filters: $filters,
+            session: $session,
+            contentOob: true,
+            chromeOob: true,
+            flashMessage: $flashMessage
+        );
         $clearModalHtml = '<div id="modal-container" hx-swap-oob="innerHTML"></div>';
 
         if ($request->isHtmx()) {
@@ -708,63 +733,150 @@ final class FinancialReportController
                     'Content-Type' => 'text/html; charset=UTF-8',
                     'HX-Trigger' => $triggerName,
                 ],
-                body: $reportContentHtml . "\n" . $headerActionsHtml . "\n" . $clearModalHtml
+                body: $bundle['reportContentHtml']
+                    . "\n" . $bundle['tabNavHtml']
+                    . "\n" . $bundle['tabInputOobHtml']
+                    . "\n" . $bundle['headerActionsHtml']
+                    . "\n" . $clearModalHtml
             );
         }
 
-        return Response::redirect('/financial-report?' . http_build_query([
-            'property_id' => $filters['property_id'],
-            'period' => $filters['period'],
-            'date_from' => $filters['date_from'],
-            'date_to' => $filters['date_to'],
-            'compare' => $filters['compare'],
-            'source' => $filters['source'],
-            'category' => $filters['category'],
-            'tab' => $filters['tab'] ?? 'expenses',
-            'search' => $filters['search'],
-        ]));
+        return Response::redirect('/financial-report?' . http_build_query($this->buildRedirectQueryParams($filters)));
     }
 
     /**
      * @param array<string, string> $filters
-     * @param array<string, mixed> $session
+     * @return array<string, string>
      */
-    private function renderReportContentHtml(
+    private function buildRedirectQueryParams(array $filters): array
+    {
+        return [
+            'property_id' => $filters['property_id'] ?? 'all',
+            'period' => $filters['period'] ?? 'this_month',
+            'date_from' => $filters['date_from'] ?? '',
+            'date_to' => $filters['date_to'] ?? '',
+            'compare' => $filters['compare'] ?? 'prev_period',
+            'source' => $filters['source'] ?? 'all',
+            'category' => $filters['category'] ?? 'all',
+            'tab' => $filters['tab'] ?? FinancialReportFilter::DEFAULT_TAB,
+            'search' => $filters['search'] ?? '',
+        ];
+    }
+
+    /**
+     * Generates the report read model once and renders the active tab body, top-level tab nav,
+     * and header actions partials in lockstep.
+     *
+     * @param array<string, string> $filters
+     * @param array<string, mixed> $session
+     * @return array{
+     *     filters: array<string, string>,
+     *     tabNavHtml: string,
+     *     filterBarHtml: string,
+     *     tabInputOobHtml: string,
+     *     reportContentHtml: string,
+     *     headerActionsHtml: string
+     * }
+     */
+    private function renderReportBundle(
         array $filters,
         array $session,
-        bool $oob = false,
+        bool $contentOob = false,
+        bool $chromeOob = false,
         ?string $flashMessage = null
-    ): string {
+    ): array {
         $filterModel = FinancialReportFilter::fromArray($filters);
         $reportData = $this->reportEngine->generate($filterModel, $this->now);
         $currentSlice = $reportData->current;
+        $resolvedFilters = $filterModel->toArray($this->now);
+        $csrfToken = (string) ($session['csrf_token'] ?? '');
 
-        return $this->viewRenderer->renderPartial('financial_report/_report_content.php', [
-            'report' => $reportData,
+        $activeQueryParams = array_filter(
+            $this->buildRedirectQueryParams($resolvedFilters),
+            static fn (string $v): bool => $v !== ''
+        );
+
+        $unpricedAirbnbBannerHtml = $this->viewRenderer->renderPartial('financial_report/_unpriced_airbnb_banner.php', [
             'slice' => $currentSlice,
-            'expenses' => $currentSlice->expenses,
-            'filters' => $filterModel->toArray($this->now),
-            'summary' => [
-                'direct_expenses' => $currentSlice->directExpenses,
-                'allocated_shared_expenses' => $currentSlice->allocatedSharedExpenses,
-                'total_expenses' => $currentSlice->totalExpenses,
-            ],
-            'categoryTotals' => $currentSlice->byCategory,
-            'csrfToken' => (string) ($session['csrf_token'] ?? ''),
-            'oob' => $oob,
+        ]);
+        $channelNoticeBannerHtml = $this->viewRenderer->renderPartial('financial_report/_channel_notice_banner.php', [
+            'report' => $reportData,
+            'activeQueryParams' => $activeQueryParams,
+        ]);
+
+        $pendingParafiscalAlert = $reportData->getPendingParafiscalAlertSummary($filterModel->propertyId);
+
+        $activeTabHtml = match ($filterModel->tab) {
+            'expenses' => $this->viewRenderer->renderPartial('financial_report/_tab_expenses.php', [
+                'slice' => $currentSlice,
+                'filters' => $resolvedFilters,
+                'activeQueryParams' => $activeQueryParams,
+                'csrfToken' => $csrfToken,
+            ]),
+            'reservations' => $this->viewRenderer->renderPartial('financial_report/_tab_reservations.php', [
+                'slice' => $currentSlice,
+                'filters' => $resolvedFilters,
+                'unpricedAirbnbBannerHtml' => $unpricedAirbnbBannerHtml,
+                'channelNoticeBannerHtml' => $channelNoticeBannerHtml,
+            ]),
+            'legal' => $this->viewRenderer->renderPartial('financial_report/_tab_legal.php', [
+                'report' => $reportData,
+                'slice' => $currentSlice,
+                'filters' => $resolvedFilters,
+                'activeQueryParams' => $activeQueryParams,
+                'csrfToken' => $csrfToken,
+                'unpricedAirbnbBannerHtml' => $unpricedAirbnbBannerHtml,
+            ]),
+            default => $this->viewRenderer->renderPartial('financial_report/_tab_overview.php', [
+                'report' => $reportData,
+                'slice' => $currentSlice,
+                'filterModel' => $filterModel,
+                'filters' => $resolvedFilters,
+                'pendingParafiscalAlert' => $pendingParafiscalAlert,
+                'unpricedAirbnbBannerHtml' => $unpricedAirbnbBannerHtml,
+                'channelNoticeBannerHtml' => $channelNoticeBannerHtml,
+            ]),
+        };
+
+        $reportContentHtml = $this->viewRenderer->renderPartial('financial_report/_report_content.php', [
+            'activeTabHtml' => $activeTabHtml,
+            'oob' => $contentOob,
             'flashMessage' => $flashMessage,
         ]);
-    }
 
-    /**
-     * @param array<string, string> $filters
-     */
-    private function renderHeaderActionsHtml(array $filters, bool $oob = false): string
-    {
-        return $this->viewRenderer->renderPartial('financial_report/_header_actions.php', [
-            'filters' => $filters,
-            'oob' => $oob,
+        $tabNavHtml = $this->viewRenderer->renderPartial('financial_report/_tab_nav.php', [
+            'filterModel' => $filterModel,
+            'expensesCount' => count($currentSlice->allocatedExpenses),
+            'reservationsCount' => count($currentSlice->attributedReservations),
+            'pendingParafiscalAlert' => $pendingParafiscalAlert,
+            'oob' => $chromeOob,
         ]);
+
+        $filterBarHtml = $this->viewRenderer->renderPartial('financial_report/_filter_bar.php', [
+            'filters' => $resolvedFilters,
+            'oob' => $chromeOob,
+        ]);
+
+        $tabInputOobHtml = sprintf(
+            '<input type="hidden" name="tab" id="financial-report-tab-input" value="%s" hx-swap-oob="outerHTML">',
+            htmlspecialchars($filterModel->tab, ENT_QUOTES, 'UTF-8')
+        );
+
+        $headerActionsHtml = $this->viewRenderer->renderPartial('financial_report/_header_actions.php', [
+            'filterModel' => $filterModel,
+            'filters' => $resolvedFilters,
+            'activeQueryParams' => $activeQueryParams,
+            'oob' => $chromeOob,
+        ]);
+
+        return [
+            'filters' => $resolvedFilters,
+            'tabNavHtml' => $tabNavHtml,
+            'filterBarHtml' => $filterBarHtml,
+            'tabInputOobHtml' => $tabInputOobHtml,
+            'reportContentHtml' => $reportContentHtml,
+            'headerActionsHtml' => $headerActionsHtml,
+        ];
     }
 
     private function extractExpenseInput(Request $request): ExpenseInput
@@ -817,7 +929,7 @@ final class FinancialReportController
             'compare' => (string) $request->getQuery('compare', 'prev_period'),
             'source' => (string) $request->getQuery('source', 'all'),
             'category' => (string) $request->getQuery('category', 'all'),
-            'tab' => (string) $request->getQuery('tab', 'expenses'),
+            'tab' => (string) $request->getQuery('tab', FinancialReportFilter::DEFAULT_TAB),
             'search' => (string) $request->getQuery('search', ''),
         ]);
 
@@ -837,7 +949,7 @@ final class FinancialReportController
             'compare' => (string) $request->getPost('current_compare', (string) $request->getQuery('compare', 'prev_period')),
             'source' => (string) $request->getPost('current_source', (string) $request->getQuery('source', 'all')),
             'category' => (string) $request->getPost('current_category', (string) $request->getQuery('category', 'all')),
-            'tab' => (string) $request->getPost('current_tab', (string) $request->getQuery('tab', 'expenses')),
+            'tab' => (string) $request->getPost('current_tab', (string) $request->getQuery('tab', FinancialReportFilter::DEFAULT_TAB)),
             'search' => (string) $request->getPost('current_search', (string) $request->getQuery('search', '')),
         ]);
 
