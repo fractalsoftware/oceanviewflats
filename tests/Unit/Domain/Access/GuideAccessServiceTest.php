@@ -10,6 +10,7 @@ use OceanViewFlats\Domain\Access\GuideAccessService;
 use OceanViewFlats\Domain\Reservation\InMemoryReservationRepository;
 use OceanViewFlats\Domain\Reservation\Reservation;
 use OceanViewFlats\Domain\Reservation\ReservationStatus;
+use OceanViewFlats\Tests\Support\RelativeStayDates;
 use PHPUnit\Framework\TestCase;
 
 final class GuideAccessServiceTest extends TestCase
@@ -17,9 +18,16 @@ final class GuideAccessServiceTest extends TestCase
     private InMemoryReservationRepository $repository;
     private ConfigPropertyCredentialsProvider $credentialsProvider;
     private GuideAccessService $service;
+    private string $activeCheckIn;
+    private string $activeCheckOut;
+    private string $concludedCheckIn;
+    private string $concludedCheckOut;
 
     protected function setUp(): void
     {
+        $today = RelativeStayDates::today();
+        [$this->activeCheckIn, $this->activeCheckOut] = RelativeStayDates::future(30, 5, $today);
+        [$this->concludedCheckIn, $this->concludedCheckOut] = RelativeStayDates::past(30, 4, $today);
         $this->repository = new InMemoryReservationRepository();
         $this->credentialsProvider = new ConfigPropertyCredentialsProvider([
             '1707' => [
@@ -54,8 +62,8 @@ final class GuideAccessServiceTest extends TestCase
         string $property = '1707',
         ReservationStatus $status = ReservationStatus::CONFIRMED,
         bool $registryCompleted = false,
-        string $checkIn = '2027-11-10',
-        string $checkOut = '2027-11-15'
+        ?string $checkIn = null,
+        ?string $checkOut = null
     ): Reservation {
         return new Reservation(
             reservationUid: $uid,
@@ -63,8 +71,8 @@ final class GuideAccessServiceTest extends TestCase
             guestName: 'Carlos Valderrama',
             guestEmail: 'carlos@example.com',
             guestPhone: '+57 300 111 2233',
-            checkIn: $checkIn,
-            checkOut: $checkOut,
+            checkIn: $checkIn ?? $this->activeCheckIn,
+            checkOut: $checkOut ?? $this->activeCheckOut,
             totalPrice: 2500000.0,
             status: $status,
             paymentMethodId: 'card',
@@ -150,8 +158,8 @@ final class GuideAccessServiceTest extends TestCase
         // Verify registry URL contains necessary parameters
         $this->assertStringContainsString('/registry/es.html?', $result->registryUrl);
         $this->assertStringContainsString('property=1707', $result->registryUrl);
-        $this->assertStringContainsString('check_in=2027-11-10', $result->registryUrl);
-        $this->assertStringContainsString('check_out=2027-11-15', $result->registryUrl);
+        $this->assertStringContainsString('check_in=' . $this->activeCheckIn, $result->registryUrl);
+        $this->assertStringContainsString('check_out=' . $this->activeCheckOut, $result->registryUrl);
         $this->assertStringContainsString('code=ovf_confirmed_noreg', $result->registryUrl);
         $this->assertStringNotContainsString('lang=', $result->registryUrl);
 
@@ -253,8 +261,8 @@ final class GuideAccessServiceTest extends TestCase
             property: '1707',
             status: ReservationStatus::CONFIRMED,
             registryCompleted: true,
-            checkIn: '2020-01-01',
-            checkOut: '2020-01-05'
+            checkIn: $this->concludedCheckIn,
+            checkOut: $this->concludedCheckOut
         );
         $this->repository->save($reservation);
 
@@ -285,8 +293,8 @@ final class GuideAccessServiceTest extends TestCase
             property: '1606',
             status: ReservationStatus::CONFIRMED,
             registryCompleted: false,
-            checkIn: '2020-01-01',
-            checkOut: '2020-01-05'
+            checkIn: $this->concludedCheckIn,
+            checkOut: $this->concludedCheckOut
         );
         $this->repository->save($reservation);
 
@@ -313,8 +321,8 @@ final class GuideAccessServiceTest extends TestCase
             property: '1707',
             status: ReservationStatus::CONFIRMED,
             registryCompleted: true,
-            checkIn: '2020-01-01',
-            checkOut: '2020-01-05'
+            checkIn: $this->concludedCheckIn,
+            checkOut: $this->concludedCheckOut
         );
         $this->repository->save($reservation);
 

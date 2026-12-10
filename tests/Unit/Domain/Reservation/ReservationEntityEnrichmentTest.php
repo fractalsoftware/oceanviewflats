@@ -9,6 +9,7 @@ use OceanViewFlats\Domain\Reservation\InMemoryReservationRepository;
 use OceanViewFlats\Domain\Reservation\PdoReservationRepository;
 use OceanViewFlats\Domain\Reservation\Reservation;
 use OceanViewFlats\Domain\Reservation\ReservationStatus;
+use OceanViewFlats\Tests\Support\RelativeStayDates;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -505,14 +506,18 @@ final class ReservationEntityEnrichmentTest extends TestCase
 
     public function testIsConcludedDefaultReferenceTime(): void
     {
+        $today = RelativeStayDates::today();
+        [$pastCheckIn, $pastCheckOut] = RelativeStayDates::past(30, 4, $today);
+        [$futureCheckIn, $futureCheckOut] = RelativeStayDates::future(30, 4, $today);
+
         $pastReservation = new Reservation(
             reservationUid: 'ovf_past_default',
             propertyId: '1606',
             guestName: 'Past Default Guest',
             guestEmail: 'pastdefault@example.com',
             guestPhone: '+57 300 111 2233',
-            checkIn: '2020-01-01',
-            checkOut: '2020-01-05',
+            checkIn: $pastCheckIn,
+            checkOut: $pastCheckOut,
             totalPrice: 1000000.0,
             status: ReservationStatus::CONFIRMED
         );
@@ -524,8 +529,8 @@ final class ReservationEntityEnrichmentTest extends TestCase
             guestName: 'Future Default Guest',
             guestEmail: 'futuredefault@example.com',
             guestPhone: '+57 300 111 2233',
-            checkIn: '2030-01-01',
-            checkOut: '2030-01-05',
+            checkIn: $futureCheckIn,
+            checkOut: $futureCheckOut,
             totalPrice: 1000000.0,
             status: ReservationStatus::CONFIRMED
         );

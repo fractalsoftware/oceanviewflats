@@ -35,6 +35,7 @@ use OceanViewFlats\Domain\Reservation\ReservationValidationException;
 use OceanViewFlats\Infrastructure\Reservation\InMemory\InMemoryAuditAdapter;
 use OceanViewFlats\Infrastructure\Reservation\InMemory\InMemoryLifecycleEventPublisherAdapter;
 use OceanViewFlats\Infrastructure\Reservation\InMemory\InMemoryReservationPersistenceAdapter;
+use OceanViewFlats\Tests\Support\RelativeStayDates;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -366,12 +367,13 @@ final class ReservationLifecycleEngineTest extends TestCase
 
     public function testConfirmOrRecordTransitionsExistingPendingHold(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 4);
         // 1. Create a pending hold first
         $guest = PrimaryGuest::create('Hold Guest', 'hold@example.com', '+573009998877');
         $hold = $this->engine->holdDirect(DirectHoldRequest::create(
             propertyId: '1606',
-            checkIn: '2026-12-01',
-            checkOut: '2026-12-05',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
             primaryGuest: $guest
         ));
 
@@ -381,8 +383,8 @@ final class ReservationLifecycleEngineTest extends TestCase
         // 2. Confirm the pending hold
         $draft = ReservationDraft::direct(
             propertyId: '1606',
-            checkIn: '2026-12-01',
-            checkOut: '2026-12-05',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
             primaryGuest: $guest,
             reservationUid: $uid,
             payment: DraftPaymentDetails::create('credit_card', 'mp_pay_9999', 'approved')
@@ -398,14 +400,15 @@ final class ReservationLifecycleEngineTest extends TestCase
 
     public function testConfirmOrRecordResurrectionDefenseRejectsCancelledReservation(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 4);
         $existing = Reservation::create(
             reservationUid: 'ovf_cancelled_111',
             propertyId: '1606',
             guestName: 'Cancelled Guest',
             guestEmail: 'cancelled@example.com',
             guestPhone: '',
-            checkIn: '2026-12-10',
-            checkOut: '2026-12-14',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
             totalPrice: 1400000.0,
             status: ReservationStatus::CANCELLED
         );
@@ -414,8 +417,8 @@ final class ReservationLifecycleEngineTest extends TestCase
         $guest = PrimaryGuest::create('Revive Guest', 'revive@example.com');
         $draft = ReservationDraft::direct(
             propertyId: '1606',
-            checkIn: '2026-12-10',
-            checkOut: '2026-12-14',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
             primaryGuest: $guest,
             reservationUid: 'ovf_cancelled_111'
         );
@@ -435,14 +438,15 @@ final class ReservationLifecycleEngineTest extends TestCase
 
     public function testConfirmOrRecordResurrectionDefenseRejectsConcludedReservation(): void
     {
+        [$concludedIn, $concludedOut] = RelativeStayDates::past(30, 4);
         $existing = Reservation::create(
             reservationUid: 'ovf_concluded_222',
             propertyId: '1707',
             guestName: 'Past Guest',
             guestEmail: 'past@example.com',
             guestPhone: '',
-            checkIn: '2020-01-01',
-            checkOut: '2020-01-05',
+            checkIn: $concludedIn,
+            checkOut: $concludedOut,
             totalPrice: 1800000.0,
             status: ReservationStatus::CONFIRMED
         );
@@ -451,8 +455,8 @@ final class ReservationLifecycleEngineTest extends TestCase
         $guest = PrimaryGuest::create('Past Guest', 'past@example.com');
         $draft = ReservationDraft::direct(
             propertyId: '1707',
-            checkIn: '2020-01-01',
-            checkOut: '2020-01-05',
+            checkIn: $concludedIn,
+            checkOut: $concludedOut,
             primaryGuest: $guest,
             reservationUid: 'ovf_concluded_222'
         );
@@ -571,14 +575,15 @@ final class ReservationLifecycleEngineTest extends TestCase
 
     public function testPreviewCancellationTerminalStateDefense(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 4);
         $cancelled = Reservation::create(
             reservationUid: 'ovf_prev_cancel',
             propertyId: '1606',
             guestName: 'Cancelled',
             guestEmail: 'c@example.com',
             guestPhone: '',
-            checkIn: '2026-12-01',
-            checkOut: '2026-12-05',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
             totalPrice: 1000000.0,
             status: ReservationStatus::CANCELLED
         );
@@ -604,14 +609,15 @@ final class ReservationLifecycleEngineTest extends TestCase
 
     public function testCancelWithoutRefund(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 5);
         $reservation = Reservation::create(
             reservationUid: 'ovf_cancel_norefund',
             propertyId: '1606',
             guestName: 'No Refund Guest',
             guestEmail: 'norefund@example.com',
             guestPhone: '',
-            checkIn: '2026-12-10',
-            checkOut: '2026-12-15',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
             totalPrice: 1500000.0,
             status: ReservationStatus::CONFIRMED,
             notes: 'Existing special request'
@@ -650,14 +656,15 @@ final class ReservationLifecycleEngineTest extends TestCase
 
     public function testCancelWithFullRefundOnlinePaymentPreTransaction(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 5);
         $reservation = Reservation::create(
             reservationUid: 'ovf_cancel_full',
             propertyId: '1707',
             guestName: 'Full Refund Guest',
             guestEmail: 'full@example.com',
             guestPhone: '',
-            checkIn: '2026-12-20',
-            checkOut: '2026-12-25',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
             totalPrice: 2000000.0,
             status: ReservationStatus::CONFIRMED,
             paymentMethodId: 'credit_card',
@@ -712,14 +719,15 @@ final class ReservationLifecycleEngineTest extends TestCase
 
     public function testCancelWithPartialRefund(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 5);
         $reservation = Reservation::create(
             reservationUid: 'ovf_cancel_partial',
             propertyId: '1606',
             guestName: 'Partial Refund Guest',
             guestEmail: 'partial@example.com',
             guestPhone: '',
-            checkIn: '2026-12-20',
-            checkOut: '2026-12-25',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
             totalPrice: 1000000.0,
             status: ReservationStatus::CONFIRMED,
             mercadopagoPaymentId: 'pay_partial_123'
@@ -745,14 +753,15 @@ final class ReservationLifecycleEngineTest extends TestCase
 
     public function testCancelPreTransactionGatewayFailureLeavesDatabaseUnmutated(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 5);
         $reservation = Reservation::create(
             reservationUid: 'ovf_gateway_failure',
             propertyId: '1707',
             guestName: 'Network Fail Guest',
             guestEmail: 'netfail@example.com',
             guestPhone: '',
-            checkIn: '2026-12-20',
-            checkOut: '2026-12-25',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
             totalPrice: 1500000.0,
             status: ReservationStatus::CONFIRMED,
             paymentStatus: 'approved',
@@ -794,14 +803,15 @@ final class ReservationLifecycleEngineTest extends TestCase
 
     public function testCancelRejectsExcessiveRefundAmount(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 5);
         $reservation = Reservation::create(
             reservationUid: 'ovf_excessive_refund',
             propertyId: '1606',
             guestName: 'Greedy Refund Guest',
             guestEmail: 'greedy@example.com',
             guestPhone: '',
-            checkIn: '2026-12-20',
-            checkOut: '2026-12-25',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
             totalPrice: 1000000.0,
             status: ReservationStatus::CONFIRMED,
             refundedAmount: 600000.0 // Only 400000 refundable balance remaining!
@@ -832,14 +842,15 @@ final class ReservationLifecycleEngineTest extends TestCase
 
     public function testCancelTerminalStateDefenseRejectsAlreadyCancelled(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 5);
         $reservation = Reservation::create(
             reservationUid: 'ovf_already_cancelled',
             propertyId: '1606',
             guestName: 'Cancelled Guest',
             guestEmail: 'canc@example.com',
             guestPhone: '',
-            checkIn: '2026-12-20',
-            checkOut: '2026-12-25',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
             totalPrice: 1000000.0,
             status: ReservationStatus::CANCELLED
         );
@@ -855,14 +866,15 @@ final class ReservationLifecycleEngineTest extends TestCase
 
     public function testCancelTerminalStateDefenseRejectsConcluded(): void
     {
+        [$concludedIn, $concludedOut] = RelativeStayDates::past(30, 4);
         $reservation = Reservation::create(
             reservationUid: 'ovf_already_concluded',
             propertyId: '1606',
             guestName: 'Concluded Guest',
             guestEmail: 'conc@example.com',
             guestPhone: '',
-            checkIn: '2020-01-01',
-            checkOut: '2020-01-05',
+            checkIn: $concludedIn,
+            checkOut: $concludedOut,
             totalPrice: 1000000.0,
             status: ReservationStatus::CONFIRMED
         );
@@ -878,14 +890,15 @@ final class ReservationLifecycleEngineTest extends TestCase
 
     public function testCancelRejectsEmptyReason(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 5);
         $reservation = Reservation::create(
             reservationUid: 'ovf_blank_reason',
             propertyId: '1606',
             guestName: 'Blank Reason Guest',
             guestEmail: 'blank@example.com',
             guestPhone: '',
-            checkIn: '2026-12-20',
-            checkOut: '2026-12-25',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
             totalPrice: 1000000.0,
             status: ReservationStatus::CONFIRMED
         );
@@ -960,11 +973,12 @@ final class ReservationLifecycleEngineTest extends TestCase
 
     public function testHoldDirectPublishesHoldCreatedEventWhenRequested(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 4);
         $guest = PrimaryGuest::create('Hold Email Guest', 'hold@example.com', '+573001112233', 'es');
         $result = $this->engine->holdDirect(DirectHoldRequest::create(
             propertyId: '1606',
-            checkIn: '2027-05-10',
-            checkOut: '2027-05-14',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
             primaryGuest: $guest,
             sendHoldEmail: true
         ));
@@ -974,11 +988,12 @@ final class ReservationLifecycleEngineTest extends TestCase
 
     public function testSettleDirectCheckoutPromotesHeldPendingReservationWithoutSelfCollision(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 4);
         $guest = PrimaryGuest::create('Ana Checkout', 'ana@example.com', '+573001112233', 'en');
         $hold = $this->engine->holdDirect(DirectHoldRequest::create(
             propertyId: '1606',
-            checkIn: '2027-06-10',
-            checkOut: '2027-06-14',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
             primaryGuest: $guest
         ));
         $heldUid = $hold->reservation->reservationUid;
@@ -987,8 +1002,8 @@ final class ReservationLifecycleEngineTest extends TestCase
         $paymentRequest = BookingPaymentRequest::fromArray([
             'reservation_uid' => $heldUid,
             'property_id' => '1606',
-            'check_in' => '2027-06-10',
-            'check_out' => '2027-06-14',
+            'check_in' => $checkIn,
+            'check_out' => $checkOut,
             'guest_name' => 'Ana Checkout',
             'guest_email' => 'ana@example.com',
             'guest_phone' => '+573001112233',
@@ -1015,11 +1030,12 @@ final class ReservationLifecycleEngineTest extends TestCase
 
     public function testSettleDirectCheckoutPreservesHoldOnDeclinedPaymentForRetry(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 4);
         $guest = PrimaryGuest::create('Retry Guest', 'retry@example.com', '+573001112233', 'en');
         $hold = $this->engine->holdDirect(DirectHoldRequest::create(
             propertyId: '1707',
-            checkIn: '2027-06-15',
-            checkOut: '2027-06-19',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
             primaryGuest: $guest
         ));
         $heldUid = $hold->reservation->reservationUid;
@@ -1037,8 +1053,8 @@ final class ReservationLifecycleEngineTest extends TestCase
         $declinedReq = BookingPaymentRequest::fromArray([
             'reservation_uid' => $heldUid,
             'property_id' => '1707',
-            'check_in' => '2027-06-15',
-            'check_out' => '2027-06-19',
+            'check_in' => $checkIn,
+            'check_out' => $checkOut,
             'guest_name' => 'Retry Guest',
             'guest_email' => 'retry@example.com',
             'guest_phone' => '+573001112233',
@@ -1069,11 +1085,12 @@ final class ReservationLifecycleEngineTest extends TestCase
 
     public function testSettleDirectCheckoutCashVoucherExtendsHeldReservationAndPublishesPendingEvent(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 4);
         $guest = PrimaryGuest::create('Voucher Guest', 'voucher@example.com', '+573001112233', 'es');
         $hold = $this->engine->holdDirect(DirectHoldRequest::create(
             propertyId: '1606',
-            checkIn: '2027-07-10',
-            checkOut: '2027-07-14',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
             primaryGuest: $guest
         ));
         $heldUid = $hold->reservation->reservationUid;
@@ -1093,8 +1110,8 @@ final class ReservationLifecycleEngineTest extends TestCase
         $req = BookingPaymentRequest::fromArray([
             'reservation_uid' => $heldUid,
             'property_id' => '1606',
-            'check_in' => '2027-07-10',
-            'check_out' => '2027-07-14',
+            'check_in' => $checkIn,
+            'check_out' => $checkOut,
             'guest_name' => 'Voucher Guest',
             'guest_email' => 'voucher@example.com',
             'guest_phone' => '+573001112233',
@@ -1118,19 +1135,23 @@ final class ReservationLifecycleEngineTest extends TestCase
 
     public function testSettleDirectCheckoutFailsClosedOnHoldMismatchOrTerminalState(): void
     {
+        $today = RelativeStayDates::today();
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 4, $today);
+        [$concludedIn, $concludedOut] = RelativeStayDates::past(30, 4, $today);
+
         $guest = PrimaryGuest::create('Mismatch Guest', 'mismatch@example.com', '+573001112233');
         $hold = $this->engine->holdDirect(DirectHoldRequest::create(
             propertyId: '1606',
-            checkIn: '2027-07-20',
-            checkOut: '2027-07-24',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
             primaryGuest: $guest
         ));
 
         $mismatchedReq = BookingPaymentRequest::fromArray([
             'reservation_uid' => $hold->reservation->reservationUid,
             'property_id' => '1707', // Mismatched property
-            'check_in' => '2027-07-20',
-            'check_out' => '2027-07-24',
+            'check_in' => $checkIn,
+            'check_out' => $checkOut,
             'guest_name' => 'Mismatch Guest',
             'guest_email' => 'mismatch@example.com',
             'guest_phone' => '+573001112233',
@@ -1152,8 +1173,8 @@ final class ReservationLifecycleEngineTest extends TestCase
         $cancelledReq = BookingPaymentRequest::fromArray([
             'reservation_uid' => $hold->reservation->reservationUid,
             'property_id' => '1606',
-            'check_in' => '2027-07-20',
-            'check_out' => '2027-07-24',
+            'check_in' => $checkIn,
+            'check_out' => $checkOut,
             'guest_name' => 'Mismatch Guest',
             'guest_email' => 'mismatch@example.com',
             'guest_phone' => '+573001112233',
@@ -1169,8 +1190,8 @@ final class ReservationLifecycleEngineTest extends TestCase
         $nonexistentReq = BookingPaymentRequest::fromArray([
             'reservation_uid' => 'ovf_does_not_exist',
             'property_id' => '1606',
-            'check_in' => '2027-07-20',
-            'check_out' => '2027-07-24',
+            'check_in' => $checkIn,
+            'check_out' => $checkOut,
             'guest_name' => 'Ghost Guest',
             'guest_email' => 'ghost@example.com',
             'guest_phone' => '+573001112233',
@@ -1182,23 +1203,23 @@ final class ReservationLifecycleEngineTest extends TestCase
         $this->assertSame(409, $nonexistentResult->httpStatusCode);
         $this->assertEmpty($this->paymentGateway->getRecordedIntents());
 
-        // Concluded reservation_uid must fail closed with 409
+        // Concluded reservation_uid must fail closed with 400
         $this->persistenceAdapter->save(Reservation::create(
             reservationUid: 'ovf_concluded_hold',
             propertyId: '1606',
             guestName: 'Past Guest',
             guestEmail: 'past@example.com',
             guestPhone: '+573001112233',
-            checkIn: '2020-02-01',
-            checkOut: '2020-02-05',
+            checkIn: $concludedIn,
+            checkOut: $concludedOut,
             totalPrice: 1480000.0,
             status: ReservationStatus::PENDING_PAYMENT
         ));
         $concludedReq = BookingPaymentRequest::fromArray([
             'reservation_uid' => 'ovf_concluded_hold',
             'property_id' => '1606',
-            'check_in' => '2020-02-01',
-            'check_out' => '2020-02-05',
+            'check_in' => $concludedIn,
+            'check_out' => $concludedOut,
             'guest_name' => 'Past Guest',
             'guest_email' => 'past@example.com',
             'guest_phone' => '+573001112233',
@@ -1212,14 +1233,15 @@ final class ReservationLifecycleEngineTest extends TestCase
 
     public function testSettleDirectCheckoutExpiredHoldProceedsWhenDatesRemainFree(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 4);
         $expiredHold = Reservation::create(
             reservationUid: 'ovf_expired_free',
             propertyId: '1606',
             guestName: 'Delayed Guest',
             guestEmail: 'delayed@example.com',
             guestPhone: '+573001112233',
-            checkIn: '2027-08-20',
-            checkOut: '2027-08-24',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
             totalPrice: 1480000.0,
             status: ReservationStatus::PENDING_PAYMENT,
             createdAt: (new DateTimeImmutable('now', $this->tz))->modify('-2 hours')
@@ -1229,8 +1251,8 @@ final class ReservationLifecycleEngineTest extends TestCase
         $req = BookingPaymentRequest::fromArray([
             'reservation_uid' => 'ovf_expired_free',
             'property_id' => '1606',
-            'check_in' => '2027-08-20',
-            'check_out' => '2027-08-24',
+            'check_in' => $checkIn,
+            'check_out' => $checkOut,
             'guest_name' => 'Delayed Guest',
             'guest_email' => 'delayed@example.com',
             'guest_phone' => '+573001112233',
@@ -1250,6 +1272,10 @@ final class ReservationLifecycleEngineTest extends TestCase
 
     public function testSettleDirectCheckoutExpiredHoldRevalidatesAvailability(): void
     {
+        $today = RelativeStayDates::today();
+        [$holdIn, $holdOut] = RelativeStayDates::future(45, 4, $today);
+        [$competitorIn, $competitorOut] = RelativeStayDates::future(46, 4, $today);
+
         // Save an expired Pending Reservation (>30 minutes old)
         $expiredHold = Reservation::create(
             reservationUid: 'ovf_expired_hold',
@@ -1257,8 +1283,8 @@ final class ReservationLifecycleEngineTest extends TestCase
             guestName: 'Slow Guest',
             guestEmail: 'slow@example.com',
             guestPhone: '+573001112233',
-            checkIn: '2027-08-01',
-            checkOut: '2027-08-05',
+            checkIn: $holdIn,
+            checkOut: $holdOut,
             totalPrice: 1480000.0,
             status: ReservationStatus::PENDING_PAYMENT,
             createdAt: (new DateTimeImmutable('now', $this->tz))->modify('-2 hours')
@@ -1272,8 +1298,8 @@ final class ReservationLifecycleEngineTest extends TestCase
             guestName: 'Fast Guest',
             guestEmail: 'fast@example.com',
             guestPhone: '+573009998877',
-            checkIn: '2027-08-02',
-            checkOut: '2027-08-06',
+            checkIn: $competitorIn,
+            checkOut: $competitorOut,
             totalPrice: 1480000.0,
             status: ReservationStatus::CONFIRMED
         ));
@@ -1281,8 +1307,8 @@ final class ReservationLifecycleEngineTest extends TestCase
         $req = BookingPaymentRequest::fromArray([
             'reservation_uid' => 'ovf_expired_hold',
             'property_id' => '1606',
-            'check_in' => '2027-08-01',
-            'check_out' => '2027-08-05',
+            'check_in' => $holdIn,
+            'check_out' => $holdOut,
             'guest_name' => 'Slow Guest',
             'guest_email' => 'slow@example.com',
             'guest_phone' => '+573001112233',
@@ -1298,10 +1324,11 @@ final class ReservationLifecycleEngineTest extends TestCase
 
     public function testSettleDirectCheckoutEnforcesIdempotencyKeyReplayGuard(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 4);
         $req = BookingPaymentRequest::fromArray([
             'property_id' => '1606',
-            'check_in' => '2027-08-10',
-            'check_out' => '2027-08-14',
+            'check_in' => $checkIn,
+            'check_out' => $checkOut,
             'guest_name' => 'Idem Guest',
             'guest_email' => 'idem@example.com',
             'guest_phone' => '+573001112233',
@@ -1326,14 +1353,15 @@ final class ReservationLifecycleEngineTest extends TestCase
 
     public function testReconcileWebhookPaymentConfirmsPendingReservationAndGuardsIntegrity(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 3);
         $pending = Reservation::create(
             reservationUid: 'ovf_wh_pending',
             propertyId: '1707',
             guestName: 'Webhook Guest',
             guestEmail: 'wh@example.com',
             guestPhone: '+573001112233',
-            checkIn: '2027-09-01',
-            checkOut: '2027-09-04',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
             totalPrice: 1450000.0,
             status: ReservationStatus::PENDING_PAYMENT,
             paymentMethodId: 'efecty'
@@ -1392,14 +1420,18 @@ final class ReservationLifecycleEngineTest extends TestCase
 
     public function testReconcileWebhookPaymentPartialAndFullRefundsWithoutRawSql(): void
     {
+        $today = RelativeStayDates::today();
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 4, $today);
+        [$multiIn, $multiOut] = RelativeStayDates::future(55, 4, $today);
+
         $confirmed = Reservation::create(
             reservationUid: 'ovf_wh_ref',
             propertyId: '1606',
             guestName: 'Refund Webhook Guest',
             guestEmail: 'refwh@example.com',
             guestPhone: '+573001112233',
-            checkIn: '2027-10-10',
-            checkOut: '2027-10-14',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
             totalPrice: 1000000.0,
             status: ReservationStatus::CONFIRMED,
             paymentMethodId: 'visa',
@@ -1476,8 +1508,8 @@ final class ReservationLifecycleEngineTest extends TestCase
             guestName: 'Multi Refund Guest',
             guestEmail: 'multi@example.com',
             guestPhone: '+573001112233',
-            checkIn: '2027-10-20',
-            checkOut: '2027-10-24',
+            checkIn: $multiIn,
+            checkOut: $multiOut,
             totalPrice: 1000000.0,
             status: ReservationStatus::CONFIRMED,
             paymentMethodId: 'visa',
@@ -1510,14 +1542,15 @@ final class ReservationLifecycleEngineTest extends TestCase
 
     public function testReconcileWebhookPaymentHandlesFullRefundOnConcludedStayWithout500(): void
     {
+        [$concludedIn, $concludedOut] = RelativeStayDates::past(30, 4);
         $concluded = Reservation::create(
             reservationUid: 'ovf_wh_concluded_ref',
             propertyId: '1606',
             guestName: 'Concluded Refund Guest',
             guestEmail: 'concref@example.com',
             guestPhone: '+573001112233',
-            checkIn: '2020-01-10',
-            checkOut: '2020-01-14',
+            checkIn: $concludedIn,
+            checkOut: $concludedOut,
             totalPrice: 1000000.0,
             status: ReservationStatus::CONFIRMED,
             paymentMethodId: 'visa',
@@ -1550,14 +1583,15 @@ final class ReservationLifecycleEngineTest extends TestCase
 
     public function testReconcileWebhookPaymentEnforcesResurrectionDefenseAndGatewayErrorHandling(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 4);
         $cancelled = Reservation::create(
             reservationUid: 'ovf_wh_cancelled',
             propertyId: '1606',
             guestName: 'Cancelled Guest',
             guestEmail: 'c@example.com',
             guestPhone: '+573001112233',
-            checkIn: '2027-11-01',
-            checkOut: '2027-11-05',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
             totalPrice: 1000000.0,
             status: ReservationStatus::CANCELLED
         );

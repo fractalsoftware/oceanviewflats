@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Admin\Tests\Http;
 
-use DateTimeImmutable;
-use DateTimeZone;
 use OceanViewFlats\Admin\AdminApp;
 use OceanViewFlats\Admin\Http\Request;
 use OceanViewFlats\Admin\Http\Response;
@@ -18,6 +16,7 @@ use OceanViewFlats\Domain\Reservation\InMemoryChannelBlockSource;
 use OceanViewFlats\Domain\Reservation\PdoMaintenanceBlockRepository;
 use OceanViewFlats\Domain\Reservation\PdoReservationRepository;
 use OceanViewFlats\Domain\Reservation\ReservationLedger;
+use OceanViewFlats\Tests\Support\RelativeStayDates;
 use PDO;
 use PDOStatement;
 use PHPUnit\Framework\TestCase;
@@ -115,13 +114,6 @@ final class AdminReservationRoutesTest extends TestCase
         ]);
     }
 
-    private function futureDate(int $daysFromToday): string
-    {
-        return (new DateTimeImmutable('today', new DateTimeZone('America/Bogota')))
-            ->modify("+{$daysFromToday} days")
-            ->format('Y-m-d');
-    }
-
     private function dispatchAdmin(Request $request): Response
     {
         $session = [
@@ -137,9 +129,10 @@ final class AdminReservationRoutesTest extends TestCase
 
     public function testReservationsRendersForAuthenticatedUser(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(10, 4);
         $this->pdo->exec("
             INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status)
-            VALUES ('res-int-1', '1606', 'Maria Test', 'maria@test.com', '+573001234567', '2026-11-01', '2026-11-05', 1000000.00, 'confirmed');
+            VALUES ('res-int-1', '1606', 'Maria Test', 'maria@test.com', '+573001234567', '{$checkIn}', '{$checkOut}', 1000000.00, 'confirmed');
         ");
 
         $response = $this->dispatchAdmin(new Request('GET', '/reservations'));
@@ -151,9 +144,10 @@ final class AdminReservationRoutesTest extends TestCase
 
     public function testReservationShowRouteResolvesUidAttribute(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(15, 5);
         $this->pdo->exec("
             INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status)
-            VALUES ('res-int-2', '1707', 'Pedro Test', 'pedro@test.com', '+573007654321', '2026-11-10', '2026-11-15', 1500000.00, 'confirmed');
+            VALUES ('res-int-2', '1707', 'Pedro Test', 'pedro@test.com', '+573007654321', '{$checkIn}', '{$checkOut}', 1500000.00, 'confirmed');
         ");
 
         $response = $this->dispatchAdmin(new Request(
@@ -170,9 +164,10 @@ final class AdminReservationRoutesTest extends TestCase
 
     public function testReservationShowRouteWithoutDrawerTargetRendersFullDashboard(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(15, 5);
         $this->pdo->exec("
             INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status)
-            VALUES ('res-int-full', '1707', 'Full Dashboard Guest', 'fulldash@test.com', '+573007654322', '2026-11-10', '2026-11-15', 1500000.00, 'confirmed');
+            VALUES ('res-int-full', '1707', 'Full Dashboard Guest', 'fulldash@test.com', '+573007654322', '{$checkIn}', '{$checkOut}', 1500000.00, 'confirmed');
         ");
 
         $response = $this->dispatchAdmin(new Request(
@@ -189,8 +184,8 @@ final class AdminReservationRoutesTest extends TestCase
 
     public function testReservationRegistryRouteResolvesUidAttribute(): void
     {
-        $checkIn = $this->futureDate(5);
-        $checkOut = $this->futureDate(9);
+        $checkIn = RelativeStayDates::date(5);
+        $checkOut = RelativeStayDates::date(9);
 
         $this->pdo->exec("
             INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, registry_completed)
@@ -222,8 +217,8 @@ final class AdminReservationRoutesTest extends TestCase
             '/reservations/quote-preview',
             post: [
                 'property_id' => '1606',
-                'check_in' => $this->futureDate(10),
-                'check_out' => $this->futureDate(13),
+                'check_in' => RelativeStayDates::date(10),
+                'check_out' => RelativeStayDates::date(13),
                 'csrf_token' => 'test-csrf-token',
             ],
             server: [
@@ -243,8 +238,8 @@ final class AdminReservationRoutesTest extends TestCase
             '/reservations/create-manual',
             post: [
                 'property_id' => '1606',
-                'check_in' => $this->futureDate(10),
-                'check_out' => $this->futureDate(15),
+                'check_in' => RelativeStayDates::date(10),
+                'check_out' => RelativeStayDates::date(15),
                 'source' => 'cash',
                 'total_price' => '1500000',
                 'guest_name' => 'Route Tester',
@@ -276,9 +271,10 @@ final class AdminReservationRoutesTest extends TestCase
 
     public function testOverrideDoorCodeRouteUpdatesDoorCode(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(20, 5);
         $this->pdo->exec("
             INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, door_code)
-            VALUES ('res-int-override', '1606', 'Code Tester', 'code@test.com', '+573001112233', '2026-11-20', '2026-11-25', 1000000.00, 'confirmed', '1111#');
+            VALUES ('res-int-override', '1606', 'Code Tester', 'code@test.com', '+573001112233', '{$checkIn}', '{$checkOut}', 1000000.00, 'confirmed', '1111#');
         ");
 
         $response = $this->dispatchAdmin(new Request(
@@ -304,9 +300,10 @@ final class AdminReservationRoutesTest extends TestCase
 
     public function testRegenerateDoorCodeRouteUpdatesDoorCode(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(25, 5);
         $this->pdo->exec("
             INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, door_code)
-            VALUES ('res-int-regen', '1707', 'Regen Tester', 'regen@test.com', '+573001112233', '2026-11-25', '2026-11-30', 1200000.00, 'confirmed', '2222#');
+            VALUES ('res-int-regen', '1707', 'Regen Tester', 'regen@test.com', '+573001112233', '{$checkIn}', '{$checkOut}', 1200000.00, 'confirmed', '2222#');
         ");
 
         $response = $this->dispatchAdmin(new Request(
@@ -333,8 +330,8 @@ final class AdminReservationRoutesTest extends TestCase
 
     public function testCompleteRegistryRouteMarksCompletedAndEmitsHxTrigger(): void
     {
-        $checkIn = $this->futureDate(5);
-        $checkOut = $this->futureDate(10);
+        $checkIn = RelativeStayDates::date(5);
+        $checkOut = RelativeStayDates::date(10);
 
         $this->pdo->exec("
             INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, registry_completed, door_code)
@@ -366,8 +363,8 @@ final class AdminReservationRoutesTest extends TestCase
 
     public function testCancelModalRouteReturnsModalContent(): void
     {
-        $checkIn = $this->futureDate(10);
-        $checkOut = $this->futureDate(15);
+        $checkIn = RelativeStayDates::date(10);
+        $checkOut = RelativeStayDates::date(15);
 
         $this->pdo->exec("
             INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status)
@@ -390,8 +387,8 @@ final class AdminReservationRoutesTest extends TestCase
 
     public function testCancelRouteExecutesCancellationAndSwapsContainers(): void
     {
-        $checkIn = $this->futureDate(15);
-        $checkOut = $this->futureDate(20);
+        $checkIn = RelativeStayDates::date(15);
+        $checkOut = RelativeStayDates::date(20);
 
         $this->pdo->exec("
             INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, source)
@@ -441,8 +438,8 @@ final class AdminReservationRoutesTest extends TestCase
             '/reservations/create-manual',
             post: [
                 'property_id' => '1606',
-                'check_in' => $this->futureDate(16),
-                'check_out' => $this->futureDate(20),
+                'check_in' => RelativeStayDates::date(16),
+                'check_out' => RelativeStayDates::date(20),
                 'source' => 'bank_transfer',
                 'total_price' => '1800000',
                 'max_guests' => '10',
@@ -467,8 +464,8 @@ final class AdminReservationRoutesTest extends TestCase
             '/reservations/create-manual',
             post: [
                 'property_id' => '1707',
-                'check_in' => $this->futureDate(16),
-                'check_out' => $this->futureDate(20),
+                'check_in' => RelativeStayDates::date(16),
+                'check_out' => RelativeStayDates::date(20),
                 'source' => 'airbnb',
                 'external_confirmation_code' => 'HM8GUESTS',
                 'total_price' => '0',
@@ -492,8 +489,8 @@ final class AdminReservationRoutesTest extends TestCase
             '/reservations/create-manual',
             post: [
                 'property_id' => '1606',
-                'check_in' => $this->futureDate(21),
-                'check_out' => $this->futureDate(25),
+                'check_in' => RelativeStayDates::date(21),
+                'check_out' => RelativeStayDates::date(25),
                 'source' => 'cash',
                 'total_price' => '1500000',
                 'max_guests' => '15',
@@ -515,12 +512,13 @@ final class AdminReservationRoutesTest extends TestCase
 
     public function testReservationEditorActionVisibilityAndLifecycleGuards(): void
     {
-        $activeIn = $this->futureDate(5);
-        $activeOut = $this->futureDate(9);
-        $pendingIn = $this->futureDate(10);
-        $pendingOut = $this->futureDate(14);
-        $cancelledIn = $this->futureDate(15);
-        $cancelledOut = $this->futureDate(18);
+        $activeIn = RelativeStayDates::date(5);
+        $activeOut = RelativeStayDates::date(9);
+        $pendingIn = RelativeStayDates::date(10);
+        $pendingOut = RelativeStayDates::date(14);
+        $cancelledIn = RelativeStayDates::date(15);
+        $cancelledOut = RelativeStayDates::date(18);
+        [$concludedIn, $concludedOut] = RelativeStayDates::past(30, 5);
 
         $this->pdo->exec("
             INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, source)
@@ -528,7 +526,7 @@ final class AdminReservationRoutesTest extends TestCase
                 ('res-edit-active', '1606', 'Active Confirmed', 'active@test.com', '+573001112233', '{$activeIn}', '{$activeOut}', 1400000.00, 'confirmed', 'web'),
                 ('res-edit-pending', '1606', 'Pending Guest', 'pending@test.com', '+573001112233', '{$pendingIn}', '{$pendingOut}', 1100000.00, 'pending_payment', 'web'),
                 ('res-edit-cancelled', '1606', 'Cancelled Guest', 'cancelled@test.com', '+573001112233', '{$cancelledIn}', '{$cancelledOut}', 900000.00, 'cancelled', 'web'),
-                ('res-edit-concluded', '1606', 'Concluded Guest', 'concluded@test.com', '+573001112233', '2024-01-10', '2024-01-15', 1000000.00, 'confirmed', 'web');
+                ('res-edit-concluded', '1606', 'Concluded Guest', 'concluded@test.com', '+573001112233', '{$concludedIn}', '{$concludedOut}', 1000000.00, 'confirmed', 'web');
         ");
 
         // 1. Reservations table shows Edit Reservation only for active confirmed reservations
@@ -609,8 +607,8 @@ final class AdminReservationRoutesTest extends TestCase
 
     public function testEditReservationUpdatesContractualFieldsMaxGuestsAndRecordsAuditLog(): void
     {
-        $checkIn = $this->futureDate(5);
-        $checkOut = $this->futureDate(9);
+        $checkIn = RelativeStayDates::date(5);
+        $checkOut = RelativeStayDates::date(9);
 
         $this->pdo->exec("
             INSERT INTO reservations (
@@ -685,8 +683,8 @@ final class AdminReservationRoutesTest extends TestCase
 
     public function testEditReservationRejectsLoweringMaxGuestsBelowRegisteredGuestCountAndPreservesInput(): void
     {
-        $checkIn = $this->futureDate(5);
-        $checkOut = $this->futureDate(9);
+        $checkIn = RelativeStayDates::date(5);
+        $checkOut = RelativeStayDates::date(9);
 
         $this->pdo->exec("
             INSERT INTO reservations (
@@ -767,16 +765,16 @@ final class AdminReservationRoutesTest extends TestCase
 
     public function testEditReservationReschedulesWithSelfConflictExclusionRejectsOtherConflictsAndCascadesToGuestRegistry(): void
     {
-        $stayIn = $this->futureDate(20);
-        $stayOut = $this->futureDate(24);
-        $previewOut = $this->futureDate(25);
-        $neighborIn = $this->futureDate(26);
-        $neighborOut = $this->futureDate(30);
-        $overlapOut = $this->futureDate(28);
-        $maintStart = $this->futureDate(32);
-        $maintEnd = $this->futureDate(35);
-        $maintReqIn = $this->futureDate(31);
-        $maintReqOut = $this->futureDate(34);
+        $stayIn = RelativeStayDates::date(20);
+        $stayOut = RelativeStayDates::date(24);
+        $previewOut = RelativeStayDates::date(25);
+        $neighborIn = RelativeStayDates::date(26);
+        $neighborOut = RelativeStayDates::date(30);
+        $overlapOut = RelativeStayDates::date(28);
+        $maintStart = RelativeStayDates::date(32);
+        $maintEnd = RelativeStayDates::date(35);
+        $maintReqIn = RelativeStayDates::date(31);
+        $maintReqOut = RelativeStayDates::date(34);
 
         $this->pdo->exec("
             INSERT INTO reservations (
@@ -920,10 +918,10 @@ final class AdminReservationRoutesTest extends TestCase
 
     public function testReservationEditorCreatesGuestRegistryFromScratchEnrichesPlaceholderEmailAndGeneratesOrPreservesDoorCode(): void
     {
-        $scratchIn = $this->futureDate(5);
-        $scratchOut = $this->futureDate(9);
-        $existingPinIn = $this->futureDate(10);
-        $existingPinOut = $this->futureDate(14);
+        $scratchIn = RelativeStayDates::date(5);
+        $scratchOut = RelativeStayDates::date(9);
+        $existingPinIn = RelativeStayDates::date(10);
+        $existingPinOut = RelativeStayDates::date(14);
 
         $this->pdo->exec("
             INSERT INTO reservations (
@@ -1090,8 +1088,8 @@ final class AdminReservationRoutesTest extends TestCase
 
     public function testReservationEditorAutoBumpsMaxGuestsWhenAddingSevenToTwelveGuestsAndValidatesOccupantRules(): void
     {
-        $checkIn = $this->futureDate(10);
-        $checkOut = $this->futureDate(15);
+        $checkIn = RelativeStayDates::date(10);
+        $checkOut = RelativeStayDates::date(15);
 
         $this->pdo->exec("
             INSERT INTO reservations (
@@ -1177,8 +1175,8 @@ final class AdminReservationRoutesTest extends TestCase
 
     public function testReservationEditorRemovesIndividualGuestsWithReindexingAndClearsAllGuestsToResetPending(): void
     {
-        $checkIn = $this->futureDate(5);
-        $checkOut = $this->futureDate(9);
+        $checkIn = RelativeStayDates::date(5);
+        $checkOut = RelativeStayDates::date(9);
 
         $this->pdo->exec("
             INSERT INTO reservations (
@@ -1296,8 +1294,8 @@ final class AdminReservationRoutesTest extends TestCase
 
     public function testReservationEditorOptInCondominiumClearanceSyncModifiedIndicatorAndAccessDispatchEmail(): void
     {
-        $checkIn = $this->futureDate(10);
-        $checkOut = $this->futureDate(14);
+        $checkIn = RelativeStayDates::date(10);
+        $checkOut = RelativeStayDates::date(14);
 
         $this->pdo->exec("
             INSERT INTO reservations (
@@ -1449,10 +1447,10 @@ final class AdminReservationRoutesTest extends TestCase
 
     public function testReadOnlyRegistryDossierDisplaysCountryAndAgeAndIncludesEditReservationAndGuestsButton(): void
     {
-        $completedIn = $this->futureDate(5);
-        $completedOut = $this->futureDate(9);
-        $pendingIn = $this->futureDate(10);
-        $pendingOut = $this->futureDate(15);
+        $completedIn = RelativeStayDates::date(5);
+        $completedOut = RelativeStayDates::date(9);
+        $pendingIn = RelativeStayDates::date(10);
+        $pendingOut = RelativeStayDates::date(15);
 
         $this->pdo->exec("
             INSERT INTO reservations (
@@ -1520,8 +1518,8 @@ final class AdminReservationRoutesTest extends TestCase
 
     public function testReservationEditorPersistsVehicleOnPendingRegistryAndRejectsExplicitMaxGuestsLoweringOnRosterSubmit(): void
     {
-        $checkIn = $this->futureDate(5);
-        $checkOut = $this->futureDate(9);
+        $checkIn = RelativeStayDates::date(5);
+        $checkOut = RelativeStayDates::date(9);
 
         $this->pdo->exec("
             INSERT INTO reservations (
@@ -1640,8 +1638,8 @@ final class AdminReservationRoutesTest extends TestCase
 
     public function testReservationDetailDrawerClearanceDismissalAndReArmingRoutes(): void
     {
-        $checkIn = $this->futureDate(5);
-        $checkOut = $this->futureDate(9);
+        $checkIn = RelativeStayDates::date(5);
+        $checkOut = RelativeStayDates::date(9);
 
         $this->pdo->exec("
             INSERT INTO reservations (

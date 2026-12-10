@@ -27,6 +27,7 @@ use OceanViewFlats\Domain\Reservation\ReservationRepositoryInterface;
 use OceanViewFlats\Domain\Reservation\Search\PdoReservationSearchAdapter;
 use OceanViewFlats\Domain\Reservation\Search\ReservationSearchInterface;
 use OceanViewFlats\Infrastructure\Reservation\TransactionalLifecycleEventPublisherAdapter;
+use OceanViewFlats\Tests\Support\RelativeStayDates;
 use PDO;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -49,6 +50,12 @@ final class ReservationControllerTest extends TestCase
     private InMemoryPaymentGateway $paymentGateway;
     private GuestLifecycleFulfillmentServiceInterface $lifecycleService;
     private ReservationController $controller;
+    private string $res1CheckIn;
+    private string $res1CheckOut;
+    private string $res2CheckIn;
+    private string $res2CheckOut;
+    private string $res3CheckIn;
+    private string $res3CheckOut;
 
     /**
      * @var array<string, mixed>
@@ -57,6 +64,10 @@ final class ReservationControllerTest extends TestCase
 
     protected function setUp(): void
     {
+        [$this->res1CheckIn, $this->res1CheckOut] = RelativeStayDates::future(30, 4);
+        [$this->res2CheckIn, $this->res2CheckOut] = RelativeStayDates::future(35, 5);
+        [$this->res3CheckIn, $this->res3CheckOut] = RelativeStayDates::future(42, 5);
+
         $this->pdo = AdminDatabaseTestHelper::createDatabase();
         $this->seedDatabase();
 
@@ -261,7 +272,10 @@ final class ReservationControllerTest extends TestCase
         $html = $this->executeRegistry('res-2')->getBody();
 
         $this->assertStringContainsString('Guest Registry Pending', $html);
-        $this->assertStringContainsString('https://oceanviewflats.com/registry/index.html?property=1606&amp;check_in=2026-10-10&amp;check_out=2026-10-15&amp;code=res-2', $html);
+        $this->assertStringContainsString(
+            "https://oceanviewflats.com/registry/index.html?property=1606&amp;check_in={$this->res2CheckIn}&amp;check_out={$this->res2CheckOut}&amp;code=res-2",
+            $html
+        );
         $this->assertStringContainsString('https://oceanviewflats.com/guide/index.html?code=res-2', $html);
         $this->assertStringContainsString('Copy Link', $html);
         $this->assertStringContainsString('Copy Guide Link', $html);
@@ -807,14 +821,15 @@ final class ReservationControllerTest extends TestCase
 
     public function testCreateManualReservationSuccessDispatchesEmailRendersOobDrawerAndClosesModal(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(50, 4);
         $this->ledger->method('isAvailable')->willReturn(true);
         $this->emailRenderer->method('renderGuestSubject')->willReturn('Your Stay Confirmation');
         $this->emailRenderer->method('renderGuestConfirmationHtml')->willReturn('<p>Welcome</p>');
 
         $request = new Request('POST', '/reservations/create-manual', post: [
             'property_id' => '1707',
-            'check_in' => '2026-12-01',
-            'check_out' => '2026-12-05',
+            'check_in' => $checkIn,
+            'check_out' => $checkOut,
             'source' => 'bank_transfer',
             'total_price' => 2400000,
             'guest_name' => 'Elena Rostova',
@@ -861,6 +876,7 @@ final class ReservationControllerTest extends TestCase
 
     public function testCreateManualReservationEmailFailureDoesNotRollback(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(56, 2);
         $this->ledger->method('isAvailable')->willReturn(true);
         $this->emailRenderer->method('renderGuestSubject')->willReturn('Subject');
         $this->emailRenderer->method('renderGuestConfirmationHtml')->willReturn('<p>Body</p>');
@@ -868,8 +884,8 @@ final class ReservationControllerTest extends TestCase
 
         $request = new Request('POST', '/reservations/create-manual', post: [
             'property_id' => '1606',
-            'check_in' => '2026-12-10',
-            'check_out' => '2026-12-12',
+            'check_in' => $checkIn,
+            'check_out' => $checkOut,
             'total_price' => 800000,
             'guest_name' => 'Failing Email Guest',
             'guest_email' => 'fail@example.com',
@@ -1517,15 +1533,16 @@ final class ReservationControllerTest extends TestCase
 
     public function testCreateManualAirbnbReservationSuccessSavesWithResAbnbPrefixAndAbsorbsBlock(): void
     {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 4);
         $this->ledger->expects($this->once())
             ->method('isAvailable')
-            ->with('1606', '2026-11-01', '2026-11-05', null, 'airbnb')
+            ->with('1606', $checkIn, $checkOut, null, 'airbnb')
             ->willReturn(true);
 
         $request = new Request('POST', '/reservations/create-manual', post: [
             'property_id' => '1606',
-            'check_in' => '2026-11-01',
-            'check_out' => '2026-11-05',
+            'check_in' => $checkIn,
+            'check_out' => $checkOut,
             'source' => 'airbnb',
             'external_confirmation_code' => 'HM789XYZ',
             'channel_block_uid' => 'ical-airbnb-block-456',
@@ -1578,6 +1595,7 @@ final class ReservationControllerTest extends TestCase
 
     public function testAirbnbChatDispatchShowsStage2WhenRegistryCompleted(): void
     {
+        [$airbnbCheckIn, $airbnbCheckOut] = RelativeStayDates::future(48, 5);
         $this->pdo->exec("
             INSERT INTO reservations (
                 reservation_uid, property_id, guest_name, guest_email, guest_phone,
@@ -1585,7 +1603,7 @@ final class ReservationControllerTest extends TestCase
                 door_code, external_confirmation_code, channel_block_uid, created_at
             ) VALUES (
                 'res-abnb-test1234', '1707', 'Marcus Vance', 'marcus@example.com', '+1234567890',
-                '2026-11-20', '2026-11-25', 1500000.00, 'confirmed', 'airbnb', 1,
+                '{$airbnbCheckIn}', '{$airbnbCheckOut}', 1500000.00, 'confirmed', 'airbnb', 1,
                 '0987654#', 'HM99887766', 'ical-uid-99', '2026-10-01 10:00:00'
             )
         ");
@@ -1677,14 +1695,15 @@ final class ReservationControllerTest extends TestCase
         $this->assertStringContainsString('Retry Condominium Clearance', $body);
         $this->assertStringNotContainsString('Dismiss Alert', $body);
 
-        // Concluded stay (check_out <= today) with undismissed failed clearance does NOT render Dismiss Alert button
+        // Concluded stay (check_out < today) with undismissed failed clearance does NOT render Dismiss Alert button
+        [$concludedIn, $concludedOut] = RelativeStayDates::past(30, 4);
         $this->pdo->exec("
             INSERT INTO reservations (
                 reservation_uid, property_id, guest_name, guest_email, guest_phone,
                 check_in, check_out, total_price, status, source, registry_completed
             ) VALUES (
                 'res-concluded-fail', '1606', 'Past Stay Guest', 'past@example.com', '+573001112233',
-                '2025-01-01', '2025-01-05', 1000000.00, 'confirmed', 'web', 1
+                '{$concludedIn}', '{$concludedOut}', 1000000.00, 'confirmed', 'web', 1
             );
             INSERT INTO condominium_clearances (
                 reservation_uid, property_id, status, error_message, attempts
@@ -1702,13 +1721,14 @@ final class ReservationControllerTest extends TestCase
         $this->assertStringNotContainsString('Dismissed', $concludedBody);
 
         // Incomplete registry (registry_completed = 0) with failed clearance renders Dismiss Alert but NOT Retry Condominium Clearance
+        [$unregIn, $unregOut] = RelativeStayDates::future(52, 5);
         $this->pdo->exec("
             INSERT INTO reservations (
                 reservation_uid, property_id, guest_name, guest_email, guest_phone,
                 check_in, check_out, total_price, status, source, registry_completed
             ) VALUES (
                 'res-unregistered-fail', '1606', 'Unregistered Guest', 'unreg@example.com', '+573001112233',
-                '2027-11-10', '2027-11-15', 1000000.00, 'confirmed', 'web', 0
+                '{$unregIn}', '{$unregOut}', 1000000.00, 'confirmed', 'web', 0
             );
             INSERT INTO condominium_clearances (
                 reservation_uid, property_id, status, error_message, attempts
@@ -1797,8 +1817,8 @@ final class ReservationControllerTest extends TestCase
             uri: '/reservations/res-1/edit',
             post: [
                 'property_id' => '1606',
-                'check_in' => '2027-11-01',
-                'check_out' => '2027-11-05',
+                'check_in' => $this->res1CheckIn,
+                'check_out' => $this->res1CheckOut,
                 'total_price' => '1200000',
                 'max_guests' => '6',
                 'guest_name' => 'Alice Smith',
@@ -1827,8 +1847,8 @@ final class ReservationControllerTest extends TestCase
             uri: '/reservations/res-1/edit',
             post: [
                 'property_id' => '1606',
-                'check_in' => '2027-11-01',
-                'check_out' => '2027-11-05',
+                'check_in' => $this->res1CheckIn,
+                'check_out' => $this->res1CheckOut,
                 'total_price' => '1200000',
                 'max_guests' => '6',
                 'guest_name' => 'Alice Smith',
@@ -1858,8 +1878,8 @@ final class ReservationControllerTest extends TestCase
             uri: '/reservations/res-1/edit',
             post: [
                 'property_id' => '1606',
-                'check_in' => '2027-11-01',
-                'check_out' => '2027-11-05',
+                'check_in' => $this->res1CheckIn,
+                'check_out' => $this->res1CheckOut,
                 'total_price' => '1200000',
                 'max_guests' => '6',
                 'guest_name' => 'Alice Smith',
@@ -2304,15 +2324,15 @@ final class ReservationControllerTest extends TestCase
                 check_in, check_out, total_price, status, source, registry_completed,
                 door_code, mercadopago_payment_id, payment_status, created_at
             ) VALUES 
-            ('res-1', '1606', 'Alice Smith', 'alice@example.com', '+573001112233', '2027-11-01', '2027-11-05', 1200000.00, 'confirmed', 'web', 1, '1234#', 'pay-mp-123456', 'approved', '2026-09-01 12:00:00'),
-            ('res-2', '1606', 'Bob Jones', 'bob@example.com', '+573004445566', '2026-10-10', '2026-10-15', 1500000.00, 'pending_payment', 'cash', 0, NULL, NULL, 'pending', '2026-09-02 12:00:00'),
-            ('res-3', '1707', 'Carlos Gomez', 'carlos@example.com', '+573007778899', '2027-10-20', '2027-10-25', 1800000.00, 'confirmed', 'manual_override', 0, '5678#', NULL, 'offline', '2026-09-03 12:00:00');
+            ('res-1', '1606', 'Alice Smith', 'alice@example.com', '+573001112233', '{$this->res1CheckIn}', '{$this->res1CheckOut}', 1200000.00, 'confirmed', 'web', 1, '1234#', 'pay-mp-123456', 'approved', '2026-09-01 12:00:00'),
+            ('res-2', '1606', 'Bob Jones', 'bob@example.com', '+573004445566', '{$this->res2CheckIn}', '{$this->res2CheckOut}', 1500000.00, 'pending_payment', 'cash', 0, NULL, NULL, 'pending', '2026-09-02 12:00:00'),
+            ('res-3', '1707', 'Carlos Gomez', 'carlos@example.com', '+573007778899', '{$this->res3CheckIn}', '{$this->res3CheckOut}', 1800000.00, 'confirmed', 'manual_override', 0, '5678#', NULL, 'offline', '2026-09-03 12:00:00');
 
             INSERT INTO admin_audit_logs (admin_user_id, action, entity_type, entity_id, payload_before, payload_after, ip_address, created_at)
             VALUES (1, 'pin_override', 'reservation', 'res-1', '{\"door_code\": \"1111#\"}', '{\"door_code\": \"1234#\"}', '127.0.0.1', '2026-09-29 10:00:00');
 
             INSERT INTO guest_registries (reservation_uid, property_id, check_in, check_out, guest_count, guests_payload, car_plates, car_model, ip_address)
-            VALUES ('res-1', '1606', '2027-11-01', '2027-11-05', 1, '[{\"full_name\":\"Bob Smith\",\"doc_type\":\"CC\",\"doc_number\":\"12345678\",\"is_primary\":true}]', 'ABC-123', 'Toyota Corolla', '192.168.1.1');
+            VALUES ('res-1', '1606', '{$this->res1CheckIn}', '{$this->res1CheckOut}', 1, '[{\"full_name\":\"Bob Smith\",\"doc_type\":\"CC\",\"doc_number\":\"12345678\",\"is_primary\":true}]', 'ABC-123', 'Toyota Corolla', '192.168.1.1');
         ");
     }
 
@@ -2386,12 +2406,15 @@ final class ReservationControllerTest extends TestCase
 
     public function testRedactPiiEnforcesRoleGatingCsrfAndDrawerBadgeRendering(): void
     {
+        [$concludedIn, $concludedOut] = RelativeStayDates::past(30, 4);
+        [$cancelledIn, $cancelledOut] = RelativeStayDates::future(60, 4);
+
         // Seed a concluded reservation and a cancelled reservation
         $this->pdo->exec("
             INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, door_code, notes)
             VALUES
-                ('res-pii-concluded', '1606', 'Concluded Guest', 'concluded@example.com', '+573001112233', '2024-03-01', '2024-03-05', 1400000.00, 'confirmed', '0112233#', 'Check-out note'),
-                ('res-pii-cancelled', '1707', 'Cancelled Guest', 'cancelled@example.com', '+573004445566', '2026-12-01', '2026-12-05', 1800000.00, 'cancelled', NULL, 'Cancelled note');
+                ('res-pii-concluded', '1606', 'Concluded Guest', 'concluded@example.com', '+573001112233', '{$concludedIn}', '{$concludedOut}', 1400000.00, 'confirmed', '0112233#', 'Check-out note'),
+                ('res-pii-cancelled', '1707', 'Cancelled Guest', 'cancelled@example.com', '+573004445566', '{$cancelledIn}', '{$cancelledOut}', 1800000.00, 'cancelled', NULL, 'Cancelled note');
         ");
 
         // 1. Dossier drawer shows 'Redact Guest PII (Ley 1581)' button for admin on concluded & cancelled stays, but NOT on active stays

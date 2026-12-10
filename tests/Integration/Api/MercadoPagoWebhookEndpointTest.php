@@ -4,14 +4,13 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Tests\Integration\Api;
 
-use DateTimeImmutable;
-use DateTimeZone;
 use OceanViewFlats\Domain\Fulfillment\InMemoryEmailSender;
 use OceanViewFlats\Domain\Payment\InMemoryPaymentGateway;
 use OceanViewFlats\Domain\Reservation\ActorContext;
 use OceanViewFlats\Infrastructure\Reservation\ReservationLifecycleEngineFactory;
 use OceanViewFlats\Domain\Payment\WebhookSettlementResult;
 use OceanViewFlats\Tests\Support\PdoQueryAssertionsTrait;
+use OceanViewFlats\Tests\Support\RelativeStayDates;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -110,7 +109,7 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
      */
     public function testResurrectionDefenseRule1CancelledReservationRefusesApprovalResurrection(): void
     {
-        [$checkIn, $checkOut] = $this->futureStayDates(20, 5);
+        [$checkIn, $checkOut] = RelativeStayDates::future(20, 5);
         $this->pdo->exec("
             INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, payment_status, mercadopago_payment_id)
             VALUES ('ovf-resurrect-guard', '1606', 'Guarded Guest', 'guard@example.com', '+573001112233', '{$checkIn}', '{$checkOut}', 1500000.00, 'cancelled', 'cancelled', '99887766');
@@ -148,7 +147,7 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
      */
     public function testExternalFullRefundRule2AutoCancelsConfirmedReservationAndReleasesDates(): void
     {
-        [$checkIn, $checkOut] = $this->futureStayDates(30, 4);
+        [$checkIn, $checkOut] = RelativeStayDates::future(30, 4);
         $this->pdo->exec("
             INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, payment_status, mercadopago_payment_id)
             VALUES ('ovf-external-refund', '1707', 'Refunder Guest', 'ref@example.com', '+573001112233', '{$checkIn}', '{$checkOut}', 1200000.00, 'confirmed', 'approved', '88776655');
@@ -208,7 +207,7 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
      */
     public function testExternalFullRefundDispatchesCancellationEmailNotificationAndRecordsAuditLog(): void
     {
-        [$checkIn, $checkOut] = $this->futureStayDates(30, 4);
+        [$checkIn, $checkOut] = RelativeStayDates::future(30, 4);
         $this->pdo->exec("
             INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, payment_status, mercadopago_payment_id, lang)
             VALUES ('ovf-ext-email-test', '1707', 'Maria Host', 'maria@example.com', '+573009998877', '{$checkIn}', '{$checkOut}', 1200000.00, 'confirmed', 'approved', '99881122', 'es');
@@ -267,7 +266,7 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
      */
     public function testExternalPartialRefundUpdatesRefundedAmountAndRetainsConfirmedStay(): void
     {
-        [$checkIn, $checkOut] = $this->futureStayDates(40, 5);
+        [$checkIn, $checkOut] = RelativeStayDates::future(40, 5);
         $this->pdo->exec("
             INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, payment_status, mercadopago_payment_id)
             VALUES ('ovf-partial-sync', '1606', 'Partial Guest', 'part@example.com', '+573001112233', '{$checkIn}', '{$checkOut}', 2000000.00, 'confirmed', 'approved', '66554433');
@@ -320,7 +319,7 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
      */
     public function testPartialRefundOnCancelledReservationDoesNotResurrect(): void
     {
-        [$checkIn, $checkOut] = $this->futureStayDates(46, 4);
+        [$checkIn, $checkOut] = RelativeStayDates::future(46, 4);
         $this->pdo->exec("
             INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, payment_status, mercadopago_payment_id)
             VALUES ('ovf-cancel-partial', '1606', 'Cancel Part Guest', 'cpart@example.com', '+573001112233', '{$checkIn}', '{$checkOut}', 1000000.00, 'cancelled', 'cancelled', '55443322');
@@ -357,7 +356,7 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
      */
     public function testFullRefundOnAlreadyCancelledReservationSyncsRefundItems(): void
     {
-        [$checkIn, $checkOut] = $this->futureStayDates(52, 4);
+        [$checkIn, $checkOut] = RelativeStayDates::future(52, 4);
         $this->pdo->exec("
             INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, payment_status, mercadopago_payment_id)
             VALUES ('ovf-already-cancel', '1707', 'Already Cancelled', 'ac@example.com', '+573001112233', '{$checkIn}', '{$checkOut}', 1500000.00, 'cancelled', 'cancelled', '44332211');
@@ -399,7 +398,7 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
      */
     public function testApprovedWebhookConfirmsPendingPaymentReservation(): void
     {
-        [$checkIn, $checkOut] = $this->futureStayDates(58, 3);
+        [$checkIn, $checkOut] = RelativeStayDates::future(58, 3);
         $this->pdo->exec("
             INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, payment_status)
             VALUES ('ovf-pending-approve', '1606', 'Pending Guest', 'pending@example.com', '+573001112233', '{$checkIn}', '{$checkOut}', 750000.00, 'pending_payment', 'pending');
@@ -433,7 +432,7 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
      */
     public function testRejectedPaymentWebhookLeavesReservationPending(): void
     {
-        [$checkIn, $checkOut] = $this->futureStayDates(58, 3);
+        [$checkIn, $checkOut] = RelativeStayDates::future(58, 3);
         $this->pdo->exec("
             INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, payment_status)
             VALUES ('ovf-pending-rejected', '1606', 'Rejected Guest', 'rejected@example.com', '+573001112233', '{$checkIn}', '{$checkOut}', 750000.00, 'pending_payment', 'pending');
@@ -468,7 +467,7 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
      */
     public function testInProcessPaymentWebhookLeavesReservationPending(): void
     {
-        [$checkIn, $checkOut] = $this->futureStayDates(58, 3);
+        [$checkIn, $checkOut] = RelativeStayDates::future(58, 3);
         $this->pdo->exec("
             INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, payment_status)
             VALUES ('ovf-pending-cont', '1606', 'CONT Guest', 'cont@example.com', '+573001112233', '{$checkIn}', '{$checkOut}', 750000.00, 'pending_payment', 'pending');
@@ -503,7 +502,7 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
      */
     public function testWebhookHttpEndpointAcceptsValidSignatureAndConfirmsReservation(): void
     {
-        [$checkIn, $checkOut] = $this->futureStayDates(58, 3);
+        [$checkIn, $checkOut] = RelativeStayDates::future(58, 3);
         $this->pdo->exec("
             INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, payment_status)
             VALUES ('ovf-sig-valid', '1606', 'Signed Guest', 'signed@example.com', '+573001112233', '{$checkIn}', '{$checkOut}', 750000.00, 'pending_payment', 'pending');
@@ -557,7 +556,7 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
      */
     public function testWebhookHttpEndpointRejectsMissingSignatureOrRequestIdHeadersWith403(): void
     {
-        [$checkIn, $checkOut] = $this->futureStayDates(58, 3);
+        [$checkIn, $checkOut] = RelativeStayDates::future(58, 3);
         $this->pdo->exec("
             INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, payment_status)
             VALUES ('ovf-sig-missing', '1606', 'Missing Header Guest', 'missing@example.com', '+573001112233', '{$checkIn}', '{$checkOut}', 750000.00, 'pending_payment', 'pending');
@@ -621,7 +620,7 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
      */
     public function testWebhookHttpEndpointRejectsInvalidSignatureWith403AndNoDatabaseSideEffects(): void
     {
-        [$checkIn, $checkOut] = $this->futureStayDates(58, 3);
+        [$checkIn, $checkOut] = RelativeStayDates::future(58, 3);
         $this->pdo->exec("
             INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, payment_status)
             VALUES ('ovf-sig-tampered', '1606', 'Tampered Guest', 'tampered@example.com', '+573001112233', '{$checkIn}', '{$checkOut}', 750000.00, 'pending_payment', 'pending');
@@ -720,21 +719,6 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
         $this->assertSame('pending_payment', $row['status']);
         $this->assertSame('pending', $row['payment_status']);
         $this->assertNull($row['mercadopago_payment_id']);
-    }
-
-    /**
-     * Generates a non-concluded upcoming check-in / check-out pair in Colombia time (ADR 0009).
-     *
-     * @return array{0: string, 1: string}
-     */
-    private function futureStayDates(int $offsetDays = 30, int $nights = 4): array
-    {
-        $today = new DateTimeImmutable('today', new DateTimeZone('America/Bogota'));
-
-        return [
-            $today->modify("+{$offsetDays} days")->format('Y-m-d'),
-            $today->modify('+' . ($offsetDays + $nights) . ' days')->format('Y-m-d'),
-        ];
     }
 
     /**
