@@ -49,13 +49,16 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
         $blockedNights1606 = $this->maintenanceBlockSource->getBlockedNights('1606');
         $blockedNights1707 = $this->maintenanceBlockSource->getBlockedNights('1707');
 
+        $expenseCategory = $filter->tab === 'expenses' ? $filter->category : 'all';
+        $expenseSearch = $filter->tab === 'expenses' ? $filter->search : '';
+
         $currentReservations = $this->reservationRepository->findOverlappingRange($periodStart, $periodEnd, 'all');
         $currentExpenses = $this->expenseRepository->listForPeriod(
             startDate: $periodStart,
             endDate: $periodEnd,
             propertyId: 'all',
-            category: $filter->category,
-            search: $filter->search
+            category: $expenseCategory,
+            search: $expenseSearch
         );
 
         $previousReservations = $this->reservationRepository->findOverlappingRange($compStart, $compEnd, 'all');
@@ -63,8 +66,8 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
             startDate: $compStart,
             endDate: $compEnd,
             propertyId: 'all',
-            category: $filter->category,
-            search: $filter->search
+            category: $expenseCategory,
+            search: $expenseSearch
         );
 
         $portfolioSlice = $this->computeSlice(
@@ -458,7 +461,10 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
         FinancialCsvDataset $dataset,
         ?DateTimeImmutable $now = null
     ): CsvExportDocument {
-        $reportData = $this->generate($filter, $now);
+        $effectiveFilter = $dataset === FinancialCsvDataset::OPERATIONAL_EXPENSES
+            ? $filter->withTab('expenses')
+            : $filter;
+        $reportData = $this->generate($effectiveFilter, $now);
         $slice = $reportData->current;
 
         if ($dataset === FinancialCsvDataset::OPERATIONAL_EXPENSES) {
@@ -847,7 +853,10 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
         $refundedAmount = 0.0;
         $grossCharged = 0.0;
         $allSourcesGrossRevenue = 0.0;
+        $allSourcesActiveStayRevenue = 0.0;
+        $allSourcesPolicyRetention = 0.0;
         $parafiscalTaxableBase = 0.0;
+        $parafiscalActiveStaysCount = 0;
 
         $unpricedAirbnbCount = 0;
         $unpricedAirbnbUids = [];
@@ -899,6 +908,9 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
                 }
 
                 $allSourcesGrossRevenue += $proratedNet;
+                $allSourcesActiveStayRevenue += $proratedNet;
+                $parafiscalTaxableBase += $attribution->parafiscalEligibleBase;
+                $parafiscalActiveStaysCount++;
 
                 if ($sourceFilter !== 'all' && $channelGroup->value !== $sourceFilter) {
                     continue;
@@ -925,7 +937,6 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
                 $refundedAmount += $proratedRefunded;
                 $activeStaysCount++;
                 $totalActiveStayNights += $totalNights;
-                $parafiscalTaxableBase += $attribution->parafiscalEligibleBase;
 
                 $isUnpricedAirbnb = ($channelGroup === BookingSourceGroup::AIRBNB && $netContract <= 0.0);
                 if ($isUnpricedAirbnb) {
@@ -948,6 +959,7 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
                 );
             } elseif ($disposition === StayWindowDisposition::CANCELLED_SETTLED) {
                 $allSourcesGrossRevenue += $proratedNet;
+                $allSourcesPolicyRetention += $proratedNet;
 
                 if ($sourceFilter !== 'all' && $channelGroup->value !== $sourceFilter) {
                     continue;
@@ -1015,9 +1027,12 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
         $grossRevenue = round($activeStayRevenue + $policyRetention, 2);
         $allSourcesGrossRevenue = round($allSourcesGrossRevenue, 2);
 
+        $parafiscalActiveStayRevenue = round($allSourcesActiveStayRevenue, 2);
+        $parafiscalExcludedPolicyRetention = round($allSourcesPolicyRetention, 2);
         $parafiscalTaxableBase = round($parafiscalTaxableBase, 2);
-        $parafiscalDeductedFees = max(0.0, round($activeStayRevenue - $parafiscalTaxableBase, 2));
+        $parafiscalDeductedFees = max(0.0, round($parafiscalActiveStayRevenue - $parafiscalTaxableBase, 2));
         $parafiscalContribution = round($parafiscalTaxableBase * self::PARAFISCAL_RATE, 0);
+        $parafiscalOccupiedNights = count($allCommercialNights);
         $rntNumber = $this->resolvePropertyRntNumber($propertyFilter);
 
         $occupancyPct = $availableNights > 0
@@ -1146,7 +1161,10 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
             parafiscalContribution: $parafiscalContribution,
             rntNumber: $rntNumber,
             deductedDirectFees: $parafiscalDeductedFees,
-            excludedPolicyRetention: $policyRetention
+            excludedPolicyRetention: $parafiscalExcludedPolicyRetention,
+            parafiscalActiveStayRevenue: $parafiscalActiveStayRevenue,
+            parafiscalActiveStaysCount: $parafiscalActiveStaysCount,
+            parafiscalOccupiedNights: $parafiscalOccupiedNights
         );
     }
 

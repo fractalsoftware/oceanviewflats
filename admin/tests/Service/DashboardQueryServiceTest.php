@@ -1198,7 +1198,7 @@ final class DashboardQueryServiceTest extends TestCase
         $this->assertCount(2, $pfsAlertsOct15);
         $this->assertSame('parafiscal_2026-Q3_1606', $pfsAlertsOct15[0]->id);
         $this->assertSame(AlertSeverity::WARNING, $pfsAlertsOct15[0]->severity);
-        $this->assertSame('/financial-report#fontur-parafiscal-section', $pfsAlertsOct15[0]->actionPayload['target_url']);
+        $this->assertSame('/financial-report?tab=legal#fontur-parafiscal-section', $pfsAlertsOct15[0]->actionPayload['target_url']);
         $this->assertSame(10000.0, $pfsAlertsOct15[0]->actionPayload['calculated_amount']);
         $this->assertSame('parafiscal_2026-Q3_1707', $pfsAlertsOct15[1]->id);
         $this->assertSame(AlertSeverity::WARNING, $pfsAlertsOct15[1]->severity);

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Domain\Finance;
 
+use OceanViewFlats\Domain\Reservation\Dashboard\AlertSeverity;
+
 /**
  * Authoritative read model returned by FinancialReportEngineInterface::generate().
  */
@@ -75,6 +77,50 @@ final class FinancialReportViewData
             $this->getParafiscalPeriodsForProperty($propertyFilter),
             static fn (ParafiscalPeriod $p): bool => $p->isClosedUnsettled()
         ));
+    }
+
+    /**
+     * Summarizes unsettled closed Parafiscal Periods for cross-tab Operational Alert badges and banners.
+     *
+     * @return array{
+     *     count: int,
+     *     overdue_count: int,
+     *     severity: ?AlertSeverity,
+     *     total_contribution: float
+     * }
+     */
+    public function getPendingParafiscalAlertSummary(?string $propertyFilter = null): array
+    {
+        $unsettled = $this->getUnsettledClosedParafiscalPeriods($propertyFilter);
+        if ($unsettled === []) {
+            return [
+                'count' => 0,
+                'overdue_count' => 0,
+                'severity' => null,
+                'total_contribution' => 0.0,
+            ];
+        }
+
+        $severity = AlertSeverity::WARNING;
+        $overdueCount = 0;
+        $totalContribution = 0.0;
+
+        foreach ($unsettled as $period) {
+            if ($period->isOverdue()) {
+                $overdueCount++;
+            }
+            if ($period->alertSeverity() === AlertSeverity::CRITICAL) {
+                $severity = AlertSeverity::CRITICAL;
+            }
+            $totalContribution += $period->calculatedContribution;
+        }
+
+        return [
+            'count' => count($unsettled),
+            'overdue_count' => $overdueCount,
+            'severity' => $severity,
+            'total_contribution' => round($totalContribution, 0),
+        ];
     }
 
     public function isMultiMonth(): bool

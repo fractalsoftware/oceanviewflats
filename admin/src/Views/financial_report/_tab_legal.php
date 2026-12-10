@@ -105,7 +105,7 @@ $parafiscalModalQuery = http_build_query($activeQueryParams);
                     <dl class="mt-3 pt-3 border-t border-gray-100 space-y-2 text-xs tabular-nums">
                         <div class="flex items-center justify-between gap-2" data-parafiscal-line="active-stay-revenue">
                             <dt class="text-gray-600">Commercial Stay Revenue</dt>
-                            <dd class="font-semibold text-gray-900"><?= FinancialCurrencyFormatter::formatCop($pSlice->activeStayRevenue) ?></dd>
+                            <dd class="font-semibold text-gray-900"><?= FinancialCurrencyFormatter::formatCop($pSlice->parafiscalActiveStayRevenue) ?></dd>
                         </div>
                         <div class="flex items-center justify-between gap-2" data-parafiscal-line="deducted-direct-fees">
                             <dt class="text-gray-600">Prorated Direct Cleaning Fees Deducted</dt>
@@ -113,7 +113,7 @@ $parafiscalModalQuery = http_build_query($activeQueryParams);
                         </div>
                         <div class="flex items-center justify-between gap-2 text-[11px]" data-parafiscal-line="excluded-policy-retention">
                             <dt class="text-amber-800">Policy Retention Excluded (Cancelled Stays)</dt>
-                            <dd class="font-medium text-amber-800"><?= FinancialCurrencyFormatter::formatCop($pSlice->policyRetention) ?> (Excluded)</dd>
+                            <dd class="font-medium text-amber-800"><?= FinancialCurrencyFormatter::formatCop($pSlice->excludedPolicyRetention) ?> (Excluded)</dd>
                         </div>
                         <div class="pt-2 border-t border-gray-200 flex items-center justify-between gap-2 font-bold text-gray-900" data-parafiscal-line="taxable-base">
                             <dt>Parafiscal Taxable Base</dt>
@@ -128,7 +128,7 @@ $parafiscalModalQuery = http_build_query($activeQueryParams);
                             Assessed Parafiscal Contribution (0.25%)
                         </span>
                         <span class="text-[10px] text-gray-500">
-                            <?= $pSlice->activeStaysCount ?> commercial <?= $pSlice->activeStaysCount === 1 ? 'stay' : 'stays' ?> &middot; <?= $pSlice->occupiedNights ?> occupied <?= $pSlice->occupiedNights === 1 ? 'night' : 'nights' ?>
+                            <?= $pSlice->parafiscalActiveStaysCount ?> commercial <?= $pSlice->parafiscalActiveStaysCount === 1 ? 'stay' : 'stays' ?> &middot; <?= $pSlice->parafiscalOccupiedNights ?> occupied <?= $pSlice->parafiscalOccupiedNights === 1 ? 'night' : 'nights' ?>
                         </span>
                     </div>
                     <span class="text-lg font-extrabold <?= $isPortfolioCard ? 'text-indigo-700' : 'text-emerald-700' ?> tabular-nums">
@@ -232,7 +232,7 @@ $parafiscalModalQuery = http_build_query($activeQueryParams);
                     Historical Quarterly Parafiscal Settlements
                 </h3>
                 <p class="text-[11px] text-gray-500">
-                    Per-RNT quarterly FONTUR Parafiscal timeline from earliest commercial Reservation quarter through current quarter (statutory deadline: 20th Colombian business day of Apr, Jul, Oct, Jan).
+                    Per-RNT quarterly FONTUR Parafiscal timeline from earliest commercial Reservation quarter through current quarter (statutory deadline: 20th Colombian business day of Apr, Jul, Oct, Jan). Always lists all statutory calendar quarters (Q1&ndash;Q4) for the selected Property regardless of Time Period.
                 </p>
             </div>
             <span class="text-[11px] text-gray-500 font-medium">
@@ -326,10 +326,25 @@ $parafiscalModalQuery = http_build_query($activeQueryParams);
                                 <?php endif; ?>
                             </td>
                             <td class="px-4 py-3 whitespace-nowrap">
-                                <?php if ($pRow->linkedExpense !== null): ?>
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                <?php if ($pRow->linkedExpense !== null):
+                                    $linkedExpJumpQuery = http_build_query([
+                                        'property_id' => $pRow->propertyId,
+                                        'period' => 'custom',
+                                        'date_from' => $pRow->linkedExpense->expenseDate,
+                                        'date_to' => $pRow->linkedExpense->expenseDate,
+                                        'tab' => 'expenses',
+                                        'search' => $pRow->linkedExpense->expenseUid,
+                                    ]);
+                                ?>
+                                    <a href="/financial-report?<?= htmlspecialchars($linkedExpJumpQuery, ENT_QUOTES, 'UTF-8') ?>"
+                                       hx-get="/financial-report?<?= htmlspecialchars($linkedExpJumpQuery, ENT_QUOTES, 'UTF-8') ?>"
+                                       hx-target="#financial-report-content"
+                                       hx-swap="outerHTML"
+                                       hx-push-url="true"
+                                       title="View linked Operational Expense in Operational Expenses tab"
+                                       class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 transition">
                                         Synced (<?= htmlspecialchars($pRow->linkedExpense->expenseUid, ENT_QUOTES, 'UTF-8') ?>)
-                                    </span>
+                                    </a>
                                 <?php elseif ($pRow->isZeroDeclaration()): ?>
                                     <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-gray-100 text-gray-600">
                                         $0 Declaration (No Expense)

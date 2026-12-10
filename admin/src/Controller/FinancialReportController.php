@@ -56,6 +56,7 @@ final class FinancialReportController
 
         $filters = $this->resolveFiltersFromRequest($request);
         $isHtmxPartial = $request->isHtmx() && $request->getHeader('HX-Target') !== 'body';
+        $triggeredByFilterForm = ($request->getHeader('HX-Trigger') === 'financial-report-filter-form');
         $bundle = $this->renderReportBundle(
             filters: $filters,
             session: $session,
@@ -64,19 +65,24 @@ final class FinancialReportController
         );
 
         if ($isHtmxPartial) {
-            return Response::html(
-                $bundle['reportContentHtml']
-                . "\n" . $bundle['tabNavHtml']
-                . "\n" . $bundle['tabInputOobHtml']
-                . "\n" . $bundle['headerActionsHtml'],
-                200
-            );
+            $parts = [
+                $bundle['reportContentHtml'],
+                $bundle['tabNavHtml'],
+                $bundle['headerActionsHtml'],
+            ];
+            if (!$triggeredByFilterForm) {
+                $parts[] = $bundle['filterBarHtml'];
+            } else {
+                $parts[] = $bundle['tabInputOobHtml'];
+            }
+            return Response::html(implode("\n", $parts), 200);
         }
 
         $fullHtml = $this->viewRenderer->render('financial_report/index.php', [
             'filters' => $bundle['filters'],
             'headerActionsHtml' => $bundle['headerActionsHtml'],
             'tabNavHtml' => $bundle['tabNavHtml'],
+            'filterBarHtml' => $bundle['filterBarHtml'],
             'reportContentHtml' => $bundle['reportContentHtml'],
             'csrfToken' => (string) ($session['csrf_token'] ?? ''),
             'currentUser' => $currentUser,
@@ -766,6 +772,7 @@ final class FinancialReportController
      * @return array{
      *     filters: array<string, string>,
      *     tabNavHtml: string,
+     *     filterBarHtml: string,
      *     tabInputOobHtml: string,
      *     reportContentHtml: string,
      *     headerActionsHtml: string
@@ -797,6 +804,8 @@ final class FinancialReportController
             'activeQueryParams' => $activeQueryParams,
         ]);
 
+        $pendingParafiscalAlert = $reportData->getPendingParafiscalAlertSummary($filterModel->propertyId);
+
         $activeTabHtml = match ($filterModel->tab) {
             'expenses' => $this->viewRenderer->renderPartial('financial_report/_tab_expenses.php', [
                 'slice' => $currentSlice,
@@ -820,7 +829,9 @@ final class FinancialReportController
             default => $this->viewRenderer->renderPartial('financial_report/_tab_overview.php', [
                 'report' => $reportData,
                 'slice' => $currentSlice,
+                'filterModel' => $filterModel,
                 'filters' => $resolvedFilters,
+                'pendingParafiscalAlert' => $pendingParafiscalAlert,
                 'unpricedAirbnbBannerHtml' => $unpricedAirbnbBannerHtml,
                 'channelNoticeBannerHtml' => $channelNoticeBannerHtml,
             ]),
@@ -833,10 +844,15 @@ final class FinancialReportController
         ]);
 
         $tabNavHtml = $this->viewRenderer->renderPartial('financial_report/_tab_nav.php', [
-            'activeQueryParams' => $activeQueryParams,
-            'activeTab' => $filterModel->tab,
+            'filterModel' => $filterModel,
             'expensesCount' => count($currentSlice->allocatedExpenses),
             'reservationsCount' => count($currentSlice->attributedReservations),
+            'pendingParafiscalAlert' => $pendingParafiscalAlert,
+            'oob' => $chromeOob,
+        ]);
+
+        $filterBarHtml = $this->viewRenderer->renderPartial('financial_report/_filter_bar.php', [
+            'filters' => $resolvedFilters,
             'oob' => $chromeOob,
         ]);
 
@@ -846,6 +862,7 @@ final class FinancialReportController
         );
 
         $headerActionsHtml = $this->viewRenderer->renderPartial('financial_report/_header_actions.php', [
+            'filterModel' => $filterModel,
             'filters' => $resolvedFilters,
             'activeQueryParams' => $activeQueryParams,
             'oob' => $chromeOob,
@@ -854,6 +871,7 @@ final class FinancialReportController
         return [
             'filters' => $resolvedFilters,
             'tabNavHtml' => $tabNavHtml,
+            'filterBarHtml' => $filterBarHtml,
             'tabInputOobHtml' => $tabInputOobHtml,
             'reportContentHtml' => $reportContentHtml,
             'headerActionsHtml' => $headerActionsHtml,

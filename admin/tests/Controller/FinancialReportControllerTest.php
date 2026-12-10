@@ -902,8 +902,8 @@ final class FinancialReportControllerTest extends TestCase
         $this->assertSame(200, $htmxFilterResp->getStatusCode());
         $htmxBody = $htmxFilterResp->getBody();
         $this->assertStringContainsString('id="financial-report-header-actions" class="flex flex-wrap items-center gap-2.5" hx-swap-oob="outerHTML"', $htmxBody);
-        $this->assertStringContainsString('/financial-report/export/reservations.csv?property_id=1606&amp;period=custom&amp;date_from=2026-10-01&amp;date_to=2026-11-01&amp;compare=prev_period&amp;source=direct_online&amp;category=cleaning', $htmxBody);
-        $this->assertStringContainsString('/financial-report/export/expenses.csv?property_id=1606&amp;period=custom&amp;date_from=2026-10-01&amp;date_to=2026-11-01&amp;compare=prev_period&amp;source=direct_online&amp;category=cleaning', $htmxBody);
+        $this->assertStringContainsString('/financial-report/export/reservations.csv?property_id=1606&amp;period=custom&amp;date_from=2026-10-01&amp;date_to=2026-11-01&amp;source=direct_online"', $htmxBody);
+        $this->assertStringContainsString('/financial-report/export/expenses.csv?property_id=1606&amp;period=custom&amp;date_from=2026-10-01&amp;date_to=2026-11-01"', $htmxBody);
 
         // 2. Export Expenses CSV for Property 1606 (includes 100% of 1606 direct + 50% of shared, excludes 1707 direct)
         $expCsvResp = $this->app->handle(
@@ -999,8 +999,8 @@ final class FinancialReportControllerTest extends TestCase
         );
         $this->assertSame(200, $presetAfterCustomResp->getStatusCode());
         $presetAfterCustomBody = $presetAfterCustomResp->getBody();
-        $this->assertStringContainsString('name="date_from"' . "\n" . '                           value=""', $presetAfterCustomBody);
-        $this->assertStringContainsString('name="date_to"' . "\n" . '                           value=""', $presetAfterCustomBody);
+        $this->assertMatchesRegularExpression('/name="date_from"\s+value=""/', $presetAfterCustomBody);
+        $this->assertMatchesRegularExpression('/name="date_to"\s+value=""/', $presetAfterCustomBody);
         $this->assertStringContainsString('reservationUpdated from:body', $presetAfterCustomBody);
 
         // 5. Concluded unpriced ($0 COP) Airbnb reservation can be edited via Set Host Payout shortcut
@@ -1655,13 +1655,13 @@ final class FinancialReportControllerTest extends TestCase
         $this->assertContains('parafiscal_updated', $recordedActions);
         $this->assertContains('parafiscal_reverted', $recordedActions);
 
-        // Verify Audit Logs view deep-links parafiscal_settlement entities to /financial-report#fontur-parafiscal-section
+        // Verify Audit Logs view deep-links parafiscal_settlement entities to /financial-report?tab=legal#fontur-parafiscal-section
         $auditResp = $this->app->handle(
             new Request('GET', '/audit-logs', query: ['action' => 'cat:expenses']),
             $this->adminSession
         );
         $this->assertSame(200, $auditResp->getStatusCode());
-        $this->assertStringContainsString('/financial-report#fontur-parafiscal-section', $auditResp->getBody());
+        $this->assertStringContainsString('/financial-report?tab=legal#fontur-parafiscal-section', $auditResp->getBody());
     }
 
     public function testAtomicTransactionRollbackPreventsDriftWhenParafiscalSaveFails(): void
@@ -1881,7 +1881,7 @@ final class FinancialReportControllerTest extends TestCase
         $this->assertStringContainsString('data-financial-tab="reservations"', $defaultBody);
         $this->assertStringContainsString('data-financial-tab="legal"', $defaultBody);
         $this->assertStringContainsString('aria-current="page"', $defaultBody);
-        $this->assertStringContainsString('hx-get="/financial-report?property_id=all&amp;period=this_month&amp;compare=prev_period&amp;source=all&amp;category=all&amp;tab=expenses"', $defaultBody);
+        $this->assertStringContainsString('hx-get="/financial-report?property_id=all&amp;period=this_month&amp;tab=expenses"', $defaultBody);
         $this->assertStringNotContainsString('data-target-id="financial-report-tab-input"', $defaultBody);
         $this->assertStringContainsString('Operational Expenses (2)', $defaultBody);
         $this->assertStringContainsString('Attributed Reservations (2)', $defaultBody);
@@ -1913,7 +1913,8 @@ final class FinancialReportControllerTest extends TestCase
         $this->assertStringContainsString('id="financial-report-tab-nav"', $expBody);
         $this->assertStringContainsString('hx-push-url="true"', $expBody);
         $this->assertStringContainsString('hx-swap-oob="outerHTML"', $expBody);
-        $this->assertStringContainsString('<input type="hidden" name="tab" id="financial-report-tab-input" value="expenses" hx-swap-oob="outerHTML">', $expBody);
+        $this->assertStringContainsString('id="financial-report-filter-bar"', $expBody);
+        $this->assertStringContainsString('<input type="hidden" name="tab" id="financial-report-tab-input" value="expenses">', $expBody);
         $this->assertStringContainsString('id="operational-expenses-ledger-panel"', $expBody);
         $this->assertStringContainsString('Turnover Cleaning 1606', $expBody);
         $this->assertStringNotContainsString('id="pnl-hero-cards"', $expBody);
@@ -2218,5 +2219,345 @@ final class FinancialReportControllerTest extends TestCase
         $this->assertSame(302, $nonHtmxParafiscalRevert->getStatusCode());
         $this->assertStringContainsString('tab=legal', (string) $nonHtmxParafiscalRevert->getHeader('Location'));
         $this->assertStringContainsString('property_id=1606', (string) $nonHtmxParafiscalRevert->getHeader('Location'));
+    }
+
+    public function testTabAwareFilterToolbarCustomDatesResetCarryOverOverviewIsolationAndContextualHeaderActions(): void
+    {
+        $this->pdo->exec('DELETE FROM operational_expenses');
+        $this->pdo->exec("
+            INSERT INTO operational_expenses (expense_uid, property_id, category, title, amount, expense_date, vendor_name, reference_code, created_by)
+            VALUES
+                ('exp_iso_cln', '1606', 'cleaning', 'Turnover Cleaning 1606', 200000, '2026-10-10', 'Marta Ospina', 'CLN-1606', 1),
+                ('exp_iso_utl', '1606', 'utilities', 'Utilities Air-e 1606', 500000, '2026-10-12', 'Air-e', 'UTL-1606', 1);
+        ");
+
+        // 1. Overview tab: Property + Time Period + Compare Against + Booking Source (NO Category/Search), custom dates hidden, Reset stays on overview, BOTH CSVs contextual
+        $overviewResp = $this->app->handle(
+            new Request('GET', '/financial-report', query: [
+                'tab' => 'overview',
+                'property_id' => '1606',
+                'period' => 'this_month',
+                'compare' => 'yoy',
+                'source' => 'direct_online',
+                'category' => 'cleaning',
+                'search' => 'Marta',
+            ]),
+            $this->adminSession
+        );
+        $this->assertSame(200, $overviewResp->getStatusCode());
+        $ovBody = $overviewResp->getBody();
+
+        $this->assertStringContainsString('id="financial-report-filter-bar"', $ovBody);
+        $this->assertStringContainsString('id="property-filter-select"', $ovBody);
+        $this->assertStringContainsString('id="period-select"', $ovBody);
+        $this->assertStringContainsString('id="compare-select"', $ovBody);
+        $this->assertStringContainsString('id="source-select"', $ovBody);
+        $this->assertStringNotContainsString('id="category-select"', $ovBody);
+        $this->assertStringNotContainsString('id="expense-search-input"', $ovBody);
+        $this->assertStringNotContainsString('id="reservation-search-input"', $ovBody);
+        $this->assertStringContainsString('id="custom-date-range-fields" class="hidden ', $ovBody);
+        $this->assertStringContainsString('href="/financial-report?tab=overview"', $ovBody); // Reset stays on overview
+
+        // Overview P&L ignores category=cleaning & search=Marta -> shows full 700,000 COP Operational Expenses (200k + 500k)
+        $this->assertStringContainsString('$ 700.000 COP', $ovBody);
+
+        // Overview tab links carry shared scope & source->reservations, drop category/search/compare
+        $this->assertStringContainsString('href="/financial-report?property_id=1606&amp;period=this_month&amp;source=direct_online&amp;tab=reservations"', $ovBody);
+        $this->assertStringContainsString('href="/financial-report?property_id=1606&amp;period=this_month&amp;tab=expenses"', $ovBody);
+        $this->assertStringContainsString('href="/financial-report?property_id=1606&amp;period=this_month&amp;tab=legal"', $ovBody);
+
+        // Overview header actions: BOTH Export Reservations CSV (with source, no category/search) & Export Expenses CSV (unfiltered) + Record Expense
+        $this->assertStringContainsString('id="export-reservations-csv-btn"', $ovBody);
+        $this->assertStringContainsString('id="export-expenses-csv-btn"', $ovBody);
+        $this->assertStringContainsString('/financial-report/export/reservations.csv?property_id=1606&amp;period=this_month&amp;source=direct_online"', $ovBody);
+        $this->assertStringContainsString('/financial-report/export/expenses.csv?property_id=1606&amp;period=this_month"', $ovBody);
+        $this->assertStringContainsString('+ Record Operational Expense', $ovBody);
+
+        // 2. Operational Expenses tab (HTMX switch with custom date range): Property + Time Period + Category + Search Ledger, custom dates visible, Reset stays on expenses, ONLY Expenses CSV
+        $expSwitchResp = $this->app->handle(
+            new Request(
+                method: 'GET',
+                uri: '/financial-report',
+                query: [
+                    'tab' => 'expenses',
+                    'property_id' => '1606',
+                    'period' => 'custom',
+                    'date_from' => '2026-10-01',
+                    'date_to' => '2026-11-01',
+                    'category' => 'cleaning',
+                    'search' => 'Marta',
+                ],
+                server: ['HTTP_HX_REQUEST' => 'true']
+            ),
+            $this->adminSession
+        );
+        $this->assertSame(200, $expSwitchResp->getStatusCode());
+        $expBody = $expSwitchResp->getBody();
+
+        $this->assertStringContainsString('id="financial-report-filter-bar"', $expBody);
+        $this->assertStringContainsString('hx-swap-oob="outerHTML"', $expBody);
+        $this->assertStringContainsString('id="category-select"', $expBody);
+        $this->assertStringContainsString('id="expense-search-input"', $expBody);
+        $this->assertStringNotContainsString('id="compare-select"', $expBody);
+        $this->assertStringNotContainsString('id="source-select"', $expBody);
+        $this->assertStringContainsString('id="custom-date-range-fields" class="grid ', $expBody);
+        $this->assertStringContainsString('href="/financial-report?tab=expenses"', $expBody);
+        $this->assertStringContainsString('id="export-expenses-csv-btn"', $expBody);
+        $this->assertStringContainsString('/financial-report/export/expenses.csv?property_id=1606&amp;period=custom&amp;date_from=2026-10-01&amp;date_to=2026-11-01&amp;category=cleaning&amp;search=Marta"', $expBody);
+        $this->assertStringNotContainsString('id="export-reservations-csv-btn"', $expBody);
+        $this->assertStringContainsString('+ Record Operational Expense', $expBody);
+        $this->assertStringContainsString('Turnover Cleaning 1606', $expBody);
+        $this->assertStringNotContainsString('Utilities Air-e 1606', $expBody);
+
+        // 2b. HTMX request triggered by the filter form itself preserves focus by NOT OOB-swapping #financial-report-filter-bar
+        $expTypingResp = $this->app->handle(
+            new Request(
+                method: 'GET',
+                uri: '/financial-report',
+                query: ['tab' => 'expenses', 'search' => 'Marta'],
+                server: [
+                    'HTTP_HX_REQUEST' => 'true',
+                    'HTTP_HX_TRIGGER' => 'financial-report-filter-form',
+                ]
+            ),
+            $this->adminSession
+        );
+        $this->assertSame(200, $expTypingResp->getStatusCode());
+        $this->assertStringNotContainsString('id="financial-report-filter-bar"', $expTypingResp->getBody());
+        $this->assertStringContainsString('id="financial-report-tab-nav"', $expTypingResp->getBody());
+        $this->assertStringContainsString('id="financial-report-header-actions"', $expTypingResp->getBody());
+
+        // 3. Attributed Reservations tab: Property + Time Period + Booking Source + Search Reservations, Reset stays on reservations, ONLY Reservations CSV
+        $resTabResp = $this->app->handle(
+            new Request(
+                method: 'GET',
+                uri: '/financial-report',
+                query: [
+                    'tab' => 'reservations',
+                    'property_id' => 'all',
+                    'period' => 'this_month',
+                    'source' => 'direct_online',
+                    'search' => 'Markus',
+                ],
+                server: ['HTTP_HX_REQUEST' => 'true']
+            ),
+            $this->adminSession
+        );
+        $this->assertSame(200, $resTabResp->getStatusCode());
+        $resBody = $resTabResp->getBody();
+
+        $this->assertStringContainsString('id="source-select"', $resBody);
+        $this->assertStringContainsString('id="reservation-search-input"', $resBody);
+        $this->assertStringNotContainsString('id="compare-select"', $resBody);
+        $this->assertStringNotContainsString('id="category-select"', $resBody);
+        $this->assertStringContainsString('href="/financial-report?tab=reservations"', $resBody);
+        $this->assertStringContainsString('id="export-reservations-csv-btn"', $resBody);
+        $this->assertStringContainsString('/financial-report/export/reservations.csv?property_id=all&amp;period=this_month&amp;source=direct_online&amp;search=Markus"', $resBody);
+        $this->assertStringNotContainsString('id="export-expenses-csv-btn"', $resBody);
+        $this->assertStringContainsString('+ Record Operational Expense', $resBody);
+
+        // 4. Legal Contributions tab: shared Property + Time Period ONLY, Reset stays on legal, NO CSV buttons, + Record Expense stays visible
+        $legalTabResp = $this->app->handle(
+            new Request(
+                method: 'GET',
+                uri: '/financial-report',
+                query: ['tab' => 'legal', 'property_id' => '1606', 'period' => 'this_quarter'],
+                server: ['HTTP_HX_REQUEST' => 'true']
+            ),
+            $this->adminSession
+        );
+        $this->assertSame(200, $legalTabResp->getStatusCode());
+        $legalBody = $legalTabResp->getBody();
+
+        $this->assertStringContainsString('id="property-filter-select"', $legalBody);
+        $this->assertStringContainsString('id="period-select"', $legalBody);
+        $this->assertStringNotContainsString('id="compare-select"', $legalBody);
+        $this->assertStringNotContainsString('id="source-select"', $legalBody);
+        $this->assertStringNotContainsString('id="category-select"', $legalBody);
+        $this->assertStringNotContainsString('id="expense-search-input"', $legalBody);
+        $this->assertStringNotContainsString('id="reservation-search-input"', $legalBody);
+        $this->assertStringContainsString('href="/financial-report?tab=legal"', $legalBody);
+        $this->assertStringNotContainsString('id="export-reservations-csv-btn"', $legalBody);
+        $this->assertStringNotContainsString('id="export-expenses-csv-btn"', $legalBody);
+        $this->assertStringContainsString('+ Record Operational Expense', $legalBody);
+    }
+
+    public function testLegalContributionsAllSourcesCardsCrossTabAlertsClickableLinkedExpenseAndDeepLinks(): void
+    {
+        $this->pdo->exec('DELETE FROM reservations');
+        $this->pdo->exec('DELETE FROM operational_expenses');
+        $this->pdo->exec('DELETE FROM parafiscal_settlements');
+        $this->pdo->exec('DELETE FROM admin_audit_logs');
+
+        // Clock is 2026-10-17 COT:
+        // - 2026-Q3 due date = 2026-10-29 (12 days remaining -> WARNING)
+        // - 2026-Q2 due date = 2026-07-29 (overdue -> CRITICAL)
+        // Seed reservations:
+        // - 2026-Q2 on 1606 (overdue -> CRITICAL)
+        // - 2026-Q3 on 1707 (pending 12d -> WARNING)
+        // - 2026-Q4 (Oct 2026) on 1606: Direct Online (2,080,000 COP) + Airbnb (1,500,000 COP) + Cancelled Retention (500,000 COP)
+        $this->pdo->exec("
+            INSERT INTO reservations (
+                reservation_uid, property_id, guest_name, guest_email, guest_phone,
+                check_in, check_out, total_price, refunded_amount, status, payment_status, source
+            ) VALUES
+                ('ovf_q2_1606_ovd', '1606', 'Q2 Overdue Guest', 'q2@example.com', '+573001110001', '2026-05-10', '2026-05-15', 4080000, 0, 'confirmed', 'approved', 'web'),
+                ('ovf_q3_1707_wrn', '1707', 'Q3 Warning Guest', 'q3@example.com', '+573001110002', '2026-08-10', '2026-08-15', 2100000, 0, 'confirmed', 'approved', 'web'),
+                ('ovf_q4_1606_web', '1606', 'Oct Direct Guest', 'web@example.com', '+573001110003', '2026-10-05', '2026-10-10', 2080000, 0, 'confirmed', 'approved', 'web'),
+                ('res-abnb-q4-1606', '1606', 'Oct Airbnb Guest', 'abnb@guest.oceanviewflats.com', '+336000000', '2026-10-12', '2026-10-15', 1500000, 0, 'confirmed', 'approved', 'airbnb'),
+                ('ovf_q4_1606_ret', '1606', 'Oct Retention Guest', 'ret@example.com', '+573001110004', '2026-10-18', '2026-10-21', 1200000, 700000, 'cancelled', 'partially_refunded', 'web');
+        ");
+
+        // Settle 2026-Q2 on 1707 with a linked expense paid in July 2026 (outside Oct 2026 default window!)
+        $this->pdo->exec("
+            INSERT INTO operational_expenses (
+                id, expense_uid, property_id, category, title, amount, expense_date, vendor_name, reference_code, created_by
+            ) VALUES (
+                88, 'exp_fontur_q2_1707', '1707', 'taxes_insurance', 'Contribución Parafiscal FONTUR 2026-Q2 (RNT #268781)', 5000.00, '2026-07-20', 'FONTUR', 'FNT-Q2-1707', 1
+            );
+            INSERT INTO parafiscal_settlements (
+                settlement_uid, property_id, rnt_number, period_key, period_start, period_end, due_date,
+                status, settled_taxable_base, settled_calculated_amount, settled_amount, payment_date,
+                reference_code, operational_expense_id, settled_by, settled_at
+            ) VALUES (
+                'pfs_q2_1707', '1707', '268781', '2026-Q2', '2026-04-01', '2026-07-01', '2026-07-29',
+                'settled', 2000000.00, 5000.00, 5000.00, '2026-07-20', 'FNT-Q2-1707', 88, 1, '2026-07-20 12:00:00'
+            );
+        ");
+
+        // 1. Live FONTUR cards on Legal tab evaluate across ALL commercial sources even when ?source=airbnb is passed
+        $legalAirbnbResp = $this->app->handle(
+            new Request('GET', '/financial-report', query: ['tab' => 'legal', 'property_id' => '1606', 'source' => 'airbnb']),
+            $this->adminSession
+        );
+        $this->assertSame(200, $legalAirbnbResp->getStatusCode());
+        $legalAirbnbBody = $legalAirbnbResp->getBody();
+        $this->assertStringContainsString('$ 3.580.000 COP', $legalAirbnbBody); // 2,080,000 + 1,500,000
+        $this->assertStringContainsString('- $ 80.000 COP', $legalAirbnbBody);  // Direct cleaning fee deducted
+        $this->assertStringContainsString('$ 500.000 COP (Excluded)', $legalAirbnbBody);
+        $this->assertStringContainsString('$ 3.500.000 COP', $legalAirbnbBody); // Taxable base
+        $this->assertStringContainsString('$ 8.750 COP', $legalAirbnbBody);     // 0.25% contribution
+        $this->assertStringContainsString('2 commercial stays &middot; 8 occupied nights', $legalAirbnbBody);
+
+        // 2. Quarterly helper note explains all statutory quarters are shown regardless of Time Period
+        $this->assertStringContainsString('regardless of Time Period', $legalAirbnbBody);
+
+        // 3. Portfolio view (has overdue Q2 on 1606 -> CRITICAL): badge appears across all 4 tabs & Overview shows CRITICAL strip with CTA to Legal tab
+        foreach (['overview', 'expenses', 'reservations', 'legal'] as $tabName) {
+            $resp = $this->app->handle(
+                new Request('GET', '/financial-report', query: ['tab' => $tabName, 'property_id' => 'all']),
+                $this->adminSession
+            );
+            $this->assertSame(200, $resp->getStatusCode());
+            $this->assertStringContainsString('data-parafiscal-alert-badge="critical"', $resp->getBody(), "Missing CRITICAL badge on tab={$tabName}");
+        }
+
+        $overviewCritResp = $this->app->handle(
+            new Request('GET', '/financial-report', query: ['tab' => 'overview', 'property_id' => 'all']),
+            $this->adminSession
+        );
+        $ovCritBody = $overviewCritResp->getBody();
+        $this->assertStringContainsString('id="overview-parafiscal-alert-banner"', $ovCritBody);
+        $this->assertStringContainsString('data-alert-severity="critical"', $ovCritBody);
+        $this->assertStringContainsString('tab=legal', $ovCritBody);
+
+        // 4. Scoped to Property 1707 (only Q3 pending, 12 days out -> WARNING): amber badge & WARNING strip on Overview
+        $overviewWarnResp = $this->app->handle(
+            new Request('GET', '/financial-report', query: ['tab' => 'overview', 'property_id' => '1707']),
+            $this->adminSession
+        );
+        $ovWarnBody = $overviewWarnResp->getBody();
+        $this->assertStringContainsString('data-parafiscal-alert-badge="warning"', $ovWarnBody);
+        $this->assertStringContainsString('id="overview-parafiscal-alert-banner"', $ovWarnBody);
+        $this->assertStringContainsString('data-alert-severity="warning"', $ovWarnBody);
+
+        // 5. Clickable Synced (exp_fontur_q2_1707) pill jumps straight to Operational Expenses scoped to 2026-07-20 + UID
+        $legal1707Resp = $this->app->handle(
+            new Request('GET', '/financial-report', query: ['tab' => 'legal', 'property_id' => '1707']),
+            $this->adminSession
+        );
+        $legal1707Body = $legal1707Resp->getBody();
+        $expectedExpJump = '/financial-report?property_id=1707&amp;period=custom&amp;date_from=2026-07-20&amp;date_to=2026-07-20&amp;tab=expenses&amp;search=exp_fontur_q2_1707';
+        $this->assertStringContainsString('href="' . $expectedExpJump . '"', $legal1707Body);
+        $this->assertStringContainsString('Synced (exp_fontur_q2_1707)', $legal1707Body);
+
+        // Following that exact jump URL renders the linked July 2026 expense immediately on Operational Expenses tab
+        $jumpResp = $this->app->handle(
+            new Request('GET', '/financial-report', query: [
+                'property_id' => '1707',
+                'period' => 'custom',
+                'date_from' => '2026-07-20',
+                'date_to' => '2026-07-20',
+                'tab' => 'expenses',
+                'search' => 'exp_fontur_q2_1707',
+            ]),
+            $this->adminSession
+        );
+        $this->assertSame(200, $jumpResp->getStatusCode());
+        $this->assertStringContainsString('exp_fontur_q2_1707', $jumpResp->getBody());
+        $this->assertStringContainsString('Contribución Parafiscal FONTUR 2026-Q2 (RNT #268781)', $jumpResp->getBody());
+
+        // 6. Settling 2026-Q3 on 1707 via HTMX clears the badge in the same response, and Overview banner disappears; reverting restores it
+        $settle1707Resp = $this->app->handle(
+            new Request(
+                method: 'POST',
+                uri: '/financial-report/parafiscal/2026-Q3/1707/settle',
+                post: [
+                    'csrf_token' => 'valid-csrf-token',
+                    'settled_amount' => '5000',
+                    'payment_date' => '2026-10-17',
+                    'current_property_id' => '1707',
+                    'current_tab' => 'legal',
+                ],
+                server: ['HTTP_HX_REQUEST' => 'true']
+            ),
+            $this->adminSession
+        );
+        $this->assertSame(200, $settle1707Resp->getStatusCode());
+        $this->assertStringNotContainsString('data-parafiscal-alert-badge=', $settle1707Resp->getBody());
+
+        $overviewClearResp = $this->app->handle(
+            new Request('GET', '/financial-report', query: ['tab' => 'overview', 'property_id' => '1707']),
+            $this->adminSession
+        );
+        $this->assertStringNotContainsString('data-parafiscal-alert-badge=', $overviewClearResp->getBody());
+        $this->assertStringNotContainsString('id="overview-parafiscal-alert-banner"', $overviewClearResp->getBody());
+
+        // 7. Dashboard Hub and Audit Log + Inspector Drawer deep-link parafiscal_settlement to /financial-report?tab=legal#fontur-parafiscal-section
+        $dashResp = $this->app->handle(new Request('GET', '/'), $this->adminSession);
+        $this->assertSame(200, $dashResp->getStatusCode());
+        $this->assertStringContainsString('href="/financial-report?tab=legal#fontur-parafiscal-section"', $dashResp->getBody());
+
+        $auditListResp = $this->app->handle(new Request('GET', '/audit-logs', query: ['action' => 'parafiscal_settled']), $this->adminSession);
+        $this->assertSame(200, $auditListResp->getStatusCode());
+        $this->assertStringContainsString('href="/financial-report?tab=legal#fontur-parafiscal-section"', $auditListResp->getBody());
+
+        $pfsAuditStmt = $this->pdo->query("SELECT id FROM admin_audit_logs WHERE entity_type = 'parafiscal_settlement' ORDER BY id DESC LIMIT 1");
+        $this->assertNotFalse($pfsAuditStmt);
+        $pfsAuditId = (int) $pfsAuditStmt->fetchColumn();
+        $this->assertGreaterThan(0, $pfsAuditId);
+        $drawerResp = $this->app->handle(
+            new Request('GET', "/audit-logs/{$pfsAuditId}", server: ['HTTP_HX_REQUEST' => 'true', 'HTTP_HX_TARGET' => 'drawer-container']),
+            $this->adminSession
+        );
+        $this->assertSame(200, $drawerResp->getStatusCode());
+        $this->assertStringContainsString('href="/financial-report?tab=legal#fontur-parafiscal-section"', $drawerResp->getBody());
+
+        // Reverting restores the WARNING badge immediately on Property 1707
+        $revert1707Resp = $this->app->handle(
+            new Request(
+                method: 'POST',
+                uri: '/financial-report/parafiscal/2026-Q3/1707/revert',
+                post: [
+                    'csrf_token' => 'valid-csrf-token',
+                    'current_property_id' => '1707',
+                    'current_tab' => 'legal',
+                ],
+                server: ['HTTP_HX_REQUEST' => 'true']
+            ),
+            $this->adminSession
+        );
+        $this->assertSame(200, $revert1707Resp->getStatusCode());
+        $this->assertStringContainsString('data-parafiscal-alert-badge="warning"', $revert1707Resp->getBody());
     }
 }

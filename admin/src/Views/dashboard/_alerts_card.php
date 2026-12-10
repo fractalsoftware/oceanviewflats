@@ -6,6 +6,7 @@
  * @var string $propertyId
  * @var string|null $csrfToken
  */
+use OceanViewFlats\Domain\Finance\ParafiscalPeriod;
 use OceanViewFlats\Domain\Reservation\Dashboard\AlertSeverity;
 use OceanViewFlats\Domain\Reservation\Dashboard\AlertType;
 
@@ -122,7 +123,7 @@ $csrfTokenValue = $csrfToken ?? '';
                             </a>
                         <?php elseif ($alert->type === AlertType::PENDING_PARAFISCAL_SETTLEMENT): ?>
                             <?php
-                            $parafiscalTargetUrl = (string) ($alert->actionPayload['target_url'] ?? '/financial-report#fontur-parafiscal-section');
+                            $parafiscalTargetUrl = (string) ($alert->actionPayload['target_url'] ?? ParafiscalPeriod::DEEP_LINK_URL);
                             ?>
                             <a href="<?= htmlspecialchars($parafiscalTargetUrl, ENT_QUOTES, 'UTF-8') ?>"
                                role="button"

@@ -119,7 +119,7 @@ $endEntry = min($total, $page * $per_page);
                                             <?= htmlspecialchars($entityId, ENT_QUOTES, 'UTF-8') ?>
                                         </a>
                                     <?php elseif ($isParafiscalSettlement): ?>
-                                        <a href="/financial-report#fontur-parafiscal-section"
+                                        <a href="<?= htmlspecialchars(\OceanViewFlats\Domain\Finance\ParafiscalPeriod::DEEP_LINK_URL, ENT_QUOTES, 'UTF-8') ?>"
                                            title="View FONTUR Parafiscal settlements in Financial Report"
                                            class="font-mono text-xs font-semibold text-indigo-600 hover:text-indigo-800 hover:underline">
                                             <?= htmlspecialchars($entityId, ENT_QUOTES, 'UTF-8') ?>

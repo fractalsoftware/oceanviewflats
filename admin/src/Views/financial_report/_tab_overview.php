@@ -5,7 +5,9 @@
  *
  * @var \OceanViewFlats\Domain\Finance\FinancialReportViewData $report
  * @var \OceanViewFlats\Domain\Finance\FinancialReportSlice $slice
+ * @var \OceanViewFlats\Domain\Finance\FinancialReportFilter $filterModel
  * @var array<string, string> $filters
+ * @var array{count: int, overdue_count: int, severity: ?\OceanViewFlats\Domain\Reservation\Dashboard\AlertSeverity, total_contribution: float} $pendingParafiscalAlert
  * @var string $unpricedAirbnbBannerHtml
  * @var string $channelNoticeBannerHtml
  */
@@ -13,6 +15,7 @@
 use OceanViewFlats\Admin\Views\FinancialCurrencyFormatter;
 use OceanViewFlats\Domain\Finance\BookingSourceGroup;
 use OceanViewFlats\Domain\Finance\ExpenseCategory;
+use OceanViewFlats\Domain\Reservation\Dashboard\AlertSeverity;
 
 $propertyFilter = (string) ($filters['property_id'] ?? 'all');
 $periodLabel = (string) ($filters['period_label'] ?? $slice->periodLabel);
@@ -28,7 +31,49 @@ $isChannelScoped = $report->isSingleChannelFiltered();
 $displayedNoi = $isChannelScoped ? $slice->allSourcesNoi : $slice->noi;
 $displayedNoiMarginPct = $isChannelScoped ? $slice->allSourcesNoiMarginPct : $slice->noiMarginPct;
 $displayedExpenseRatioPct = $isChannelScoped ? $slice->allSourcesExpenseRatioPct : $slice->expenseRatioPct;
+
+$pendingAlertCount = $pendingParafiscalAlert['count'];
+$pendingAlertSeverity = $pendingParafiscalAlert['severity'];
+$pendingAlertOverdue = $pendingParafiscalAlert['overdue_count'];
+$pendingAlertTotal = $pendingParafiscalAlert['total_contribution'];
+$legalTabUrl = '/financial-report?' . http_build_query($filterModel->queryParamsForTab('legal'));
 ?>
+
+<?php if ($pendingAlertCount > 0 && $pendingAlertSeverity !== null):
+    $isCriticalAlert = ($pendingAlertSeverity === AlertSeverity::CRITICAL);
+    $stripClasses = $isCriticalAlert
+        ? 'bg-rose-50 border-rose-200 text-rose-900'
+        : 'bg-amber-50 border-amber-200 text-amber-900';
+    $stripBadgeClasses = $isCriticalAlert ? 'bg-rose-600 text-white' : 'bg-amber-500 text-white';
+    $stripCtaClasses = $isCriticalAlert
+        ? 'bg-rose-600 hover:bg-rose-700 text-white'
+        : 'bg-amber-600 hover:bg-amber-700 text-white';
+    $stripSeverityAttr = $isCriticalAlert ? 'critical' : 'warning';
+?>
+    <div id="overview-parafiscal-alert-banner"
+         data-alert-severity="<?= htmlspecialchars($stripSeverityAttr, ENT_QUOTES, 'UTF-8') ?>"
+         class="rounded-xl border <?= $stripClasses ?> px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+        <div class="flex items-center flex-wrap gap-2">
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase <?= $stripBadgeClasses ?> shrink-0">
+                <?= $isCriticalAlert ? 'CRITICAL' : 'WARNING' ?>
+            </span>
+            <span class="font-bold">
+                <?= $pendingAlertCount ?> unsettled closed FONTUR Parafiscal <?= $pendingAlertCount === 1 ? 'declaration' : 'declarations' ?><?= $pendingAlertOverdue > 0 ? sprintf(' (%d overdue)', $pendingAlertOverdue) : '' ?>
+            </span>
+            <span class="tabular-nums opacity-90">
+                &middot; Assessed Total: <strong><?= FinancialCurrencyFormatter::formatCop($pendingAlertTotal) ?></strong>
+            </span>
+        </div>
+        <a href="<?= htmlspecialchars($legalTabUrl, ENT_QUOTES, 'UTF-8') ?>"
+           hx-get="<?= htmlspecialchars($legalTabUrl, ENT_QUOTES, 'UTF-8') ?>"
+           hx-target="#financial-report-content"
+           hx-swap="outerHTML"
+           hx-push-url="true"
+           class="inline-flex items-center px-3 py-1.5 rounded-lg text-[11px] font-semibold shadow-2xs transition shrink-0 cursor-pointer <?= $stripCtaClasses ?>">
+            Review &amp; Settle in Legal Contributions &rarr;
+        </a>
+    </div>
+<?php endif; ?>
 
 <?= $unpricedAirbnbBannerHtml ?>
 <?= $channelNoticeBannerHtml ?>

@@ -1317,7 +1317,7 @@ final class DashboardControllerTest extends TestCase
                 'taxable_base' => 4000000.0,
                 'calculated_amount' => 10000.0,
                 'due_date' => '2026-10-29',
-                'target_url' => '/financial-report#fontur-parafiscal-section',
+                'target_url' => '/financial-report?tab=legal#fontur-parafiscal-section',
             ]
         );
 
@@ -1366,7 +1366,7 @@ final class DashboardControllerTest extends TestCase
         $this->assertSame(200, $getResp->getStatusCode());
         $body = $getResp->getBody();
         $this->assertStringContainsString('Pending FONTUR Parafiscal Declaration: 2026-Q3 (Property 1606 · RNT #270413)', $body);
-        $this->assertStringContainsString('href="/financial-report#fontur-parafiscal-section"', $body);
+        $this->assertStringContainsString('href="/financial-report?tab=legal#fontur-parafiscal-section"', $body);
         $this->assertStringContainsString('Review &amp; Settle in Financial Report &rarr;', $body);
         $this->assertStringContainsString('name="alert_id" value="parafiscal_2026-Q3_1606"', $body);
         $this->assertStringContainsString('name="alert_type" value="pending_parafiscal_settlement"', $body);
