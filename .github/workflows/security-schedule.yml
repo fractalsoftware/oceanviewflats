@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   ci:
+    # Keep this display name aligned with ciJobPrefix in security-alert-issue below
     name: Scheduled CI & Security Audit
     uses: ./.github/workflows/ci.yml
     permissions:
@@ -63,12 +64,12 @@ jobs:
             const failedNonSecurityJobs = nonSecurityJobs.filter((job) => job.conclusion !== 'success');
 
             if (securityJob && securityJob.conclusion === 'success') {
-              const skippedReasons = failedNonSecurityJobs.map(
+              const ignoredNonSecurityFailures = failedNonSecurityJobs.map(
                 (job) => `${shortName(job)} (${formatOutcome(job)})`,
               );
               core.info(
                 `Security job succeeded; skipping security alert issue. Non-security CI failures: ${
-                  skippedReasons.length > 0 ? skippedReasons.join(', ') : 'none'
+                  ignoredNonSecurityFailures.length > 0 ? ignoredNonSecurityFailures.join(', ') : 'none'
                 }.`,
               );
               return;
