@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import vm from "node:vm";
 import {
 	getHeroImageSrcSet,
 	getHomePagePath,
 	HERO_IMAGE_SIZES,
 	HERO_RESPONSIVE_VARIANTS,
 	IMAGES,
+	PROPERTY_GALLERY_IMAGES,
 } from "../../src/constants/config";
 import { dict } from "../../src/i18n/dict";
 import type { Lang } from "../../src/types";
@@ -676,5 +678,337 @@ test("Committed 640w and 1024w hero WebP variants match dimensions/size constrai
 			!source.includes("-640w.webp") && !source.includes("-1024w.webp"),
 			`${relComponent} must not hardcode responsive WebP filenames inline`,
 		);
+	}
+});
+
+test("All 6 locale dictionaries maintain strict key parity and render localized gallery, lightbox, and checkout UI strings with zero English leakage on non-English Property pages (#378)", () => {
+	const enKeys = Object.keys(dict.en).sort();
+	for (const lang of LOCALES) {
+		const localeKeys = Object.keys(dict[lang]).sort();
+		assert.deepEqual(
+			localeKeys,
+			enKeys,
+			`dict.${lang} must have exact 1:1 key parity with dict.en`,
+		);
+		for (const key of enKeys) {
+			const val = dict[lang][key as keyof typeof dict.en];
+			assert.equal(
+				typeof val,
+				"string",
+				`dict.${lang}.${key} must be a string`,
+			);
+			assert.ok(val.trim().length > 0, `dict.${lang}.${key} must not be empty`);
+		}
+	}
+
+	const forbiddenNonEnglishLiterals = [
+		"Swipe thumbnails or click to open",
+		"Open photo ",
+		"Open the full-screen photo gallery slideshow",
+		"Photo Gallery Lightbox",
+		"Image -- of --",
+		'placeholder="John Doe"',
+		'placeholder="john@example.com"',
+	];
+
+	const properties = [
+		{ id: "Oceanview1707", dir: "Oceanview1707", propKey: "1707" as const },
+		{ id: "Oceanview1606", dir: "Oceanview1606", propKey: "1606" as const },
+	];
+
+	for (const property of properties) {
+		const galleryImages = PROPERTY_GALLERY_IMAGES[property.propKey];
+		for (const lang of LOCALES) {
+			const t = dict[lang];
+			const relPath = resolveDistFile(property.id, property.dir, lang);
+			const html = fs.readFileSync(path.join(DIST_DIR, relPath), "utf-8");
+
+			// 1. Mobile gallery swipe hint
+			assert.ok(
+				html.includes(`<span>${escapeHtmlAttr(t.gallerySwipeHint)}</span>`),
+				`${relPath} must render localized mobile gallery swipe hint "${t.gallerySwipeHint}"`,
+			);
+
+			// 2. Individual photo open controls (all 14 photos, covering desktop mosaic 1..5 and mobile slider 1..14)
+			for (let i = 0; i < galleryImages.length; i++) {
+				const alt = t[galleryImages[i].altKey];
+				const expectedLabel = t.galleryOpenPhotoAriaLabel
+					.split("{index}")
+					.join(String(i + 1))
+					.split("{alt}")
+					.join(alt);
+				assert.ok(
+					html.includes(`aria-label="${escapeHtmlAttr(expectedLabel)}"`),
+					`${relPath} photo ${i + 1} button must declare localized aria-label="${expectedLabel}"`,
+				);
+			}
+
+			// 3. Full-screen slideshow trigger (#btn-view-all-photos)
+			const viewAllTag = html.match(
+				/<button\b[^>]*id="btn-view-all-photos"[^>]*>/i,
+			);
+			assert.ok(viewAllTag, `${relPath} must render #btn-view-all-photos`);
+			assert.equal(
+				unescapeHtmlEntities(extractTagAttr(viewAllTag[0], "aria-label") ?? ""),
+				t.galleryOpenSlideshowAriaLabel,
+				`${relPath} #btn-view-all-photos must declare localized aria-label`,
+			);
+
+			// 4. Lightbox <dialog> accessible label
+			const dialogTag = html.match(/<dialog\b[^>]*id="lightbox-dialog"[^>]*>/i);
+			assert.ok(dialogTag, `${relPath} must render #lightbox-dialog`);
+			assert.equal(
+				unescapeHtmlEntities(extractTagAttr(dialogTag[0], "aria-label") ?? ""),
+				t.lightboxDialogAriaLabel,
+				`${relPath} #lightbox-dialog must declare localized aria-label`,
+			);
+
+			// 5. Initial lightbox counter markup
+			const expectedInitialCounter = t.imageCounter
+				.split("{current}")
+				.join("--")
+				.split("{total}")
+				.join("--");
+			const counterMatch = html.match(
+				/<span\b[^>]*id="lightbox-counter"[^>]*>([\s\S]*?)<\/span>/i,
+			);
+			assert.ok(counterMatch, `${relPath} must render #lightbox-counter`);
+			assert.equal(
+				unescapeHtmlEntities(counterMatch[1]).trim(),
+				expectedInitialCounter,
+				`${relPath} #lightbox-counter initial text must match localized imageCounter template`,
+			);
+
+			// 6. Culturally localized checkout name and email placeholders
+			const nameInputTag = html.match(
+				/<input\b[^>]*id="booking-guest-name"[^>]*>/i,
+			);
+			const emailInputTag = html.match(
+				/<input\b[^>]*id="booking-guest-email"[^>]*>/i,
+			);
+			assert.ok(
+				nameInputTag && emailInputTag,
+				`${relPath} must render #booking-guest-name and #booking-guest-email`,
+			);
+			assert.equal(
+				unescapeHtmlEntities(
+					extractTagAttr(nameInputTag[0], "placeholder") ?? "",
+				),
+				t.dbPlaceholderName,
+				`${relPath} #booking-guest-name placeholder must be localized`,
+			);
+			assert.equal(
+				unescapeHtmlEntities(
+					extractTagAttr(emailInputTag[0], "placeholder") ?? "",
+				),
+				t.dbPlaceholderEmail,
+				`${relPath} #booking-guest-email placeholder must be localized`,
+			);
+
+			// 7. Localized #ovf-page-config lightbox counter & announcer templates
+			const pageConfigMatch = html.match(
+				/<script id="ovf-page-config" type="application\/json">([\s\S]*?)<\/script>/,
+			);
+			assert.ok(pageConfigMatch, `${relPath} must embed #ovf-page-config`);
+			const parsedConfig = JSON.parse(pageConfigMatch[1]) as {
+				lang: string;
+				i18n: Record<string, string>;
+			};
+			assert.equal(parsedConfig.lang, lang);
+			assert.equal(
+				parsedConfig.i18n.imageCounter,
+				t.imageCounter,
+				`${relPath} #ovf-page-config must expose localized imageCounter template`,
+			);
+			assert.ok(
+				parsedConfig.i18n.imageCounter.includes("{current}") &&
+					parsedConfig.i18n.imageCounter.includes("{total}"),
+				`${relPath} imageCounter template must include {current} and {total} tokens`,
+			);
+			assert.equal(
+				parsedConfig.i18n.lightboxAnnounceFormat,
+				t.lightboxAnnounceFormat,
+				`${relPath} #ovf-page-config must expose localized lightboxAnnounceFormat template`,
+			);
+
+			// 8. Non-English Property pages must leak ZERO hardcoded English literals
+			if (lang !== "en") {
+				for (const forbidden of forbiddenNonEnglishLiterals) {
+					assert.ok(
+						!html.includes(forbidden),
+						`${relPath} (${lang}) leaked hardcoded English literal: ${forbidden}`,
+					);
+				}
+			}
+		}
+	}
+});
+
+test("lightbox.js dynamically updates #lightbox-counter and #lightbox-announcer via ADR 0010 #ovf-page-config and window.t() across all 6 locales (#378)", () => {
+	const pageConfigCode = fs.readFileSync(
+		path.join(PUBLIC_DIR, "js", "page-config.js"),
+		"utf-8",
+	);
+	const lightboxCode = fs.readFileSync(
+		path.join(PUBLIC_DIR, "js", "lightbox.js"),
+		"utf-8",
+	);
+
+	type Listener = (event?: Record<string, unknown>) => void;
+	const createNode = (attrs: Record<string, string> = {}) => {
+		const listeners: Record<string, Listener[]> = {};
+		return {
+			attrs,
+			src: "",
+			alt: "",
+			textContent: "",
+			onload: null as (() => void) | null,
+			classList: {
+				add: () => {},
+				remove: () => {},
+				contains: () => false,
+			},
+			getAttribute: (name: string) => attrs[name] ?? null,
+			addEventListener: (evt: string, fn: Listener) => {
+				listeners[evt] = listeners[evt] || [];
+				listeners[evt].push(fn);
+			},
+			dispatch: (evt: string, payload: Record<string, unknown> = {}) => {
+				for (const fn of listeners[evt] ?? []) {
+					fn({ preventDefault: () => {}, ...payload });
+				}
+			},
+			focus: () => {},
+			showModal: () => {},
+			close: () => {},
+			querySelectorAll: () => [],
+		};
+	};
+
+	const galleryImages = PROPERTY_GALLERY_IMAGES["1707"];
+
+	for (const lang of LOCALES) {
+		const t = dict[lang];
+		const relPath = resolveDistFile("Oceanview1707", "Oceanview1707", lang);
+		const html = fs.readFileSync(path.join(DIST_DIR, relPath), "utf-8");
+		const pageConfigMatch = html.match(
+			/<script id="ovf-page-config" type="application\/json">([\s\S]*?)<\/script>/,
+		);
+		assert.ok(pageConfigMatch, `${relPath} must embed #ovf-page-config`);
+
+		const triggers = galleryImages.map((img, idx) =>
+			createNode({
+				"data-index": String(idx),
+				"data-src": `../${img.src}`,
+				"data-alt": t[img.altKey],
+				"data-caption": t[img.altKey],
+			}),
+		);
+
+		const dialog = createNode();
+		const btnViewAll = createNode();
+		const imgActive = createNode();
+		const txtCounter = createNode();
+		const txtCaption = createNode();
+		const btnClose = createNode();
+		const btnPrev = createNode();
+		const btnNext = createNode();
+		const announcer = createNode();
+		const configEl = { textContent: pageConfigMatch[1] };
+
+		const elementsById: Record<string, unknown> = {
+			"ovf-page-config": configEl,
+			"lightbox-dialog": dialog,
+			"btn-view-all-photos": btnViewAll,
+			"lightbox-active-img": imgActive,
+			"lightbox-counter": txtCounter,
+			"lightbox-caption": txtCaption,
+			"lightbox-close": btnClose,
+			"lightbox-prev": btnPrev,
+			"lightbox-next": btnNext,
+			"lightbox-announcer": announcer,
+		};
+
+		const docListeners: Record<string, Listener[]> = {};
+		const doc = {
+			documentElement: { lang },
+			body: { style: { overflow: "" } },
+			activeElement: null,
+			getElementById: (id: string) => elementsById[id] ?? null,
+			querySelectorAll: (selector: string) =>
+				selector === ".gallery-trigger" ? triggers : [],
+			addEventListener: (evt: string, fn: Listener) => {
+				docListeners[evt] = docListeners[evt] || [];
+				docListeners[evt].push(fn);
+			},
+		};
+
+		const sandboxWindow: Record<string, unknown> = {
+			location: {
+				pathname: `/Oceanview1707/${lang === "en" ? "" : `${lang}.html`}`,
+			},
+		};
+		const sandbox = vm.createContext({
+			window: sandboxWindow,
+			document: doc,
+			console,
+			setTimeout: (fn: () => void) => {
+				fn();
+				return 0;
+			},
+		});
+		sandboxWindow.window = sandboxWindow;
+
+		vm.runInContext(pageConfigCode, sandbox);
+		vm.runInContext(lightboxCode, sandbox);
+		for (const fn of docListeners.DOMContentLoaded ?? []) {
+			fn();
+		}
+
+		// Open photo 1 (index 0)
+		triggers[0].dispatch("click");
+		const expectedCounter1 = t.imageCounter
+			.split("{current}")
+			.join("1")
+			.split("{total}")
+			.join(String(galleryImages.length));
+		const expectedAnnounce1 = t.lightboxAnnounceFormat
+			.split("{current}")
+			.join("1")
+			.split("{total}")
+			.join(String(galleryImages.length))
+			.split("{caption}")
+			.join(t[galleryImages[0].altKey]);
+		assert.equal(
+			txtCounter.textContent,
+			expectedCounter1,
+			`lightbox.js (${lang}) must format photo 1 counter via window.t()`,
+		);
+		assert.equal(
+			announcer.textContent,
+			expectedAnnounce1,
+			`lightbox.js (${lang}) must format photo 1 announcer via window.t()`,
+		);
+
+		// Navigate to photo 2 via #lightbox-next
+		btnNext.dispatch("click");
+		const expectedCounter2 = t.imageCounter
+			.split("{current}")
+			.join("2")
+			.split("{total}")
+			.join(String(galleryImages.length));
+		assert.equal(
+			txtCounter.textContent,
+			expectedCounter2,
+			`lightbox.js (${lang}) must update counter dynamically on next navigation`,
+		);
+
+		if (lang !== "en") {
+			assert.notEqual(
+				txtCounter.textContent,
+				`Image 2 of ${galleryImages.length}`,
+				`lightbox.js (${lang}) must never fall back to English counter text`,
+			);
+		}
 	}
 });

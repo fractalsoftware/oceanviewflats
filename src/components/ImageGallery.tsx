@@ -23,6 +23,19 @@ export const ImageGallery = ({
 }: ImageGalleryProps) => {
 	const t = dict[lang];
 
+	const formatOpenPhotoAriaLabel = (index: number, alt: string) =>
+		t.galleryOpenPhotoAriaLabel
+			.split("{index}")
+			.join(String(index))
+			.split("{alt}")
+			.join(alt);
+
+	const initialLightboxCounter = t.imageCounter
+		.split("{current}")
+		.join("--")
+		.split("{total}")
+		.join("--");
+
 	// Configure images from centralized PROPERTY_GALLERY_IMAGES (14 items each)
 	const images = PROPERTY_GALLERY_IMAGES[property].map((img) => ({
 		...img,
@@ -74,7 +87,7 @@ export const ImageGallery = ({
 					{/* Swipe Indicator for Mobile */}
 					<div className="flex md:hidden items-center space-x-1.5 mt-4 text-xs font-medium text-slate-500 animate-pulse">
 						<Sparkles className={`w-3.5 h-3.5 ${theme.primaryIcon}`} />
-						<span>Swipe thumbnails or click to open</span>
+						<span>{t.gallerySwipeHint}</span>
 					</div>
 				</div>
 
@@ -89,7 +102,7 @@ export const ImageGallery = ({
 							data-src={`${assetPrefix}${images[0].src}`}
 							data-alt={images[0].alt}
 							data-caption={images[0].caption}
-							aria-label={`Open photo 1: ${images[0].alt}`}
+							aria-label={formatOpenPhotoAriaLabel(1, images[0].alt)}
 						>
 							<img
 								src={`${assetPrefix}${images[0].thumb}`}
@@ -110,7 +123,7 @@ export const ImageGallery = ({
 							data-src={`${assetPrefix}${images[1].src}`}
 							data-alt={images[1].alt}
 							data-caption={images[1].caption}
-							aria-label={`Open photo 2: ${images[1].alt}`}
+							aria-label={formatOpenPhotoAriaLabel(2, images[1].alt)}
 						>
 							<img
 								src={`${assetPrefix}${images[1].thumb}`}
@@ -131,7 +144,7 @@ export const ImageGallery = ({
 							data-src={`${assetPrefix}${images[2].src}`}
 							data-alt={images[2].alt}
 							data-caption={images[2].caption}
-							aria-label={`Open photo 3: ${images[2].alt}`}
+							aria-label={formatOpenPhotoAriaLabel(3, images[2].alt)}
 						>
 							<img
 								src={`${assetPrefix}${images[2].thumb}`}
@@ -152,7 +165,7 @@ export const ImageGallery = ({
 							data-src={`${assetPrefix}${images[3].src}`}
 							data-alt={images[3].alt}
 							data-caption={images[3].caption}
-							aria-label={`Open photo 4: ${images[3].alt}`}
+							aria-label={formatOpenPhotoAriaLabel(4, images[3].alt)}
 						>
 							<img
 								src={`${assetPrefix}${images[3].thumb}`}
@@ -173,7 +186,7 @@ export const ImageGallery = ({
 							data-src={`${assetPrefix}${images[4].src}`}
 							data-alt={images[4].alt}
 							data-caption={images[4].caption}
-							aria-label={`Open photo 5: ${images[4].alt}`}
+							aria-label={formatOpenPhotoAriaLabel(5, images[4].alt)}
 						>
 							<img
 								src={`${assetPrefix}${images[4].thumb}`}
@@ -191,7 +204,7 @@ export const ImageGallery = ({
 						<button
 							id="btn-view-all-photos"
 							className="absolute bottom-4 right-4 bg-white/95 hover:bg-white text-slate-800 text-xs md:text-sm font-bold py-2.5 px-4 rounded-xl shadow-lg border border-slate-200/60 flex items-center space-x-2 transition-all cursor-pointer z-10 hover:scale-[1.02] active:scale-[0.98] backdrop-blur-md outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2"
-							aria-label="Open the full-screen photo gallery slideshow"
+							aria-label={t.galleryOpenSlideshowAriaLabel}
 						>
 							<LayoutGrid className="w-4 h-4 text-slate-700" />
 							<span>{t.viewAllPhotos}</span>
@@ -208,7 +221,7 @@ export const ImageGallery = ({
 								data-src={`${assetPrefix}${img.src}`}
 								data-alt={img.alt}
 								data-caption={img.caption}
-								aria-label={`Open photo ${index + 1}: ${img.alt}`}
+								aria-label={formatOpenPhotoAriaLabel(index + 1, img.alt)}
 							>
 								<img
 									src={`${assetPrefix}${img.thumb}`}
@@ -242,7 +255,7 @@ export const ImageGallery = ({
 				className="fixed inset-0 w-full h-full m-0 max-w-none max-h-none bg-black/98 text-white flex flex-col z-50 overflow-hidden outline-none opacity-0 pointer-events-none transition-all duration-300 backdrop:bg-black/98"
 				aria-modal="true"
 				role="dialog"
-				aria-label="Photo Gallery Lightbox"
+				aria-label={t.lightboxDialogAriaLabel}
 			>
 				{/* Visually Hidden Screen Reader Announcements (ARIA Live Region) */}
 				<div
@@ -258,7 +271,7 @@ export const ImageGallery = ({
 							id="lightbox-counter"
 							className="text-xs md:text-sm font-semibold tracking-wider text-slate-400"
 						>
-							Image -- of --
+							{initialLightboxCounter}
 						</span>
 					</div>
 					<button

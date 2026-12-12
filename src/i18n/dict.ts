@@ -846,6 +846,14 @@ export const dict = {
 		homeHostOwnerBadge: "Owner & Local Host",
 		homeCompareCta1707: "Check Dates for Oceanview 1707",
 		homeCompareCta1606: "Check Dates for Oceanview 1606",
+		// #378 localized gallery, lightbox, and checkout UI strings
+		gallerySwipeHint: "Swipe thumbnails or click to open",
+		galleryOpenPhotoAriaLabel: "Open photo {index}: {alt}",
+		galleryOpenSlideshowAriaLabel:
+			"Open the full-screen photo gallery slideshow",
+		lightboxDialogAriaLabel: "Photo Gallery Lightbox",
+		dbPlaceholderName: "John Doe",
+		dbPlaceholderEmail: "john@example.com",
 	},
 	es: {
 		seoHomeTitle: "Playa Salguero, Santa Marta Frente al Mar | OceanViewFlats",
@@ -1714,6 +1722,14 @@ export const dict = {
 		homeHostOwnerBadge: "Propietario y Anfitrión Local",
 		homeCompareCta1707: "Ver Fechas en Oceanview 1707",
 		homeCompareCta1606: "Ver Fechas en Oceanview 1606",
+		// #378 localized gallery, lightbox, and checkout UI strings
+		gallerySwipeHint: "Desliza las miniaturas o toca para abrir",
+		galleryOpenPhotoAriaLabel: "Abrir foto {index}: {alt}",
+		galleryOpenSlideshowAriaLabel:
+			"Abrir la galería de fotos en pantalla completa",
+		lightboxDialogAriaLabel: "Visor de galería de fotos",
+		dbPlaceholderName: "Juan Pérez",
+		dbPlaceholderEmail: "juan@example.com",
 	},
 	fr: {
 		seoHomeTitle: "Playa Salguero, Santa Marta Bord de Mer | OceanViewFlats",
@@ -2594,6 +2610,13 @@ export const dict = {
 		homeHostOwnerBadge: "Propriétaire & Hôte Local",
 		homeCompareCta1707: "Voir les Dates — Oceanview 1707",
 		homeCompareCta1606: "Voir les Dates — Oceanview 1606",
+		// #378 localized gallery, lightbox, and checkout UI strings
+		gallerySwipeHint: "Faites défiler les miniatures ou cliquez pour ouvrir",
+		galleryOpenPhotoAriaLabel: "Ouvrir la photo {index} : {alt}",
+		galleryOpenSlideshowAriaLabel: "Ouvrir le diaporama photo en plein écran",
+		lightboxDialogAriaLabel: "Visionneuse de la galerie photo",
+		dbPlaceholderName: "Jean Dupont",
+		dbPlaceholderEmail: "jean@example.com",
 	},
 	it: {
 		seoHomeTitle: "Playa Salguero, Santa Marta Fronte Mare | OceanViewFlats",
@@ -3460,6 +3483,14 @@ export const dict = {
 		homeHostOwnerBadge: "Proprietario e Host Locale",
 		homeCompareCta1707: "Verifica Date — Oceanview 1707",
 		homeCompareCta1606: "Verifica Date — Oceanview 1606",
+		// #378 localized gallery, lightbox, and checkout UI strings
+		gallerySwipeHint: "Scorri le miniature o tocca per aprire",
+		galleryOpenPhotoAriaLabel: "Apri foto {index}: {alt}",
+		galleryOpenSlideshowAriaLabel:
+			"Apri la galleria fotografica a schermo intero",
+		lightboxDialogAriaLabel: "Visualizzatore galleria fotografica",
+		dbPlaceholderName: "Mario Rossi",
+		dbPlaceholderEmail: "mario@example.com",
 	},
 	de: {
 		seoHomeTitle: "Playa Salguero, Santa Marta am Meer | OceanViewFlats",
@@ -4336,6 +4367,13 @@ export const dict = {
 		homeHostOwnerBadge: "Eigentümer & Lokaler Gastgeber",
 		homeCompareCta1707: "Termine prüfen — Oceanview 1707",
 		homeCompareCta1606: "Termine prüfen — Oceanview 1606",
+		// #378 localized gallery, lightbox, and checkout UI strings
+		gallerySwipeHint: "Miniaturen wischen oder zum Öffnen tippen",
+		galleryOpenPhotoAriaLabel: "Foto {index} öffnen: {alt}",
+		galleryOpenSlideshowAriaLabel: "Vollbild-Fotogalerie öffnen",
+		lightboxDialogAriaLabel: "Fotogalerie-Ansicht",
+		dbPlaceholderName: "Max Mustermann",
+		dbPlaceholderEmail: "max@example.com",
 	},
 	ja: {
 		seoHomeTitle: "サンタマルタ・プラヤサルグエロ海辺滞在 | OceanViewFlats",
@@ -5193,6 +5231,13 @@ export const dict = {
 		homeHostOwnerBadge: "オーナー兼現地ホスト",
 		homeCompareCta1707: "Oceanview 1707 の空室を確認",
 		homeCompareCta1606: "Oceanview 1606 の空室を確認",
+		// #378 localized gallery, lightbox, and checkout UI strings
+		gallerySwipeHint: "サムネイルをスワイプまたはタップして開く",
+		galleryOpenPhotoAriaLabel: "写真 {index} を開く: {alt}",
+		galleryOpenSlideshowAriaLabel: "フルスクリーン写真ギャラリーを開く",
+		lightboxDialogAriaLabel: "写真ギャラリービューアー",
+		dbPlaceholderName: "山田 太郎",
+		dbPlaceholderEmail: "taro@example.com",
 	},
 };
 
