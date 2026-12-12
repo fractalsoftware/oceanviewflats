@@ -89,7 +89,8 @@ export function getTodayCotDateString(now: Date = new Date()): string {
 }
 
 /**
- * Synchronizes query parameters onto `#lang-toggle-group` locale switcher anchors.
+ * Synchronizes query parameters onto `#lang-toggle-group` and `#footer-lang-switcher`
+ * locale switcher anchors.
  * When `replaceExisting` is true, replaces any prior query string on each anchor.
  */
 export function syncLanguageSwitcherQuery(
@@ -97,36 +98,36 @@ export function syncLanguageSwitcherQuery(
 	options: { replaceExisting?: boolean } = {},
 ): void {
 	if (!queryString || typeof document === "undefined") return;
-	const langToggleGroup = document.getElementById("lang-toggle-group");
-	if (
-		!langToggleGroup ||
-		typeof langToggleGroup.querySelectorAll !== "function"
-	) {
-		return;
-	}
+	const switcherIds = ["lang-toggle-group", "footer-lang-switcher"] as const;
 	const normalizedQuery = queryString.startsWith("?")
 		? queryString
 		: `?${queryString}`;
-	const langLinks = langToggleGroup.querySelectorAll("a");
-	langLinks.forEach((node) => {
-		const link = node as HTMLAnchorElement;
-		const rawHref = link.getAttribute("href") || link.href || "";
-		if (
-			!rawHref ||
-			/^\s*(?:javascript|data|vbscript):/i.test(rawHref) ||
-			rawHref.startsWith("//")
-		) {
-			return;
+	for (const id of switcherIds) {
+		const container = document.getElementById(id);
+		if (!container || typeof container.querySelectorAll !== "function") {
+			continue;
 		}
-		if (!options.replaceExisting && rawHref.includes("?")) {
-			return;
-		}
-		const baseHref = rawHref.split("?")[0];
-		if (!baseHref) return;
-		const nextHref = `${baseHref}${normalizedQuery}`;
-		link.setAttribute("href", nextHref);
-		if ("href" in link) {
-			link.href = nextHref;
-		}
-	});
+		const langLinks = container.querySelectorAll("a");
+		langLinks.forEach((node) => {
+			const link = node as HTMLAnchorElement;
+			const rawHref = link.getAttribute("href") || link.href || "";
+			if (
+				!rawHref ||
+				/^\s*(?:javascript|data|vbscript):/i.test(rawHref) ||
+				rawHref.startsWith("//")
+			) {
+				return;
+			}
+			if (!options.replaceExisting && rawHref.includes("?")) {
+				return;
+			}
+			const baseHref = rawHref.split("?")[0];
+			if (!baseHref) return;
+			const nextHref = `${baseHref}${normalizedQuery}`;
+			link.setAttribute("href", nextHref);
+			if ("href" in link) {
+				link.href = nextHref;
+			}
+		});
+	}
 }

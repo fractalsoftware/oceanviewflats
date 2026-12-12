@@ -385,6 +385,30 @@ export const getOceanview1606Path = (
 	assetPrefix = "./",
 ): string => getPropertyPagePath("1606", lang, assetPrefix);
 
+export interface SiteLocaleOption {
+	readonly code: Lang;
+	readonly label: string;
+}
+
+export const SITE_LOCALE_OPTIONS: readonly SiteLocaleOption[] = [
+	{ code: "en", label: "English" },
+	{ code: "es", label: "Español" },
+	{ code: "fr", label: "Français" },
+	{ code: "it", label: "Italiano" },
+	{ code: "de", label: "Deutsch" },
+	{ code: "ja", label: "日本語" },
+] as const;
+
+export const getFooterLocaleHref = (
+	targetLang: Lang,
+	options: { is404?: boolean } = {},
+): string => {
+	if (options.is404) {
+		return targetLang === "en" ? "/404.html" : `/404/${targetLang}.html`;
+	}
+	return targetLang === "en" ? "./" : `${targetLang}.html`;
+};
+
 export interface HomeFaqItemConfig {
 	id: string;
 	qKey: "faqQ1" | "faqQ2" | "faqQ3" | "faqQ4" | "faqQ5" | "faqQ6";

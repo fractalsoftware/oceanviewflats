@@ -1,10 +1,13 @@
+import { Globe } from "lucide-react";
 import React from "react";
 import {
 	getContactPagePath,
 	getDestinationGuidePath,
 	getDestinationGuidesHubPath,
+	getFooterLocaleHref,
 	getPrivacyPolicyPath,
 	getPropertyPagePath,
+	SITE_LOCALE_OPTIONS,
 } from "../constants/config";
 import { CHROME_THEME } from "../constants/theme";
 import { DESTINATION_GUIDES } from "../i18n/destinationGuides";
@@ -16,11 +19,13 @@ export const Footer = ({
 	assetPrefix = "../",
 	currentPage,
 	currentGuideSlug,
+	is404 = false,
 }: {
 	lang: Lang;
 	assetPrefix?: string;
 	currentPage?: ActiveNavPage;
 	currentGuideSlug?: string;
+	is404?: boolean;
 }) => {
 	const t = dict[lang];
 	const property1707Href = getPropertyPagePath("1707", lang, assetPrefix);
@@ -138,6 +143,30 @@ export const Footer = ({
 						<p className={CHROME_THEME.footerHostText}>{t.footer}</p>
 					</div>
 				</div>
+
+				<nav
+					id="footer-lang-switcher"
+					aria-label={t.navLangAriaLabel}
+					className={CHROME_THEME.footerLangNav}
+				>
+					<Globe className={CHROME_THEME.footerLangIcon} aria-hidden="true" />
+					<ul className={CHROME_THEME.footerLangList}>
+						{SITE_LOCALE_OPTIONS.map((locale) => (
+							<li key={locale.code}>
+								<a
+									href={getFooterLocaleHref(locale.code, { is404 })}
+									hrefLang={locale.code}
+									lang={locale.code}
+									data-lang-target={locale.code}
+									aria-current={locale.code === lang ? "page" : undefined}
+									className={CHROME_THEME.footerLangLink}
+								>
+									{locale.label}
+								</a>
+							</li>
+						))}
+					</ul>
+				</nav>
 
 				<div className={CHROME_THEME.footerBottom}>
 					<div className={CHROME_THEME.footerBrandRow}>
