@@ -154,6 +154,36 @@ const extractVisibleBreadcrumbLabels = (
 	);
 };
 
+const collectNodesByType = (
+	root: unknown,
+	type: string,
+): Record<string, unknown>[] => {
+	const found: Record<string, unknown>[] = [];
+	const visit = (value: unknown): void => {
+		if (Array.isArray(value)) {
+			for (const entry of value) {
+				visit(entry);
+			}
+			return;
+		}
+		if (value !== null && typeof value === "object") {
+			const record = value as Record<string, unknown>;
+			const nodeType = record["@type"];
+			if (
+				nodeType === type ||
+				(Array.isArray(nodeType) && nodeType.includes(type))
+			) {
+				found.push(record);
+			}
+			for (const child of Object.values(record)) {
+				visit(child);
+			}
+		}
+	};
+	visit(root);
+	return found;
+};
+
 const resolveRelativeTarget = (
 	htmlRelPath: string,
 	rawRef: string,
@@ -405,7 +435,15 @@ test("#312 all 30 /santa-marta/ pages (hub + 4 pillars × 6 locales) compile wit
 			const rawLd = ldMatch[1];
 			assert.ok(!rawLd.includes("USD"), `${relPath} JSON-LD must not emit USD`);
 
-			const graph = JSON.parse(rawLd)["@graph"] as Record<string, unknown>[];
+			const parsedLd = JSON.parse(rawLd) as {
+				"@graph": Record<string, unknown>[];
+			};
+			assert.equal(
+				collectNodesByType(parsedLd, "VacationRental").length,
+				0,
+				`${relPath} JSON-LD must contain zero @type="VacationRental" nodes`,
+			);
+			const graph = parsedLd["@graph"];
 			const breadcrumbList = graph.find(
 				(n) => n["@type"] === "BreadcrumbList",
 			) as { itemListElement: { name: string; item: string }[] } | undefined;
@@ -482,7 +520,10 @@ test("#312 all 30 /santa-marta/ pages (hub + 4 pillars × 6 locales) compile wit
 					localeContent.breadcrumbLabel,
 				]);
 
-				// Article + FAQPage JSON-LD assertions
+				// WebPage + Article + Person (#host) + FAQPage JSON-LD assertions (#312, #372)
+				const webPageNode = graph.find((n) => n["@type"] === "WebPage") as
+					| { "@id": string; url: string; inLanguage: string }
+					| undefined;
 				const articleNode = graph.find((n) => n["@type"] === "Article") as
 					| {
 							headline: string;
@@ -491,18 +532,61 @@ test("#312 all 30 /santa-marta/ pages (hub + 4 pillars × 6 locales) compile wit
 							dateModified: string;
 							author: { "@id": string };
 							publisher: { "@id": string };
+							about: Record<string, unknown>[];
+							mentions: Record<string, unknown>[];
 					  }
+					| undefined;
+				const hostNode = graph.find((n) => n["@type"] === "Person") as
+					| { "@id": string }
 					| undefined;
 				const faqNode = graph.find((n) => n["@type"] === "FAQPage") as
 					| { mainEntity: { name: string; acceptedAnswer: { text: string } }[] }
 					| undefined;
+				assert.ok(webPageNode, `${relPath} must emit WebPage node`);
+				assert.equal(webPageNode["@id"], `${expectedCanonical}#webpage`);
+				assert.equal(webPageNode.url, expectedCanonical);
+				assert.equal(webPageNode.inLanguage, lang);
 				assert.ok(articleNode, `${relPath} must emit Article node`);
+				assert.ok(hostNode, `${relPath} must emit Person (#host) node`);
+				assert.equal(hostNode["@id"], `${BASE_URL}/#host`);
 				assert.ok(faqNode, `${relPath} must emit FAQPage node`);
 				assert.equal(articleNode.inLanguage, lang);
 				assert.equal(articleNode.datePublished, guide.datePublished);
 				assert.equal(articleNode.dateModified, guide.dateModified);
 				assert.equal(articleNode.author["@id"], `${BASE_URL}/#host`);
 				assert.equal(articleNode.publisher["@id"], `${BASE_URL}/#business`);
+
+				const expectedAbout = [
+					{ "@id": `${BASE_URL}/#business` },
+					...guide.relatedProperties.map((propId) => {
+						const pagePath =
+							propId === "1707" ? "Oceanview1707" : "Oceanview1606";
+						return { "@id": `${BASE_URL}/${pagePath}/#rental` };
+					}),
+				];
+				assert.deepEqual(
+					articleNode.about,
+					expectedAbout,
+					`${relPath} Article.about must reference #business and bare #rental @id-only objects without @type`,
+				);
+
+				const expectedMentions = guide.relatedProperties.map((propId) => {
+					const pagePath =
+						propId === "1707" ? "Oceanview1707" : "Oceanview1606";
+					const propertyUrl = getCanonicalUrl(BASE_URL, pagePath, lang);
+					return {
+						"@type": "WebPage",
+						"@id": `${propertyUrl}#webpage`,
+						name: `OceanViewFlats ${propId}`,
+						url: propertyUrl,
+					};
+				});
+				assert.deepEqual(
+					articleNode.mentions,
+					expectedMentions,
+					`${relPath} Article.mentions must emit canonical Property WebPage nodes matching each related Property #webpage @id, url, and name`,
+				);
+
 				assert.equal(
 					faqNode.mainEntity.length,
 					localeContent.faqs.length,

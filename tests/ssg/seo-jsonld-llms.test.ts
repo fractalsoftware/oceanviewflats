@@ -276,6 +276,48 @@ test("#303 every public page across all 6 locales emits valid localized @graph J
 	}
 });
 
+test("#372 every non-leaf public page (/, /santa-marta/, all 4 /santa-marta/*/, /contact/, /privacy/) emits zero @type VacationRental nodes anywhere in its parsed JSON-LD graph across all 6 locales", () => {
+	const nonLeafPublicPages = PUBLIC_PAGES.filter(
+		(p) => p.id !== "Oceanview1707" && p.id !== "Oceanview1606",
+	);
+
+	const expectedNonLeafPaths = [
+		"",
+		"santa-marta",
+		...DESTINATION_GUIDES.map((guide) => `santa-marta/${guide.slug}`),
+		"contact",
+		"privacy",
+	].sort();
+
+	assert.deepEqual(
+		nonLeafPublicPages.map((p) => p.path).sort(),
+		expectedNonLeafPaths,
+		"Non-leaf public page set must cover /, /santa-marta/, all 4 /santa-marta/*/, /contact/, and /privacy/",
+	);
+
+	let checkedPageCount = 0;
+	for (const page of nonLeafPublicPages) {
+		for (const lang of LANGUAGES) {
+			const label = `${page.id} (${lang})`;
+			const html = readCompiledHtml(page.filename(lang));
+			const parsed = parseJsonLdGraph(html, label);
+			const vacationRentalNodes = collectNodesByType(parsed, "VacationRental");
+			assert.equal(
+				vacationRentalNodes.length,
+				0,
+				`${label} JSON-LD graph must contain zero @type="VacationRental" nodes, found ${vacationRentalNodes.length}`,
+			);
+			checkedPageCount += 1;
+		}
+	}
+
+	assert.equal(
+		checkedPageCount,
+		expectedNonLeafPaths.length * LANGUAGES.length,
+		"Must verify every non-leaf public page across all 6 locales",
+	);
+});
+
 test("#303 #371 homepage JSON-LD @graph connects WebSite, WebPage, LodgingBusiness, #properties ItemList, Person (#host), RNT credentials, COP priceRange & FAQPage with zero VacationRental nodes across all 6 locales", () => {
 	const homePage = pages.find((p) => p.id === "home");
 	assert.ok(homePage);
