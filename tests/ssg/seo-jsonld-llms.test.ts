@@ -93,6 +93,33 @@ const findNodeByType = (
 	return node;
 };
 
+const collectNodesByType = (root: unknown, type: string): JsonLdNode[] => {
+	const found: JsonLdNode[] = [];
+	const visit = (value: unknown): void => {
+		if (Array.isArray(value)) {
+			for (const entry of value) {
+				visit(entry);
+			}
+			return;
+		}
+		if (value !== null && typeof value === "object") {
+			const record = value as JsonLdNode;
+			const nodeType = record["@type"];
+			if (
+				nodeType === type ||
+				(Array.isArray(nodeType) && nodeType.includes(type))
+			) {
+				found.push(record);
+			}
+			for (const child of Object.values(record)) {
+				visit(child);
+			}
+		}
+	};
+	visit(root);
+	return found;
+};
+
 const HTML_ENTITY_MAP: Record<string, string> = {
 	"&#x27;": "'",
 	"&#39;": "'",
@@ -249,7 +276,7 @@ test("#303 every public page across all 6 locales emits valid localized @graph J
 	}
 });
 
-test("#303 homepage JSON-LD @graph connects WebSite, LodgingBusiness, Person (#host), both VacationRentals, RNT credentials, COP priceRange & FAQPage across all 6 locales", () => {
+test("#303 #371 homepage JSON-LD @graph connects WebSite, WebPage, LodgingBusiness, #properties ItemList, Person (#host), RNT credentials, COP priceRange & FAQPage with zero VacationRental nodes across all 6 locales", () => {
 	const homePage = pages.find((p) => p.id === "home");
 	assert.ok(homePage);
 
@@ -259,11 +286,19 @@ test("#303 homepage JSON-LD @graph connects WebSite, LodgingBusiness, Person (#h
 		const label = `home (${lang})`;
 		const t = dict[lang];
 		const homeUrl = getCanonicalUrl(BASE_URL, "", lang);
+		const url1707 = getCanonicalUrl(BASE_URL, "Oceanview1707", lang);
+		const url1606 = getCanonicalUrl(BASE_URL, "Oceanview1606", lang);
 		const parsed = parseJsonLdGraph(
 			readCompiledHtml(homePage.filename(lang)),
 			label,
 		);
 		const graph = parsed["@graph"];
+
+		assert.equal(
+			collectNodesByType(parsed, "VacationRental").length,
+			0,
+			`${label} JSON-LD must contain zero @type="VacationRental" nodes`,
+		);
 
 		const website = findNodeByType(graph, "WebSite", label);
 		assert.equal(website["@id"], `${BASE_URL}/#website`);
@@ -271,6 +306,40 @@ test("#303 homepage JSON-LD @graph connects WebSite, LodgingBusiness, Person (#h
 		assert.equal(website.inLanguage, lang);
 		assert.equal(website.description, t.schemaWebSiteDescription);
 		assert.equal(website.publisher?.["@id"], `${BASE_URL}/#business`);
+
+		const webpage = findNodeByType(graph, "WebPage", label);
+		assert.equal(webpage["@id"], `${homeUrl}#webpage`);
+		assert.equal(webpage.url, homeUrl);
+		assert.equal(webpage.inLanguage, lang);
+		assert.equal(webpage.isPartOf?.["@id"], `${BASE_URL}/#website`);
+		assert.equal(webpage.about?.["@id"], `${BASE_URL}/#business`);
+		assert.equal(webpage.mainEntity?.["@id"], `${homeUrl}#properties`);
+
+		const propertiesList = findNodeByType(graph, "ItemList", label);
+		assert.equal(propertiesList["@id"], `${homeUrl}#properties`);
+		assert.equal(propertiesList.numberOfItems, 2);
+		assert.deepEqual(propertiesList.itemListElement, [
+			{
+				"@type": "ListItem",
+				position: 1,
+				item: {
+					"@type": "WebPage",
+					"@id": `${url1707}#webpage`,
+					url: url1707,
+					name: "OceanViewFlats 1707",
+				},
+			},
+			{
+				"@type": "ListItem",
+				position: 2,
+				item: {
+					"@type": "WebPage",
+					"@id": `${url1606}#webpage`,
+					url: url1606,
+					name: "OceanViewFlats 1606",
+				},
+			},
+		]);
 
 		const business = findNodeByType(graph, "LodgingBusiness", label);
 		assert.equal(business["@id"], `${BASE_URL}/#business`);
@@ -296,27 +365,16 @@ test("#303 homepage JSON-LD @graph connects WebSite, LodgingBusiness, Person (#h
 			AIRBNB_URLS["1606"],
 		]);
 		assert.equal(business.founder?.["@id"], `${BASE_URL}/#host`);
+		assert.equal(
+			"department" in business,
+			false,
+			`${label} LodgingBusiness must not emit department stubs`,
+		);
 
 		const credentialIds = (business.hasCredential ?? []).map(
 			(c: JsonLdNode) => c.identifier,
 		);
 		assert.deepEqual(credentialIds, ["268781", "270413"]);
-
-		const deptIds = (business.department ?? []).map(
-			(d: JsonLdNode) => d["@id"],
-		);
-		assert.deepEqual(deptIds, [
-			`${BASE_URL}/Oceanview1707/#rental`,
-			`${BASE_URL}/Oceanview1606/#rental`,
-		]);
-		assert.equal(
-			business.department[0].url,
-			getCanonicalUrl(BASE_URL, "Oceanview1707", lang),
-		);
-		assert.equal(
-			business.department[1].url,
-			getCanonicalUrl(BASE_URL, "Oceanview1606", lang),
-		);
 
 		const host = findNodeByType(graph, "Person", label);
 		assert.equal(host["@id"], `${BASE_URL}/#host`);
