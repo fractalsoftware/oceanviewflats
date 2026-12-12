@@ -54,7 +54,14 @@ const extractSectionById = (html: string, id: string): string => {
 	return decodeHtmlEntities(match[0]);
 };
 
-test("#301 Property 1606 has zero 17th-floor leakage and renders 16th-floor, Bay 87 & reconciled 3-bed details across all 6 locales", () => {
+const FORBIDDEN_PARKING_BAY_PATTERNS: readonly RegExp[] = [
+	/\b(?:Bay|Bahía|Place|Baie|Posto|Stallo|Stellplatz|Platz)\s*(?:87|95)\b/i,
+	/\b(?:Assigned Parking Space|Parqueadero(?:\s+Privado)?(?:\s+Asignado)?|Place de Parking Attribuée|Posto Auto Assegnato|Zugewiesener Parkplatz)\s*(?:—|-|:)?\s*(?:87|95)\b/i,
+	/(?:駐車区画|駐車スペース|駐車)\s*(?:87|95)番/,
+	/(?:87|95)番/,
+];
+
+test("#301 #376 Property 1606 has zero 17th-floor leakage, renders 16th-floor & reconciled 3-bed details, and never exposes private parking bay numbers across all 6 locales", () => {
 	const forbidden17thFloorPatterns = [
 		/17th[- ]floor/i,
 		/piso 17/i,
@@ -103,10 +110,13 @@ test("#301 Property 1606 has zero 17th-floor leakage and renders 16th-floor, Bay
 			main.includes(t.stats1606Beds),
 			`Property 1606 (${lang}) must render stats1606Beds`,
 		);
-		assert.ok(
-			main.includes("87"),
-			`Property 1606 (${lang}) must reference Assigned Parking Space Bay 87`,
-		);
+		for (const pattern of FORBIDDEN_PARKING_BAY_PATTERNS) {
+			assert.doesNotMatch(
+				decodeHtmlEntities(html),
+				pattern,
+				`Property 1606 (${lang}) must never expose private Assigned Parking Space bay numbers (${pattern})`,
+			);
+		}
 		assert.ok(
 			!main.includes(DATA_CONTROLLER.rnt1707),
 			`Property 1606 (${lang}) <main> must not display Property 1707's RNT`,
@@ -114,7 +124,7 @@ test("#301 Property 1606 has zero 17th-floor leakage and renders 16th-floor, Bay
 	}
 });
 
-test("#301 Property 1707 renders 17th-floor, Bay 95 & reconciled 4-bed details across all 6 locales", () => {
+test("#301 #376 Property 1707 renders 17th-floor & reconciled 4-bed details and never exposes private parking bay numbers across all 6 locales", () => {
 	for (const lang of LOCALES) {
 		const html = getPropertyHtml("1707", lang);
 		const main = extractMainMarkup(html);
@@ -132,10 +142,13 @@ test("#301 Property 1707 renders 17th-floor, Bay 95 & reconciled 4-bed details a
 			main.includes(t.statsBeds),
 			`Property 1707 (${lang}) must render statsBeds`,
 		);
-		assert.ok(
-			main.includes("95"),
-			`Property 1707 (${lang}) must reference Assigned Parking Space Bay 95`,
-		);
+		for (const pattern of FORBIDDEN_PARKING_BAY_PATTERNS) {
+			assert.doesNotMatch(
+				decodeHtmlEntities(html),
+				pattern,
+				`Property 1707 (${lang}) must never expose private Assigned Parking Space bay numbers (${pattern})`,
+			);
+		}
 		assert.ok(
 			main.includes("900"),
 			`Property 1707 (${lang}) must reference 900 Mbps fiber Wi-Fi`,
@@ -215,7 +228,6 @@ test("#301 Per-Property progressive-disclosure FAQ sections render cleanly acros
 
 	for (const propertyId of ["1707", "1606"] as const) {
 		const expectedItems = PROPERTY_FAQ_ITEMS[propertyId];
-		const expectedBay = propertyId === "1707" ? "95" : "87";
 		const expectedRnt =
 			propertyId === "1707" ? DATA_CONTROLLER.rnt1707 : DATA_CONTROLLER.rnt1606;
 		const expectedRatePattern =
@@ -292,10 +304,13 @@ test("#301 Per-Property progressive-disclosure FAQ sections render cleanly acros
 				/20[.,\s]000\s*COP/.test(faqSection),
 				`Property ${propertyId} (${lang}) FAQ must disclose 20,000 COP Building Registration Fee`,
 			);
-			assert.ok(
-				faqSection.includes(expectedBay),
-				`Property ${propertyId} (${lang}) FAQ must disclose Assigned Parking Space Bay ${expectedBay}`,
-			);
+			for (const pattern of FORBIDDEN_PARKING_BAY_PATTERNS) {
+				assert.doesNotMatch(
+					faqSection,
+					pattern,
+					`Property ${propertyId} (${lang}) FAQ must never expose private Assigned Parking Space bay numbers (${pattern})`,
+				);
+			}
 			assert.ok(
 				faqSection.includes(expectedRnt),
 				`Property ${propertyId} (${lang}) FAQ must include ${expectedRnt}`,

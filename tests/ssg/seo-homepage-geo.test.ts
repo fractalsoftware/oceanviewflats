@@ -51,8 +51,8 @@ const LOCALE_EXPECTATIONS: readonly LocaleExpectation[] = [
 		cleaning1707: "100,000 COP",
 		cleaning1606: "80,000 COP",
 		buildingRegistrationFee: "20,000 COP",
-		parking1707: "Bay 95",
-		parking1606: "Bay 87",
+		parking1707: "Private covered bay",
+		parking1606: "Private covered bay",
 		tuesdayToken: "Tuesdays",
 		ideal1707Token: "Remote workers",
 		ideal1606Token: "Couples",
@@ -76,8 +76,8 @@ const LOCALE_EXPECTATIONS: readonly LocaleExpectation[] = [
 		cleaning1707: "100.000 COP",
 		cleaning1606: "80.000 COP",
 		buildingRegistrationFee: "20.000 COP",
-		parking1707: "Bahía 95",
-		parking1606: "Bahía 87",
+		parking1707: "Parqueadero privado cubierto",
+		parking1606: "Parqueadero privado cubierto",
 		tuesdayToken: "martes",
 		ideal1707Token: "Trabajadores remotos",
 		ideal1606Token: "Parejas",
@@ -101,8 +101,8 @@ const LOCALE_EXPECTATIONS: readonly LocaleExpectation[] = [
 		cleaning1707: "100 000 COP",
 		cleaning1606: "80 000 COP",
 		buildingRegistrationFee: "20 000 COP",
-		parking1707: "Place 95",
-		parking1606: "Place 87",
+		parking1707: "Place privée couverte",
+		parking1606: "Place privée couverte",
 		tuesdayToken: "mardi",
 		ideal1707Token: "Télétravailleurs",
 		ideal1606Token: "Couples",
@@ -126,8 +126,8 @@ const LOCALE_EXPECTATIONS: readonly LocaleExpectation[] = [
 		cleaning1707: "100.000 COP",
 		cleaning1606: "80.000 COP",
 		buildingRegistrationFee: "20.000 COP",
-		parking1707: "Posto 95",
-		parking1606: "Posto 87",
+		parking1707: "Posto privato coperto",
+		parking1606: "Posto privato coperto",
 		tuesdayToken: "martedì",
 		ideal1707Token: "Lavoratori da remoto",
 		ideal1606Token: "Coppie",
@@ -151,8 +151,8 @@ const LOCALE_EXPECTATIONS: readonly LocaleExpectation[] = [
 		cleaning1707: "100.000 COP",
 		cleaning1606: "80.000 COP",
 		buildingRegistrationFee: "20.000 COP",
-		parking1707: "Stellplatz 95",
-		parking1606: "Stellplatz 87",
+		parking1707: "Privater überdachter Stellplatz",
+		parking1606: "Privater überdachter Stellplatz",
 		tuesdayToken: "Dienstags",
 		ideal1707Token: "Remote-Arbeitende",
 		ideal1606Token: "Paare",
@@ -176,8 +176,8 @@ const LOCALE_EXPECTATIONS: readonly LocaleExpectation[] = [
 		cleaning1707: "100,000 COP",
 		cleaning1606: "80,000 COP",
 		buildingRegistrationFee: "20,000 COP",
-		parking1707: "95番",
-		parking1606: "87番",
+		parking1707: "屋根付き専用駐車スペース",
+		parking1606: "屋根付き専用駐車スペース",
 		tuesdayToken: "火曜日",
 		ideal1707Token: "リモートワーカー",
 		ideal1606Token: "カップル",
@@ -341,6 +341,19 @@ test("Homepage renders semantic HTML comparison <table> for 8 differentiating at
 			assert.ok(
 				sectionHtml.includes(token),
 				`${locale.file} #compare-properties must include reconciled fact "${token}"`,
+			);
+		}
+
+		// #376: Exact Assigned Parking Space bay numbers (87 / 95) must NEVER appear on public homepages
+		const forbiddenParkingBayPatterns = [
+			/\b(?:Bay|Bahía|Place|Baie|Posto|Stallo|Stellplatz|Platz)\s*(?:87|95)\b/i,
+			/(?:87|95)番/,
+		];
+		for (const pattern of forbiddenParkingBayPatterns) {
+			assert.doesNotMatch(
+				html,
+				pattern,
+				`${locale.file} must never expose private Assigned Parking Space bay numbers (${pattern})`,
 			);
 		}
 
