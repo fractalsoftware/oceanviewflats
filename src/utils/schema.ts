@@ -42,13 +42,12 @@ export type {
 
 const MAP_URL = BUILDING_MAP_URL;
 const PHONE_E164 = DATA_CONTROLLER.phoneHref.replace(/^tel:/, "");
-const CHECKIN_TIME = "15:00";
-const CHECKOUT_TIME = "11:00";
+const CHECKIN_TIME = "15:00:00-05:00";
+const CHECKOUT_TIME = "11:00:00-05:00";
 
 interface PropertySchemaSpec {
 	pagePath: "Oceanview1707" | "Oceanview1606";
 	name: string;
-	rntDigits: string;
 	rntLabel: string;
 	floorLevel: string;
 	titleKey: "seoTitle" | "seo1606Title";
@@ -67,7 +66,6 @@ const PROPERTY_SCHEMA_SPECS: Record<PropertyId, PropertySchemaSpec> = {
 	"1707": {
 		pagePath: "Oceanview1707",
 		name: "OceanViewFlats 1707",
-		rntDigits: "268781",
 		rntLabel: DATA_CONTROLLER.rnt1707,
 		floorLevel: "17",
 		titleKey: "seoTitle",
@@ -82,7 +80,6 @@ const PROPERTY_SCHEMA_SPECS: Record<PropertyId, PropertySchemaSpec> = {
 	"1606": {
 		pagePath: "Oceanview1606",
 		name: "OceanViewFlats 1606",
-		rntDigits: "270413",
 		rntLabel: DATA_CONTROLLER.rnt1606,
 		floorLevel: "16",
 		titleKey: "seo1606Title",
@@ -436,63 +433,72 @@ export const buildPropertyStructuredData = (
 	const parkingFeatureName = t[spec.parkingFeatureKey];
 	const guestBedroomBeds = spec.guestBedroomBeds;
 
-	const containsPlace = [
-		{
-			"@type": "Room",
-			name: t.schemaMasterBedroom,
-			additionalType: "http://schema.googleapis.com/BedRoom",
-			occupancy: { "@type": "QuantitativeValue", maxValue: 2, value: 2 },
-			numberOfBedrooms: 1,
-			numberOfBathroomsTotal: 1,
-			bed: [{ "@type": "BedDetails", typeOfBed: "Queen", numberOfBeds: 1 }],
-			amenityFeature: [
-				{
-					"@type": "LocationFeatureSpecification",
-					name: t.amAC,
-					value: true,
-				},
-				{
-					"@type": "LocationFeatureSpecification",
-					name: "TV",
-					value: true,
-				},
-			],
+	const containsPlace = {
+		"@type": "Accommodation",
+		additionalType: "EntirePlace",
+		occupancy: {
+			"@type": "QuantitativeValue",
+			value: 6,
+			maxValue: 6,
 		},
-		{
-			"@type": "Room",
-			name: t.schemaGuestBedroom,
-			additionalType: "http://schema.googleapis.com/BedRoom",
-			occupancy: { "@type": "QuantitativeValue", maxValue: 2, value: 2 },
-			numberOfBedrooms: 1,
-			numberOfBathroomsTotal: 1,
-			bed: guestBedroomBeds,
-			amenityFeature: [
-				{
-					"@type": "LocationFeatureSpecification",
-					name: t.amAC,
-					value: true,
-				},
-			],
-		},
-		{
-			"@type": "Room",
-			name: t.schemaLivingRoom,
-			occupancy: { "@type": "QuantitativeValue", maxValue: 2, value: 2 },
-			bed: [{ "@type": "BedDetails", typeOfBed: "SofaBed", numberOfBeds: 1 }],
-			amenityFeature: [
-				{
-					"@type": "LocationFeatureSpecification",
-					name: t.amAC,
-					value: true,
-				},
-				{
-					"@type": "LocationFeatureSpecification",
-					name: t.amOcean,
-					value: true,
-				},
-			],
-		},
-	];
+		numberOfBedrooms: 2,
+		numberOfBathroomsTotal: 2,
+		numberOfRooms: 3,
+		petsAllowed: false,
+		bed: [
+			{ "@type": "BedDetails", typeOfBed: "Queen", numberOfBeds: 1 },
+			...guestBedroomBeds,
+			{ "@type": "BedDetails", typeOfBed: "SofaBed", numberOfBeds: 1 },
+		],
+		amenityFeature: [
+			{ "@type": "LocationFeatureSpecification", name: "wifi", value: true },
+			{ "@type": "LocationFeatureSpecification", name: "ac", value: true },
+			{ "@type": "LocationFeatureSpecification", name: "pool", value: true },
+			{ "@type": "LocationFeatureSpecification", name: "kitchen", value: true },
+			{
+				"@type": "LocationFeatureSpecification",
+				name: "beachAccess",
+				value: true,
+			},
+			{ "@type": "LocationFeatureSpecification", name: "balcony", value: true },
+			{
+				"@type": "LocationFeatureSpecification",
+				name: "washerDryer",
+				value: true,
+			},
+			{ "@type": "LocationFeatureSpecification", name: "tv", value: true },
+			{
+				"@type": "LocationFeatureSpecification",
+				name: "selfCheckinCheckout",
+				value: true,
+			},
+			{
+				"@type": "LocationFeatureSpecification",
+				name: "petsAllowed",
+				value: false,
+			},
+			{
+				"@type": "LocationFeatureSpecification",
+				name: "internetType",
+				value: "Free",
+			},
+			{
+				"@type": "LocationFeatureSpecification",
+				name: "parkingType",
+				value: "Free",
+			},
+			{
+				"@type": "LocationFeatureSpecification",
+				name: "poolType",
+				value: "Outdoor",
+			},
+			{
+				"@type": "LocationFeatureSpecification",
+				name: "licenseNum",
+				value: spec.rntLabel,
+			},
+		],
+	};
 
 	const amenityFeature = [
 		{
@@ -606,6 +612,7 @@ export const buildPropertyStructuredData = (
 			]),
 			{
 				"@type": "VacationRental",
+				additionalType: "Apartment",
 				"@id": rentalId,
 				url: pageUrl,
 				mainEntityOfPage: {
@@ -614,20 +621,7 @@ export const buildPropertyStructuredData = (
 				name: spec.name,
 				alternateName: propertyDisplayName,
 				description: pageDescription,
-				identifier: [
-					{
-						"@type": "PropertyValue",
-						name: "Registro Nacional de Turismo (RNT)",
-						propertyID: "RNT",
-						value: spec.rntDigits,
-					},
-					{
-						"@type": "PropertyValue",
-						name: "OceanViewFlats Property ID",
-						propertyID: "OVF",
-						value: propertyId,
-					},
-				],
+				identifier: `ovf-${propertyId}`,
 				license: `Registro Nacional de Turismo ${spec.rntLabel}`,
 				floorLevel: spec.floorLevel,
 				checkinTime: CHECKIN_TIME,
@@ -653,14 +647,6 @@ export const buildPropertyStructuredData = (
 				image: getPropertySchemaImages(propertyId).map(
 					(img) => `${normalizedBase}/${img}`,
 				),
-				numberOfBedrooms: 2,
-				numberOfBathroomsTotal: 2,
-				numberOfRooms: 3,
-				occupancy: {
-					"@type": "QuantitativeValue",
-					maxValue: 6,
-					value: 6,
-				},
 				containsPlace,
 				amenityFeature,
 				petsAllowed: false,
