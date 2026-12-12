@@ -10,6 +10,7 @@ import {
 	PROPERTY_FAQ_ITEMS,
 	PROPERTY_REVIEWS,
 } from "../../src/constants/config";
+import { THEMES } from "../../src/constants/theme";
 import { dict } from "../../src/i18n/dict";
 import type { Lang } from "../../src/types";
 
@@ -400,6 +401,133 @@ test("#301 E-E-A-T host credentials, statutory compliance badges & dated verifie
 			assert.ok(
 				main.includes(expectedAirbnbUrl) && main.includes(t.reviewViewOnAirbnb),
 				`Property ${propertyId} (${lang}) must include verified external OTA channel attribution link`,
+			);
+		}
+	}
+});
+
+test("#377 Property 1707 and Property 1606 emit distinct amenity highlights and distinct FAQ copy across all 6 locales without breaking base am* keys", () => {
+	// Verify AboutAmenities.tsx stays free of propertyId-conditional ternaries
+	const aboutAmenitiesSource = fs.readFileSync(
+		path.join(process.cwd(), "src/components/AboutAmenities.tsx"),
+		"utf-8",
+	);
+	assert.ok(
+		!aboutAmenitiesSource.includes("propertyId ==="),
+		"AboutAmenities.tsx must not contain property-conditional ternaries",
+	);
+
+	// German typo regression check on base amBeach key (consumed by schema.ts)
+	assert.equal(dict.de.amBeach, "Strandzugang (1 Block)");
+	assert.ok(
+		!dict.de.amBeach.includes("Strangzugang"),
+		"dict.de.amBeach must not contain the legacy 'Strangzugang' typo",
+	);
+
+	const theme1707 = THEMES["1707"];
+	const theme1606 = THEMES["1606"];
+	const highlightSlots = [
+		"wifi",
+		"ac",
+		"beach",
+		"kitchen",
+		"pool",
+		"parking",
+		"selfCheckIn",
+		"ocean",
+	] as const;
+
+	for (const lang of LOCALES) {
+		const t = dict[lang];
+		const html1707 = getPropertyHtml("1707", lang);
+		const html1606 = getPropertyHtml("1606", lang);
+		const main1707 = extractMainMarkup(html1707);
+		const main1606 = extractMainMarkup(html1606);
+		const faq1707 = extractSectionById(html1707, "property-faq");
+		const faq1606 = extractSectionById(html1606, "property-faq");
+
+		// Distinct About & Amenities headings per Property
+		assert.notEqual(
+			t[theme1707.aboutTitleKey],
+			t[theme1606.aboutTitleKey],
+			`(${lang}) aboutTitleKey must differ between Property 1707 and Property 1606`,
+		);
+		assert.notEqual(
+			t[theme1707.amenitiesTitleKey],
+			t[theme1606.amenitiesTitleKey],
+			`(${lang}) amenitiesTitleKey must differ between Property 1707 and Property 1606`,
+		);
+		assert.ok(main1707.includes(t[theme1707.aboutTitleKey]));
+		assert.ok(main1606.includes(t[theme1606.aboutTitleKey]));
+		assert.ok(main1707.includes(t[theme1707.amenitiesTitleKey]));
+		assert.ok(main1606.includes(t[theme1606.amenitiesTitleKey]));
+
+		// All 8 Property-specific amenity highlights rendered & strictly distinct
+		const highlights1707 = new Set<string>();
+		const highlights1606 = new Set<string>();
+		for (const slot of highlightSlots) {
+			const label1707 = t[theme1707.amenityHighlightKeys[slot]];
+			const label1606 = t[theme1606.amenityHighlightKeys[slot]];
+			assert.notEqual(
+				label1707,
+				label1606,
+				`(${lang}) amenity highlight '${slot}' must differ between 1707 and 1606`,
+			);
+			assert.ok(
+				main1707.includes(label1707),
+				`Property 1707 (${lang}) <main> must render amenity highlight '${slot}': ${label1707}`,
+			);
+			assert.ok(
+				main1606.includes(label1606),
+				`Property 1606 (${lang}) <main> must render amenity highlight '${slot}': ${label1606}`,
+			);
+			highlights1707.add(label1707);
+			highlights1606.add(label1606);
+		}
+		assert.equal(highlights1707.size, 8);
+		assert.equal(highlights1606.size, 8);
+		for (const label of highlights1707) {
+			assert.ok(
+				!highlights1606.has(label),
+				`(${lang}) Property 1707 and 1606 amenity highlights must have zero overlap (duplicate: ${label})`,
+			);
+		}
+
+		// All 6 FAQ questions and all 6 FAQ answers must be strictly distinct between 1707 and 1606
+		for (let i = 0; i < PROPERTY_1707_FAQ_ITEMS.length; i++) {
+			const item1707 = PROPERTY_1707_FAQ_ITEMS[i];
+			const item1606 = PROPERTY_1606_FAQ_ITEMS[i];
+			const q1707 = t[item1707.qKey];
+			const q1606 = t[item1606.qKey];
+			const a1707 = t[item1707.aKey];
+			const a1606 = t[item1606.aKey];
+
+			assert.notEqual(
+				q1707,
+				q1606,
+				`(${lang}) FAQ Q${i + 1} must differ between Property 1707 and Property 1606`,
+			);
+			assert.notEqual(
+				a1707,
+				a1606,
+				`(${lang}) FAQ A${i + 1} must differ between Property 1707 and Property 1606`,
+			);
+			assert.ok(
+				faq1707.includes(q1707) && faq1707.includes(a1707),
+				`Property 1707 (${lang}) #property-faq must render Q${i + 1} & A${i + 1}`,
+			);
+			assert.ok(
+				faq1606.includes(q1606) && faq1606.includes(a1606),
+				`Property 1606 (${lang}) #property-faq must render Q${i + 1} & A${i + 1}`,
+			);
+		}
+
+		// Zero German typo leakage in compiled pages
+		if (lang === "de") {
+			assert.ok(
+				!html1707.includes("Strangzugang") &&
+					!html1606.includes("Strangzugang"),
+				"Compiled German Property pages must not contain the 'Strangzugang' typo",
 			);
 		}
 	}
