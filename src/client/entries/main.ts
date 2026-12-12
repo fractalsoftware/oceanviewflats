@@ -143,63 +143,72 @@ document.addEventListener("DOMContentLoaded", () => {
 	}
 
 	const langToggleGroup = document.getElementById("lang-toggle-group");
-	if (!langToggleGroup) return;
-
-	const langToggle = document.getElementById("lang-toggle");
-	const langLinks = langToggleGroup.querySelectorAll("a");
+	const footerLangSwitcher = document.getElementById("footer-lang-switcher");
+	if (!langToggleGroup && !footerLangSwitcher) return;
 
 	const searchParams = window.location?.search ? window.location.search : "";
 	if (searchParams) {
 		syncLanguageSwitcherQuery(searchParams, { replaceExisting: false });
 	}
 
-	langLinks.forEach((link) => {
-		link.addEventListener("click", () => {
-			const dataLangTarget =
-				typeof link.getAttribute === "function"
-					? link.getAttribute("data-lang-target") ||
-						link.getAttribute("data-lang")
-					: null;
-			const href =
-				typeof link.getAttribute === "function"
-					? link.getAttribute("href") || ""
-					: "";
-			let clickedLang = "en";
-			if (dataLangTarget) {
-				clickedLang = dataLangTarget;
-			} else if (
-				href.includes(".html") &&
-				!href.includes("index.html") &&
-				!href.includes("404.html")
-			) {
-				clickedLang =
-					href.split("?")[0].replace(".html", "").split("/").pop() || "en";
-			}
-			if (typeof localStorage !== "undefined") {
-				localStorage.setItem("lang-pref", clickedLang);
-			}
-			const analytics = getAnalyticsFacade();
-			if (analytics) {
-				const fromLang =
-					(typeof analytics.getContext === "function" &&
-						analytics.getContext().lang) ||
-					readPageConfig().lang ||
-					currentLang ||
-					"en";
-				if (typeof analytics.setLanguageAcquisition === "function") {
-					analytics.setLanguageAcquisition("manual_switched");
-				}
-				if (clickedLang && clickedLang !== fromLang) {
-					trackAnalyticsEvent(
-						"Language",
-						"Manual Switch",
-						`${fromLang}->${clickedLang}`,
-					);
-				}
-			}
-		});
-	});
+	const switcherContainers = [langToggleGroup, footerLangSwitcher].filter(
+		(container): container is HTMLElement =>
+			Boolean(container && typeof container.querySelectorAll === "function"),
+	);
 
+	for (const container of switcherContainers) {
+		const langLinks = container.querySelectorAll("a");
+		langLinks.forEach((link) => {
+			link.addEventListener("click", () => {
+				const dataLangTarget =
+					typeof link.getAttribute === "function"
+						? link.getAttribute("data-lang-target") ||
+							link.getAttribute("data-lang")
+						: null;
+				const href =
+					typeof link.getAttribute === "function"
+						? link.getAttribute("href") || ""
+						: "";
+				let clickedLang = "en";
+				if (dataLangTarget) {
+					clickedLang = dataLangTarget;
+				} else if (
+					href.includes(".html") &&
+					!href.includes("index.html") &&
+					!href.includes("404.html")
+				) {
+					clickedLang =
+						href.split("?")[0].replace(".html", "").split("/").pop() || "en";
+				}
+				if (typeof localStorage !== "undefined") {
+					localStorage.setItem("lang-pref", clickedLang);
+				}
+				const analytics = getAnalyticsFacade();
+				if (analytics) {
+					const fromLang =
+						(typeof analytics.getContext === "function" &&
+							analytics.getContext().lang) ||
+						readPageConfig().lang ||
+						currentLang ||
+						"en";
+					if (clickedLang && clickedLang !== fromLang) {
+						if (typeof analytics.setLanguageAcquisition === "function") {
+							analytics.setLanguageAcquisition("manual_switched");
+						}
+						trackAnalyticsEvent(
+							"Language",
+							"Manual Switch",
+							`${fromLang}->${clickedLang}`,
+						);
+					}
+				}
+			});
+		});
+	}
+
+	if (!langToggleGroup) return;
+
+	const langToggle = document.getElementById("lang-toggle");
 	const dropdownMenu =
 		document.getElementById("lang-dropdown") ||
 		(typeof langToggleGroup.querySelector === "function"

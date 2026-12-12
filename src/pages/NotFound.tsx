@@ -139,7 +139,7 @@ export default function NotFound({ lang, assetPrefix = "/" }: AppProps) {
 				</div>
 			</main>
 
-			<Footer lang={lang} assetPrefix={assetPrefix} />
+			<Footer lang={lang} assetPrefix={assetPrefix} is404 />
 		</div>
 	);
 }

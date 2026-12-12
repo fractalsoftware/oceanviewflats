@@ -12,7 +12,7 @@ export const DAY_TRIPS_FROM_PLAYA_SALGUERO_GUIDE: DestinationGuideDefinition = {
 		...IMAGE_DIMENSIONS.homeHero,
 	},
 	datePublished: "2026-11-26",
-	dateModified: "2026-11-26",
+	dateModified: "2026-12-12",
 	readingTimeMinutes: 8,
 	relatedProperties: ["1606", "1707"],
 	relatedGuideSlugs: [
@@ -41,7 +41,7 @@ export const DAY_TRIPS_FROM_PLAYA_SALGUERO_GUIDE: DestinationGuideDefinition = {
 				"Tayrona National Park (El Zaino main gate) is ~40 km (~50–60 min by car) via the Troncal del Caribe—depart around 06:30–07:00 to beat trail heat and gate queues.",
 				"Minca's cool Sierra Nevada coffee farms and waterfalls sit ~45–55 min uphill by car, making an easy half-day or full-day escape from coastal heat.",
 				"Santa Marta Historic Center & International Marina are ~8 km (~20–25 min by car), and El Rodadero's boat piers are just ~3 km (~5–10 min by car).",
-				"Both Property 1606 (Bay 87, from {rate1606Cop}/night) and Property 1707 (Bay 95, from {rate1707Cop}/night) include a deeded Assigned Parking Space for rental-car explorers.",
+				"Both Property 1606 (from {rate1606Cop}/night) and Property 1707 (from {rate1707Cop}/night) include a private covered Assigned Parking Space inside Edificio Salguero Sunset for rental-car explorers.",
 			],
 			sections: [
 				{
@@ -116,7 +116,7 @@ export const DAY_TRIPS_FROM_PLAYA_SALGUERO_GUIDE: DestinationGuideDefinition = {
 					bullets: [
 						"Check Tayrona's seasonal ecological closure calendar (Respira Tayrona, typically short windows in February, June, and October) before locking excursion dates.",
 						"For Minca, hire a private local driver or join a 4x4 tour so steep mountain tracks to remote fincas and viewpoints stay stress-free.",
-						"Renting a car? Both OceanViewFlats Properties include free covered parking inside Edificio Salguero Sunset (Bay 87 for Property 1606, Bay 95 for Property 1707).",
+						"Renting a car? Both OceanViewFlats Properties include a private covered Assigned Parking Space inside Edificio Salguero Sunset at no extra nightly surcharge (bay assignment provided in the Guest Guide after registration).",
 					],
 					factCards: [
 						{
@@ -164,7 +164,7 @@ export const DAY_TRIPS_FROM_PLAYA_SALGUERO_GUIDE: DestinationGuideDefinition = {
 					question:
 						"Can I park a rental car at OceanViewFlats for day trips around Santa Marta?",
 					answer:
-						"Yes. Every Direct Reservation includes a deeded Assigned Parking Space inside Edificio Salguero Sunset at no extra nightly surcharge: Bay 95 for Property 1707 (from {rate1707Cop}/night + {cleaning1707Cop} Cleaning Fee) and Bay 87 for Property 1606 (from {rate1606Cop}/night + {cleaning1606Cop} Cleaning Fee). Simply enter your vehicle plate in the mandatory Guest Registry before arrival.",
+						"Yes. Every Direct Reservation includes a private covered Assigned Parking Space inside Edificio Salguero Sunset at no extra nightly surcharge for both Property 1707 (from {rate1707Cop}/night + {cleaning1707Cop} Cleaning Fee) and Property 1606 (from {rate1606Cop}/night + {cleaning1606Cop} Cleaning Fee). Simply enter your vehicle plate in the mandatory Guest Registry before arrival to unlock your bay assignment inside the Guest Guide.",
 				},
 				{
 					id: "faq-dt-3",
@@ -206,7 +206,7 @@ export const DAY_TRIPS_FROM_PLAYA_SALGUERO_GUIDE: DestinationGuideDefinition = {
 				"El Parque Nacional Tayrona (entrada El Zaino) queda a ~40 km (~50–60 min en carro) por la Troncal del Caribe: sal entre 06:30 y 07:00 para aprovechar el clima fresco.",
 				"Minca y sus fincas cafeteras en la Sierra Nevada están a ~45–55 min en carro, una escapada perfecta de medio día o día completo.",
 				"El Centro Histórico y la Marina están a ~8 km (~20–25 min en carro), y los embarcaderos de El Rodadero a solo ~3 km (~5–10 min).",
-				"Tanto la Propiedad 1606 (Bahía 87, desde {rate1606Cop}/noche) como la Propiedad 1707 (Bahía 95, desde {rate1707Cop}/noche) incluyen Parqueadero Asignado si alquilas vehículo.",
+				"Tanto la Propiedad 1606 (desde {rate1606Cop}/noche) como la Propiedad 1707 (desde {rate1707Cop}/noche) incluyen un Parqueadero Asignado privado y cubierto en Edificio Salguero Sunset si alquilas vehículo.",
 			],
 			sections: [
 				{
@@ -281,7 +281,7 @@ export const DAY_TRIPS_FROM_PLAYA_SALGUERO_GUIDE: DestinationGuideDefinition = {
 					bullets: [
 						"Verifica el calendario de cierres ecológicos del Parque Tayrona (Respira Tayrona, habitualmente breves jornadas en febrero, junio y octubre).",
 						"Para Minca, contrata transporte local o tour 4x4 si planeas subir a fincas altas y miradores.",
-						"¿Viajas en carro alquilado? Ambas Propiedades incluyen Parqueadero Asignado cubierto (Bahía 87 en 1606, Bahía 95 en 1707).",
+						"¿Viajas en carro alquilado? Ambas Propiedades incluyen Parqueadero Asignado privado y cubierto dentro del Edificio Salguero Sunset (número de bahía incluido en la Guía del Huésped tras el registro).",
 					],
 					factCards: [
 						{
@@ -329,7 +329,7 @@ export const DAY_TRIPS_FROM_PLAYA_SALGUERO_GUIDE: DestinationGuideDefinition = {
 					question:
 						"¿Puedo estacionar un vehículo alquilado en OceanViewFlats para hacer excursiones?",
 					answer:
-						"Sí. Cada Reserva Directa incluye Parqueadero Asignado dentro del edificio sin costo adicional por noche: Bahía 95 en la Propiedad 1707 (desde {rate1707Cop}/noche + {cleaning1707Cop} de Limpieza) y Bahía 87 en la Propiedad 1606 (desde {rate1606Cop}/noche + {cleaning1606Cop} de Limpieza). Solo registra la placa en el Registro de Huéspedes antes de llegar.",
+						"Sí. Cada Reserva Directa incluye un Parqueadero Asignado privado y cubierto dentro del edificio sin costo adicional por noche, tanto en la Propiedad 1707 (desde {rate1707Cop}/noche + {cleaning1707Cop} de Limpieza) como en la Propiedad 1606 (desde {rate1606Cop}/noche + {cleaning1606Cop} de Limpieza). Solo registra la placa en el Registro de Huéspedes antes de llegar para ver tu bahía asignada en la Guía del Huésped.",
 				},
 				{
 					id: "faq-dt-3",
@@ -371,7 +371,7 @@ export const DAY_TRIPS_FROM_PLAYA_SALGUERO_GUIDE: DestinationGuideDefinition = {
 				"Le Parc National Tayrona (entrée El Zaino) se situe à ~40 km (~50–60 min en voiture) via la Troncal del Caribe : partez vers 06h30–07h00 pour éviter chaleur et files d'attente.",
 				"Minca et ses plantations de café dans la Sierra Nevada sont à ~45–55 min en voiture, parfait pour une escapade fraîche.",
 				"Le Centre Historique et la Marina sont à ~8 km (~20–25 min en voiture), et El Rodadero à seulement ~3 km (~5–10 min).",
-				"Les Propriétés 1606 (Place 87, dès {rate1606Cop}/nuit) et 1707 (Place 95, dès {rate1707Cop}/nuit) incluent chacune une Place de Parking Attribuée pour les voyageurs véhiculés.",
+				"Les Propriétés 1606 (dès {rate1606Cop}/nuit) et 1707 (dès {rate1707Cop}/nuit) incluent chacune une Place de Parking Attribuée privée et couverte dans l'Edificio Salguero Sunset pour les voyageurs véhiculés.",
 			],
 			sections: [
 				{
@@ -446,7 +446,7 @@ export const DAY_TRIPS_FROM_PLAYA_SALGUERO_GUIDE: DestinationGuideDefinition = {
 					bullets: [
 						"Consultez les dates de fermeture écologique du Parc Tayrona (Respira Tayrona, courtes périodes en février, juin et octobre).",
 						"Pour Minca, privilégiez un chauffeur local ou un 4x4 afin de rejoindre aisément les fincas en altitude.",
-						"En voiture de location ? Nos deux Propriétés incluent un parking couvert gratuit (Place 87 pour 1606, Place 95 pour 1707).",
+						"En voiture de location ? Nos deux Propriétés incluent une Place de Parking Attribuée privée et couverte dans l'Edificio Salguero Sunset sans supplément (numéro communiqué dans le Guide du Voyageur après l'enregistrement).",
 					],
 					factCards: [
 						{
@@ -494,7 +494,7 @@ export const DAY_TRIPS_FROM_PLAYA_SALGUERO_GUIDE: DestinationGuideDefinition = {
 					question:
 						"Puis-je garer une voiture de location chez OceanViewFlats pour mes excursions ?",
 					answer:
-						"Oui. Chaque Réservation Directe inclut une Place de Parking Attribuée sans supplément : Place 95 pour la Propriété 1707 (dès {rate1707Cop}/nuit + {cleaning1707Cop} de Ménage) et Place 87 pour la Propriété 1606 (dès {rate1606Cop}/nuit + {cleaning1606Cop} de Ménage). Indiquez simplement votre plaque dans le Registre des Voyageurs.",
+						"Oui. Chaque Réservation Directe inclut une Place de Parking Attribuée privée et couverte sans supplément, pour la Propriété 1707 (dès {rate1707Cop}/nuit + {cleaning1707Cop} de Ménage) comme pour la Propriété 1606 (dès {rate1606Cop}/nuit + {cleaning1606Cop} de Ménage). Indiquez simplement votre plaque dans le Registre des Voyageurs pour accéder au numéro de place dans le Guide du Voyageur.",
 				},
 				{
 					id: "faq-dt-3",
@@ -536,7 +536,7 @@ export const DAY_TRIPS_FROM_PLAYA_SALGUERO_GUIDE: DestinationGuideDefinition = {
 				"Il Parco Nazionale Tayrona (ingresso El Zaino) dista ~40 km (~50–60 min in auto) sulla Troncal del Caribe: parti verso le 06:30–07:00 per evitare caldo e code.",
 				"Minca e le sue fincas di caffè nella Sierra Nevada distano ~45–55 min in auto: clima fresco di montagna a meno di un'ora dal mare.",
 				"Il Centro Storico e la Marina distano ~8 km (~20–25 min in auto) e i moli di El Rodadero solo ~3 km (~5–10 min).",
-				"Sia la Proprietà 1606 (Posto 87, da {rate1606Cop}/notte) sia la Proprietà 1707 (Posto 95, da {rate1707Cop}/notte) includono Posto Auto Assegnato per chi noleggia un'auto.",
+				"Sia la Proprietà 1606 (da {rate1606Cop}/notte) sia la Proprietà 1707 (da {rate1707Cop}/notte) includono un Posto Auto Assegnato privato e coperto nell'Edificio Salguero Sunset per chi noleggia un'auto.",
 			],
 			sections: [
 				{
@@ -611,7 +611,7 @@ export const DAY_TRIPS_FROM_PLAYA_SALGUERO_GUIDE: DestinationGuideDefinition = {
 					bullets: [
 						"Controlla il calendario delle chiusure ecologiche del Tayrona (Respira Tayrona, brevi finestre in febbraio, giugno e ottobre).",
 						"Per Minca affidati a un autista locale o tour 4x4 per raggiungere comodamente le fincas panoramiche.",
-						"Con auto a noleggio? Entrambe le Proprietà includono parcheggio coperto gratuito (Posto 87 per 1606, Posto 95 per 1707).",
+						"Con auto a noleggio? Entrambe le Proprietà includono un Posto Auto Assegnato privato e coperto gratuito nell'Edificio Salguero Sunset (numero comunicato nella Guida dell'Ospite dopo la registrazione).",
 					],
 					factCards: [
 						{
@@ -659,7 +659,7 @@ export const DAY_TRIPS_FROM_PLAYA_SALGUERO_GUIDE: DestinationGuideDefinition = {
 					question:
 						"Posso parcheggiare un'auto a noleggio da OceanViewFlats per le escursioni?",
 					answer:
-						"Sì. Ogni Prenotazione Diretta include un Posto Auto Assegnato senza costi aggiuntivi: Posto 95 per la Proprietà 1707 (da {rate1707Cop}/notte + {cleaning1707Cop} di Pulizia) e Posto 87 per la Proprietà 1606 (da {rate1606Cop}/notte + {cleaning1606Cop} di Pulizia). Inserisci la targa nel Registro Ospiti prima dell'arrivo.",
+						"Sì. Ogni Prenotazione Diretta include un Posto Auto Assegnato privato e coperto senza costi aggiuntivi, sia per la Proprietà 1707 (da {rate1707Cop}/notte + {cleaning1707Cop} di Pulizia) sia per la Proprietà 1606 (da {rate1606Cop}/notte + {cleaning1606Cop} di Pulizia). Inserisci la targa nel Registro Ospiti prima dell'arrivo per ricevere il numero dello stallo nella Guida dell'Ospite.",
 				},
 				{
 					id: "faq-dt-3",
@@ -701,7 +701,7 @@ export const DAY_TRIPS_FROM_PLAYA_SALGUERO_GUIDE: DestinationGuideDefinition = {
 				"Der Tayrona-Nationalpark (Eingang El Zaino) liegt ~40 km (~50–60 Min. per Auto) über die Troncal del Caribe – starten Sie gegen 06:30–07:00 Uhr vor der Mittagshitze.",
 				"Minca mit seinen Bio-Kaffeefincas und Wasserfällen in der Sierra Nevada liegt ~45–55 Min. bergauf – ideal für erfrischende Bergluft.",
 				"Santa Martas Historisches Zentrum und die Marina sind ~8 km (~20–25 Min. per Auto), El Rodadero nur ~3 km (~5–10 Min.) entfernt.",
-				"Sowohl Unterkunft 1606 (Stellplatz 87, ab {rate1606Cop}/Nacht) als auch Unterkunft 1707 (Stellplatz 95, ab {rate1707Cop}/Nacht) beinhalten einen festen Parkplatz für Mietwagen.",
+				"Sowohl Unterkunft 1606 (ab {rate1606Cop}/Nacht) als auch Unterkunft 1707 (ab {rate1707Cop}/Nacht) beinhalten einen privaten, überdachten festen Parkplatz im Edificio Salguero Sunset für Mietwagen.",
 			],
 			sections: [
 				{
@@ -776,7 +776,7 @@ export const DAY_TRIPS_FROM_PLAYA_SALGUERO_GUIDE: DestinationGuideDefinition = {
 					bullets: [
 						"Prüfen Sie vorab die saisonalen Naturschutz-Schließungen des Tayrona-Parks (Respira Tayrona, kurze Zeiträume im Februar, Juni und Oktober).",
 						"Für abgelegene Fincas in Minca empfiehlt sich ein lokaler Fahrer oder eine 4x4-Tour.",
-						"Mit Mietwagen unterwegs? Beide OceanViewFlats-Unterkünfte bieten kostenlose überdachte Stellplätze (Platz 87 für 1606, Platz 95 für 1707).",
+						"Mit Mietwagen unterwegs? Beide OceanViewFlats-Unterkünfte bieten einen kostenlosen, privaten überdachten Stellplatz im Edificio Salguero Sunset (Stellplatznummer im Gästeführer nach der Registrierung).",
 					],
 					factCards: [
 						{
@@ -824,7 +824,7 @@ export const DAY_TRIPS_FROM_PLAYA_SALGUERO_GUIDE: DestinationGuideDefinition = {
 					question:
 						"Kann ich einen Mietwagen für Ausflüge bei OceanViewFlats parken?",
 					answer:
-						"Ja. Jede Direktbuchung beinhaltet einen festen Stellplatz im Gebäude ohne Aufpreis: Stellplatz 95 für Unterkunft 1707 (ab {rate1707Cop}/Nacht + {cleaning1707Cop} Reinigung) und Stellplatz 87 für Unterkunft 1606 (ab {rate1606Cop}/Nacht + {cleaning1606Cop} Reinigung). Tragen Sie einfach das Kennzeichen in der Gästeregistrierung ein.",
+						"Ja. Jede Direktbuchung beinhaltet einen privaten, überdachten festen Stellplatz im Gebäude ohne Aufpreis – sowohl für Unterkunft 1707 (ab {rate1707Cop}/Nacht + {cleaning1707Cop} Reinigung) als auch für Unterkunft 1606 (ab {rate1606Cop}/Nacht + {cleaning1606Cop} Reinigung). Tragen Sie einfach das Kennzeichen in der Gästeregistrierung ein, um Ihre Stellplatznummer im Gästeführer freizuschalten.",
 				},
 				{
 					id: "faq-dt-3",
@@ -866,7 +866,7 @@ export const DAY_TRIPS_FROM_PLAYA_SALGUERO_GUIDE: DestinationGuideDefinition = {
 				"タイロナ国立公園（エル・サイノ入口）は約40km（車で約50〜60分）。暑さと入場列を避けるため06:30〜07:00出発がおすすめです。",
 				"シエラネバダ山麓のミンカ（コーヒー農園・滝）までは車で約45〜55分。海辺の暑さから離れて涼しい山間部を楽しめます。",
 				"サンタマルタ旧市街＆マリーナは約8km（車で約20〜25分）、エル・ロダデロ桟橋は約3km（約5〜10分）です。",
-				"物件1606（駐車区画87番・{rate1606Cop}/泊〜）・物件1707（駐車区画95番・{rate1707Cop}/泊〜）ともに専用駐車スペース付きでレンタカー旅にも便利です。",
+				"物件1606（{rate1606Cop}/泊〜）・物件1707（{rate1707Cop}/泊〜）ともにエディフィシオ・サルグエロ・サンセット内の屋根付き専用駐車スペース付きでレンタカー旅にも便利です。",
 			],
 			sections: [
 				{
@@ -941,7 +941,7 @@ export const DAY_TRIPS_FROM_PLAYA_SALGUERO_GUIDE: DestinationGuideDefinition = {
 					bullets: [
 						"タイロナ国立公園は環境保全の定期休園期間（例年2月・6月・10月の数日間）があるため事前確認がおすすめです。",
 						"ミンカ奥地の農園や展望台へは急坂が多いため、現地ドライバーまたは4WDツアーの利用が快適です。",
-						"レンタカー利用時も安心：物件1606は駐車区画87番、物件1707は駐車区画95番を無料でご利用いただけます。",
+						"レンタカー利用時も安心：物件1606・物件1707ともに建物内の屋根付き専用駐車スペースを無料でご利用いただけます（区画番号はゲスト登録後のゲストガイドでご案内）。",
 					],
 					factCards: [
 						{
@@ -989,7 +989,7 @@ export const DAY_TRIPS_FROM_PLAYA_SALGUERO_GUIDE: DestinationGuideDefinition = {
 					question:
 						"日帰り観光用のレンタカーをOceanViewFlatsに駐車できますか？",
 					answer:
-						"はい。直接予約には建物内の専用駐車スペースが追加料金なしで付帯します（物件1707：駐車区画95番・{rate1707Cop}/泊〜＋清掃{cleaning1707Cop}、物件1606：駐車区画87番・{rate1606Cop}/泊〜＋清掃{cleaning1606Cop}）。到着前のゲスト登録にナンバープレートをご入力ください。",
+						"はい。直接予約には建物内の屋根付き専用駐車スペースが追加料金なしで付帯します（物件1707：{rate1707Cop}/泊〜＋清掃{cleaning1707Cop}、物件1606：{rate1606Cop}/泊〜＋清掃{cleaning1606Cop}）。到着前のゲスト登録にナンバープレートをご入力いただくと、ゲストガイドに区画番号が表示されます。",
 				},
 				{
 					id: "faq-dt-3",

@@ -25,6 +25,7 @@ use OceanViewFlats\Domain\Reservation\ReservationLedgerInterface;
 use OceanViewFlats\Domain\Reservation\ReservationLifecycleEngine;
 use OceanViewFlats\Domain\Reservation\ReservationLifecycleEngineInterface;
 use OceanViewFlats\Domain\Reservation\ReservationRepositoryInterface;
+use OceanViewFlats\Domain\Support\PublicUrlBuilder;
 use OceanViewFlats\Infrastructure\Reservation\InMemory\InMemoryAuditAdapter;
 use OceanViewFlats\Infrastructure\Reservation\InMemory\InMemoryReservationPersistenceAdapter;
 use PDO;
@@ -181,6 +182,6 @@ final class ReservationLifecycleEngineFactory
             return rtrim(trim($raw), '/');
         }
 
-        return 'https://oceanviewflats.com';
+        return PublicUrlBuilder::DEFAULT_PUBLIC_SITE_URL;
     }
 }

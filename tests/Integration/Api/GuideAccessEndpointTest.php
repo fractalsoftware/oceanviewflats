@@ -128,6 +128,8 @@ PHP, [
         $this->assertSame('registry_required', $res['json']['reason']);
         $this->assertArrayNotHasKey('credentials', $res['json']);
         $this->assertArrayHasKey('registry_url', $res['json']);
+        $this->assertStringStartsWith('/registry/?', (string) $res['json']['registry_url']);
+        $this->assertStringNotContainsString('/index.html', (string) $res['json']['registry_url']);
         $this->assertStringContainsString('ovf_unregistered_1', $res['json']['registry_url']);
         $this->assertStringContainsString('1606', $res['json']['registry_url']);
     }

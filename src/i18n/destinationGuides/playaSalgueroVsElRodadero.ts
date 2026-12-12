@@ -12,7 +12,7 @@ export const PLAYA_SALGUERO_VS_EL_RODADERO_GUIDE: DestinationGuideDefinition = {
 		...IMAGE_DIMENSIONS["1606"].hero,
 	},
 	datePublished: "2026-11-26",
-	dateModified: "2026-11-26",
+	dateModified: "2026-12-12",
 	readingTimeMinutes: 7,
 	relatedProperties: ["1606", "1707"],
 	relatedGuideSlugs: [
@@ -112,7 +112,7 @@ export const PLAYA_SALGUERO_VS_EL_RODADERO_GUIDE: DestinationGuideDefinition = {
 							],
 							[
 								"Parking & Security",
-								"Deeded Assigned Parking Spaces (Bay 95 for 1707, Bay 87 for 1606)",
+								"Private covered Assigned Parking Space included (bay assigned in Guest Guide)",
 								"Limited street parking; congested weekend access",
 							],
 						],
@@ -123,7 +123,7 @@ export const PLAYA_SALGUERO_VS_EL_RODADERO_GUIDE: DestinationGuideDefinition = {
 					heading: "Why Stay at Edificio Salguero Sunset (Calle 26 # 2-80)",
 					paragraphs: [
 						"Edificio Salguero Sunset places you one block (~150 m) from Playa Salguero beach with 24/7 front-desk security, a swimming pool (open daily except Tuesdays for scheduled maintenance), and deeded Assigned Parking Spaces inside the building.",
-						"OceanViewFlats operates two legally registered beachfront residences one floor apart: Property 1707 on the 17th floor (RNT #268781, 2 Bedrooms / 4 Beds, Assigned Parking Space Bay 95, baseline Nightly Rate {rate1707Cop} plus {cleaning1707Cop} Cleaning Fee) and Property 1606 on the 16th floor (RNT #270413, 2 Bedrooms / 3 Beds, Assigned Parking Space Bay 87, baseline Nightly Rate {rate1606Cop} up to {rate1606HighCop} in peak Seasonal Rate Tiers plus {cleaning1606Cop} Cleaning Fee). Both accommodate a Maximum Occupancy of 6 Guests with up to 900 Mbps fiber Wi-Fi.",
+						"OceanViewFlats operates two legally registered beachfront residences one floor apart: Property 1707 on the 17th floor (RNT #268781, 2 Bedrooms / 4 Beds, baseline Nightly Rate {rate1707Cop} plus {cleaning1707Cop} Cleaning Fee) and Property 1606 on the 16th floor (RNT #270413, 2 Bedrooms / 3 Beds, baseline Nightly Rate {rate1606Cop} up to {rate1606HighCop} in peak Seasonal Rate Tiers plus {cleaning1606Cop} Cleaning Fee). Both accommodate a Maximum Occupancy of 6 Guests with up to 900 Mbps fiber Wi-Fi and a private covered Assigned Parking Space inside the building (bay assignment provided in the Guest Guide after registration).",
 					],
 					callout: {
 						label: "Local Host Tip",
@@ -159,7 +159,7 @@ export const PLAYA_SALGUERO_VS_EL_RODADERO_GUIDE: DestinationGuideDefinition = {
 					question:
 						"Should we choose Property 1606 or Property 1707 at Edificio Salguero Sunset?",
 					answer:
-						"Choose Property 1606 (16th floor, 2 Bedrooms / 3 Beds: 1 Queen, 1 Double, 1 Pull-out Sofa Bed, Bay 87, from {rate1606Cop}/night + {cleaning1606Cop} Cleaning Fee) for couples or families seeking a warm sunset terrace. Choose Property 1707 (17th floor, 2 Bedrooms / 4 Beds: 1 Queen, 2 Twins, 1 Pull-out Sofa Bed, Bay 95, from {rate1707Cop}/night + {cleaning1707Cop} Cleaning Fee) if you need four separate beds or a dedicated ergonomic remote-work desk.",
+						"Choose Property 1606 (16th floor, 2 Bedrooms / 3 Beds: 1 Queen, 1 Double, 1 Pull-out Sofa Bed, private covered Assigned Parking Space, from {rate1606Cop}/night + {cleaning1606Cop} Cleaning Fee) for couples or families seeking a warm sunset terrace. Choose Property 1707 (17th floor, 2 Bedrooms / 4 Beds: 1 Queen, 2 Twins, 1 Pull-out Sofa Bed, private covered Assigned Parking Space, from {rate1707Cop}/night + {cleaning1707Cop} Cleaning Fee) if you need four separate beds or a dedicated ergonomic remote-work desk.",
 				},
 			],
 			ctaTitle: "Stay Steps from Playa Salguero Beach",
@@ -257,7 +257,7 @@ export const PLAYA_SALGUERO_VS_EL_RODADERO_GUIDE: DestinationGuideDefinition = {
 							],
 							[
 								"Parqueadero y Seguridad",
-								"Parqueadero Asignado privado (Bahía 95 en 1707, Bahía 87 en 1606)",
+								"Parqueadero Asignado privado cubierto incluido (número en Guía del Huésped)",
 								"Estacionamiento limitado y tráfico denso en temporada alta",
 							],
 						],
@@ -268,7 +268,7 @@ export const PLAYA_SALGUERO_VS_EL_RODADERO_GUIDE: DestinationGuideDefinition = {
 					heading: "Por Qué Elegir Edificio Salguero Sunset (Calle 26 # 2-80)",
 					paragraphs: [
 						"Edificio Salguero Sunset te ubica a una cuadra (~150 m) de la arena de Playa Salguero, con recepción y vigilancia 24/7, piscina (abierta todos los días excepto los martes por mantenimiento programado) y Parqueadero Asignado dentro del edificio.",
-						"OceanViewFlats opera dos Propiedades registradas con RNT vigente a un piso de distancia: Propiedad 1707 en el piso 17 (RNT #268781, 2 Habitaciones / 4 Camas, Bahía 95, Tarifa por Noche base {rate1707Cop} más {cleaning1707Cop} de Tarifa de Limpieza) y Propiedad 1606 en el piso 16 (RNT #270413, 2 Habitaciones / 3 Camas, Bahía 87, Tarifa por Noche base {rate1606Cop} hasta {rate1606HighCop} en Temporada Alta más {cleaning1606Cop} de Tarifa de Limpieza). Ambas tienen Ocupación Máxima de 6 Huéspedes y fibra óptica de hasta 900 Mbps.",
+						"OceanViewFlats opera dos Propiedades registradas con RNT vigente a un piso de distancia: Propiedad 1707 en el piso 17 (RNT #268781, 2 Habitaciones / 4 Camas, Tarifa por Noche base {rate1707Cop} más {cleaning1707Cop} de Tarifa de Limpieza) y Propiedad 1606 en el piso 16 (RNT #270413, 2 Habitaciones / 3 Camas, Tarifa por Noche base {rate1606Cop} hasta {rate1606HighCop} en Temporada Alta más {cleaning1606Cop} de Tarifa de Limpieza). Ambas tienen Ocupación Máxima de 6 Huéspedes, fibra óptica de hasta 900 Mbps y Parqueadero Asignado privado y cubierto dentro del edificio (número de bahía en la Guía del Huésped tras el registro).",
 					],
 					callout: {
 						label: "Consejo de Anfitrión Local",
@@ -304,7 +304,7 @@ export const PLAYA_SALGUERO_VS_EL_RODADERO_GUIDE: DestinationGuideDefinition = {
 					question:
 						"¿Conviene más la Propiedad 1606 o la Propiedad 1707 en Edificio Salguero Sunset?",
 					answer:
-						"La Propiedad 1606 (piso 16, 2 Habitaciones / 3 Camas: 1 Queen, 1 Doble, 1 Sofá Cama, Bahía 87, desde {rate1606Cop}/noche + {cleaning1606Cop} de Limpieza) es ideal para parejas y familias que aman una terraza cálida. La Propiedad 1707 (piso 17, 2 Habitaciones / 4 Camas: 1 Queen, 2 Sencillas, 1 Sofá Cama, Bahía 95, desde {rate1707Cop}/noche + {cleaning1707Cop} de Limpieza) sobresale para trabajo remoto con escritorio dedicado o grupos que prefieren cuatro camas separadas.",
+						"La Propiedad 1606 (piso 16, 2 Habitaciones / 3 Camas: 1 Queen, 1 Doble, 1 Sofá Cama, Parqueadero Asignado cubierto, desde {rate1606Cop}/noche + {cleaning1606Cop} de Limpieza) es ideal para parejas y familias que aman una terraza cálida. La Propiedad 1707 (piso 17, 2 Habitaciones / 4 Camas: 1 Queen, 2 Sencillas, 1 Sofá Cama, Parqueadero Asignado cubierto, desde {rate1707Cop}/noche + {cleaning1707Cop} de Limpieza) sobresale para trabajo remoto con escritorio dedicado o grupos que prefieren cuatro camas separadas.",
 				},
 			],
 			ctaTitle: "Hospédate a Pasos de Playa Salguero",
@@ -402,7 +402,7 @@ export const PLAYA_SALGUERO_VS_EL_RODADERO_GUIDE: DestinationGuideDefinition = {
 							],
 							[
 								"Parking & Sécurité",
-								"Place de Parking Attribuée (Place 95 pour 1707, Place 87 pour 1606)",
+								"Place de Parking Attribuée privée et couverte incluse (numéro dans le Guide du Voyageur)",
 								"Stationnement limité et accès encombré le week-end",
 							],
 						],
@@ -413,7 +413,7 @@ export const PLAYA_SALGUERO_VS_EL_RODADERO_GUIDE: DestinationGuideDefinition = {
 					heading: "Séjourner à l'Edificio Salguero Sunset (Calle 26 # 2-80)",
 					paragraphs: [
 						"L'Edificio Salguero Sunset vous place à ~150 m de Playa Salguero avec réception sécurisée 24h/24, piscine (ouverte tous les jours sauf le mardi pour entretien) et Place de Parking Attribuée dans l'immeuble.",
-						"OceanViewFlats propose deux Propriétés enregistrées au RNT à un étage d'intervalle : la Propriété 1707 au 17e étage (RNT #268781, 2 Chambres / 4 Lits, Place 95, Tarif par Nuit dès {rate1707Cop} + {cleaning1707Cop} de Frais de Ménage) et la Propriété 1606 au 16e étage (RNT #270413, 2 Chambres / 3 Lits, Place 87, Tarif par Nuit de {rate1606Cop} jusqu'à {rate1606HighCop} en haute saison + {cleaning1606Cop} de Frais de Ménage). Capacité maximale de 6 Voyageurs et fibre jusqu'à 900 Mbps dans les deux logements.",
+						"OceanViewFlats propose deux Propriétés enregistrées au RNT à un étage d'intervalle : la Propriété 1707 au 17e étage (RNT #268781, 2 Chambres / 4 Lits, Tarif par Nuit dès {rate1707Cop} + {cleaning1707Cop} de Frais de Ménage) et la Propriété 1606 au 16e étage (RNT #270413, 2 Chambres / 3 Lits, Tarif par Nuit de {rate1606Cop} jusqu'à {rate1606HighCop} en haute saison + {cleaning1606Cop} de Frais de Ménage). Capacité maximale de 6 Voyageurs, fibre jusqu'à 900 Mbps et Place de Parking Attribuée privée et couverte dans l'immeuble (numéro communiqué dans le Guide du Voyageur après l'enregistrement).",
 					],
 					callout: {
 						label: "Conseil d'Hôte Local",
@@ -450,7 +450,7 @@ export const PLAYA_SALGUERO_VS_EL_RODADERO_GUIDE: DestinationGuideDefinition = {
 					question:
 						"Faut-il choisir la Propriété 1606 ou la Propriété 1707 à l'Edificio Salguero Sunset ?",
 					answer:
-						"Choisissez la Propriété 1606 (16e étage, 2 Chambres / 3 Lits : 1 Queen, 1 Double, 1 Canapé-lit, Place 87, dès {rate1606Cop}/nuit + {cleaning1606Cop} de Ménage) pour une terrasse chaleureuse en couple ou en famille. Préférez la Propriété 1707 (17e étage, 2 Chambres / 4 Lits : 1 Queen, 2 Lits Simples, 1 Canapé-lit, Place 95, dès {rate1707Cop}/nuit + {cleaning1707Cop} de Ménage) pour 4 couchages distincts ou un bureau ergonomique dédié.",
+						"Choisissez la Propriété 1606 (16e étage, 2 Chambres / 3 Lits : 1 Queen, 1 Double, 1 Canapé-lit, Place de Parking Attribuée couverte, dès {rate1606Cop}/nuit + {cleaning1606Cop} de Ménage) pour une terrasse chaleureuse en couple ou en famille. Préférez la Propriété 1707 (17e étage, 2 Chambres / 4 Lits : 1 Queen, 2 Lits Simples, 1 Canapé-lit, Place de Parking Attribuée couverte, dès {rate1707Cop}/nuit + {cleaning1707Cop} de Ménage) pour 4 couchages distincts ou un bureau ergonomique dédié.",
 				},
 			],
 			ctaTitle: "Séjournez à Deux Pas de Playa Salguero",
@@ -548,7 +548,7 @@ export const PLAYA_SALGUERO_VS_EL_RODADERO_GUIDE: DestinationGuideDefinition = {
 							],
 							[
 								"Parcheggio e Sicurezza",
-								"Posto Auto Assegnato (Posto 95 per 1707, Posto 87 per 1606)",
+								"Posto Auto Assegnato privato e coperto incluso (numero nella Guida dell'Ospite)",
 								"Parcheggio stradale limitato e congestionato nel weekend",
 							],
 						],
@@ -560,7 +560,7 @@ export const PLAYA_SALGUERO_VS_EL_RODADERO_GUIDE: DestinationGuideDefinition = {
 						"Perché Scegliere Edificio Salguero Sunset (Calle 26 # 2-80)",
 					paragraphs: [
 						"L'Edificio Salguero Sunset si trova a un isolato (~150 m) dalla spiaggia di Playa Salguero, con reception e sicurezza 24/7, piscina (aperta ogni giorno tranne il martedì per manutenzione) e Posto Auto Assegnato interno.",
-						"OceanViewFlats gestisce due Proprietà con RNT ufficiale a un piano di distanza: Proprietà 1707 al 17° piano (RNT #268781, 2 Camere / 4 Letti, Posto 95, Tariffa Notturna base {rate1707Cop} più {cleaning1707Cop} di Tariffa di Pulizia) e Proprietà 1606 al 16° piano (RNT #270413, 2 Camere / 3 Letti, Posto 87, Tariffa Notturna da {rate1606Cop} fino a {rate1606HighCop} in alta stagione più {cleaning1606Cop} di Tariffa di Pulizia). Entrambe ospitano fino a 6 Ospiti con fibra fino a 900 Mbps.",
+						"OceanViewFlats gestisce due Proprietà con RNT ufficiale a un piano di distanza: Proprietà 1707 al 17° piano (RNT #268781, 2 Camere / 4 Letti, Tariffa Notturna base {rate1707Cop} più {cleaning1707Cop} di Tariffa di Pulizia) e Proprietà 1606 al 16° piano (RNT #270413, 2 Camere / 3 Letti, Tariffa Notturna da {rate1606Cop} fino a {rate1606HighCop} in alta stagione più {cleaning1606Cop} di Tariffa di Pulizia). Entrambe ospitano fino a 6 Ospiti con fibra fino a 900 Mbps e Posto Auto Assegnato privato e coperto nell'edificio (numero comunicato nella Guida dell'Ospite dopo la registrazione).",
 					],
 					callout: {
 						label: "Consiglio dell'Host Locale",
@@ -597,7 +597,7 @@ export const PLAYA_SALGUERO_VS_EL_RODADERO_GUIDE: DestinationGuideDefinition = {
 					question:
 						"Meglio la Proprietà 1606 o la Proprietà 1707 nell'Edificio Salguero Sunset?",
 					answer:
-						"Scegli la Proprietà 1606 (16° piano, 2 Camere / 3 Letti: 1 Queen, 1 Matrimoniale, 1 Divano Letto, Posto 87, da {rate1606Cop}/notte + {cleaning1606Cop} di Pulizia) per una terrazza calda per coppie o famiglie. Scegli la Proprietà 1707 (17° piano, 2 Camere / 4 Letti: 1 Queen, 2 Singoli, 1 Divano Letto, Posto 95, da {rate1707Cop}/notte + {cleaning1707Cop} di Pulizia) se cerchi 4 letti distinti o una postazione ergonomica da lavoro.",
+						"Scegli la Proprietà 1606 (16° piano, 2 Camere / 3 Letti: 1 Queen, 1 Matrimoniale, 1 Divano Letto, Posto Auto Assegnato coperto, da {rate1606Cop}/notte + {cleaning1606Cop} di Pulizia) per una terrazza calda per coppie o famiglie. Scegli la Proprietà 1707 (17° piano, 2 Camere / 4 Letti: 1 Queen, 2 Singoli, 1 Divano Letto, Posto Auto Assegnato coperto, da {rate1707Cop}/notte + {cleaning1707Cop} di Pulizia) se cerchi 4 letti distinti o una postazione ergonomica da lavoro.",
 				},
 			],
 			ctaTitle: "Soggiorna a Due Passi da Playa Salguero",
@@ -695,7 +695,7 @@ export const PLAYA_SALGUERO_VS_EL_RODADERO_GUIDE: DestinationGuideDefinition = {
 							],
 							[
 								"Parken",
-								"Fester Stellplatz inklusive (Platz 95 für 1707, Platz 87 für 1606)",
+								"Privater überdachter Stellplatz inklusive (Nummer im Gästeführer)",
 								"Begrenzte Straßenparkplätze, voller Wochenendverkehr",
 							],
 						],
@@ -706,7 +706,7 @@ export const PLAYA_SALGUERO_VS_EL_RODADERO_GUIDE: DestinationGuideDefinition = {
 					heading: "Vorteile des Edificio Salguero Sunset (Calle 26 # 2-80)",
 					paragraphs: [
 						"Das Edificio Salguero Sunset liegt einen Block (~150 m) vom Strand Playa Salguero entfernt und bietet 24/7-Sicherheitsrezeption, Pool (täglich geöffnet außer dienstags wegen Wartung) und feste Stellplätze im Gebäude.",
-						"OceanViewFlats betreibt zwei offiziell registrierte Strandunterkünfte nur eine Etage voneinander entfernt: Unterkunft 1707 im 17. Stock (RNT #268781, 2 Schlafzimmer / 4 Betten, Stellplatz 95, Basisrate {rate1707Cop} zzgl. {cleaning1707Cop} Reinigungsgebühr) und Unterkunft 1606 im 16. Stock (RNT #270413, 2 Schlafzimmer / 3 Betten, Stellplatz 87, Basisrate {rate1606Cop} bis {rate1606HighCop} in der Hochsaison zzgl. {cleaning1606Cop} Reinigungsgebühr). Beide bieten Platz für max. 6 Gäste und bis zu 900 Mbit/s Glasfaser-WLAN.",
+						"OceanViewFlats betreibt zwei offiziell registrierte Strandunterkünfte nur eine Etage voneinander entfernt: Unterkunft 1707 im 17. Stock (RNT #268781, 2 Schlafzimmer / 4 Betten, Basisrate {rate1707Cop} zzgl. {cleaning1707Cop} Reinigungsgebühr) und Unterkunft 1606 im 16. Stock (RNT #270413, 2 Schlafzimmer / 3 Betten, Basisrate {rate1606Cop} bis {rate1606HighCop} in der Hochsaison zzgl. {cleaning1606Cop} Reinigungsgebühr). Beide bieten Platz für max. 6 Gäste, bis zu 900 Mbit/s Glasfaser-WLAN und einen privaten, überdachten Stellplatz im Gebäude (Stellplatznummer im Gästeführer nach der Registrierung).",
 					],
 					callout: {
 						label: "Tipp vom Gastgeber",
@@ -743,7 +743,7 @@ export const PLAYA_SALGUERO_VS_EL_RODADERO_GUIDE: DestinationGuideDefinition = {
 					question:
 						"Sollte ich Unterkunft 1606 oder Unterkunft 1707 im Edificio Salguero Sunset wählen?",
 					answer:
-						"Unterkunft 1606 (16. Stock, 2 Schlafzimmer / 3 Betten: 1 Queen, 1 Doppelbett, 1 Schlafsofa, Stellplatz 87, ab {rate1606Cop}/Nacht + {cleaning1606Cop} Reinigung) eignet sich ideal für Paare und Familien mit warmer Sonnenuntergangsterrasse. Unterkunft 1707 (17. Stock, 2 Schlafzimmer / 4 Betten: 1 Queen, 2 Einzelbetten, 1 Schlafsofa, Stellplatz 95, ab {rate1707Cop}/Nacht + {cleaning1707Cop} Reinigung) ist optimal für vier getrennte Betten oder konzentriertes Remote Work am eigenen Schreibtisch.",
+						"Unterkunft 1606 (16. Stock, 2 Schlafzimmer / 3 Betten: 1 Queen, 1 Doppelbett, 1 Schlafsofa, privater überdachter Stellplatz, ab {rate1606Cop}/Nacht + {cleaning1606Cop} Reinigung) eignet sich ideal für Paare und Familien mit warmer Sonnenuntergangsterrasse. Unterkunft 1707 (17. Stock, 2 Schlafzimmer / 4 Betten: 1 Queen, 2 Einzelbetten, 1 Schlafsofa, privater überdachter Stellplatz, ab {rate1707Cop}/Nacht + {cleaning1707Cop} Reinigung) ist optimal für vier getrennte Betten oder konzentriertes Remote Work am eigenen Schreibtisch.",
 				},
 			],
 			ctaTitle: "Wohnen nur Schritte vom Strand Playa Salguero",
@@ -843,7 +843,7 @@ export const PLAYA_SALGUERO_VS_EL_RODADERO_GUIDE: DestinationGuideDefinition = {
 							],
 							[
 								"駐車スペース",
-								"専用駐車区画付き（1707は95番・1606は87番）",
+								"屋根付き専用駐車スペース無料付属（区画番号はゲストガイドでご案内）",
 								"路上駐車が限られ週末は混雑",
 							],
 						],
@@ -855,7 +855,7 @@ export const PLAYA_SALGUERO_VS_EL_RODADERO_GUIDE: DestinationGuideDefinition = {
 						"エディフィシオ・サルグエロ・サンセット（Calle 26 # 2-80）が選ばれる理由",
 					paragraphs: [
 						"エディフィシオ・サルグエロ・サンセットはプラヤ・サルグエロ・ビーチから約150m（徒歩約2分）。24時間セキュリティフロント、プール（毎週火曜日は定期メンテナンスのため休業）、建物内の専用駐車区画を備えています。",
-						"OceanViewFlatsは隣り合う階で2件のRNT登録済み物件を運営しています。17階の物件1707（RNT #268781、2ベッドルーム・4ベッド、駐車区画95番、基本宿泊料金{rate1707Cop}＋清掃料金{cleaning1707Cop}）と、16階の物件1606（RNT #270413、2ベッドルーム・3ベッド、駐車区画87番、基本{rate1606Cop}〜ハイシーズン{rate1606HighCop}＋清掃料金{cleaning1606Cop}）。いずれも最大6名様まで宿泊可能で最大900 Mbps光ファイバーWi-Fiを完備しています。",
+						"OceanViewFlatsは隣り合う階で2件のRNT登録済み物件を運営しています。17階の物件1707（RNT #268781、2ベッドルーム・4ベッド、基本宿泊料金{rate1707Cop}＋清掃料金{cleaning1707Cop}）と、16階の物件1606（RNT #270413、2ベッドルーム・3ベッド、基本{rate1606Cop}〜ハイシーズン{rate1606HighCop}＋清掃料金{cleaning1606Cop}）。いずれも最大6名様まで宿泊可能で、最大900 Mbps光ファイバーWi-Fiと建物内の屋根付き専用駐車スペース（区画番号は登録後のゲストガイドでご案内）を完備しています。",
 					],
 					callout: {
 						label: "ホストからの現地アドバイス",
@@ -890,7 +890,7 @@ export const PLAYA_SALGUERO_VS_EL_RODADERO_GUIDE: DestinationGuideDefinition = {
 					id: "faq-ps-4",
 					question: "物件1606と物件1707はどのように選べばよいですか？",
 					answer:
-						"カップルやご家族で温かみのあるサンセットテラスを楽しみたい場合は物件1606（16階、2ベッドルーム・3ベッド：クイーン1・ダブル1・ソファベッド1、駐車区画87番、{rate1606Cop}/泊〜＋清掃料金{cleaning1606Cop}）。4台のベッド構成や専用ワークデスクを重視する場合は物件1707（17階、2ベッドルーム・4ベッド：クイーン1・シングル2・ソファベッド1、駐車区画95番、{rate1707Cop}/泊〜＋清掃料金{cleaning1707Cop}）がおすすめです。",
+						"カップルやご家族で温かみのあるサンセットテラスを楽しみたい場合は物件1606（16階、2ベッドルーム・3ベッド：クイーン1・ダブル1・ソファベッド1、屋根付き専用駐車スペース付き、{rate1606Cop}/泊〜＋清掃料金{cleaning1606Cop}）。4台のベッド構成や専用ワークデスクを重視する場合は物件1707（17階、2ベッドルーム・4ベッド：クイーン1・シングル2・ソファベッド1、屋根付き専用駐車スペース付き、{rate1707Cop}/泊〜＋清掃料金{cleaning1707Cop}）がおすすめです。",
 				},
 			],
 			ctaTitle: "プラヤ・サルグエロの海辺で静かな滞在を",

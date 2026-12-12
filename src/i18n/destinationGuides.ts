@@ -121,9 +121,9 @@ export const DESTINATION_GUIDES_HUB_COPY: Record<
 		propertiesCtaSubtitle:
 			"Both Properties sit one floor apart at Edificio Salguero Sunset with 900 Mbps fiber Wi-Fi, swimming pool access, and Assigned Parking Spaces.",
 		property1707Pitch:
-			"17th floor • 2 Bedrooms, 4 Beds (max 6 Guests) • Dedicated remote-work desk & Assigned Parking Space Bay 95 • RNT #268781.",
+			"17th floor • 2 Bedrooms, 4 Beds (max 6 Guests) • Dedicated remote-work desk & private covered Assigned Parking Space • RNT #268781.",
 		property1606Pitch:
-			"16th floor • 2 Bedrooms, 3 Beds (max 6 Guests) • Warm romantic & family sunset terrace & Assigned Parking Space Bay 87 • RNT #270413.",
+			"16th floor • 2 Bedrooms, 3 Beds (max 6 Guests) • Warm romantic & family sunset terrace & private covered Assigned Parking Space • RNT #270413.",
 		propertyRateLineTemplate: "From {rate} / night ({minStay}-night min)",
 		propertyCleaningLineTemplate: "Flat Cleaning Fee: {cleaningFee}",
 		propertyCtaButton: "Explore & Book Direct",
@@ -161,9 +161,9 @@ export const DESTINATION_GUIDES_HUB_COPY: Record<
 		propertiesCtaSubtitle:
 			"Ambas Propiedades están a un piso de distancia en Edificio Salguero Sunset con fibra óptica de 900 Mbps, piscina y Parqueadero Asignado.",
 		property1707Pitch:
-			"Piso 17 • 2 Habitaciones, 4 Camas (máx. 6 Huéspedes) • Escritorio para trabajo remoto y Bahía 95 • RNT #268781.",
+			"Piso 17 • 2 Habitaciones, 4 Camas (máx. 6 Huéspedes) • Escritorio para trabajo remoto y Parqueadero Privado Asignado cubierto • RNT #268781.",
 		property1606Pitch:
-			"Piso 16 • 2 Habitaciones, 3 Camas (máx. 6 Huéspedes) • Terraza cálida de atardeceres para parejas y familias y Bahía 87 • RNT #270413.",
+			"Piso 16 • 2 Habitaciones, 3 Camas (máx. 6 Huéspedes) • Terraza cálida de atardeceres para parejas y familias y Parqueadero Privado Asignado cubierto • RNT #270413.",
 		propertyRateLineTemplate: "Desde {rate} / noche (mín. {minStay} noches)",
 		propertyCleaningLineTemplate: "Tarifa fija de Limpieza: {cleaningFee}",
 		propertyCtaButton: "Explorar y Reservar Directo",
@@ -201,9 +201,9 @@ export const DESTINATION_GUIDES_HUB_COPY: Record<
 		propertiesCtaSubtitle:
 			"Nos deux Propriétés sont à un étage d'intervalle dans l'Edificio Salguero Sunset avec fibre 900 Mbps, piscine et Place de Parking Attribuée.",
 		property1707Pitch:
-			"17e étage • 2 Chambres, 4 Lits (max 6 Voyageurs) • Espace télétravail dédié et Place 95 • RNT #268781.",
+			"17e étage • 2 Chambres, 4 Lits (max 6 Voyageurs) • Espace télétravail dédié et Place de Parking Attribuée couverte • RNT #268781.",
 		property1606Pitch:
-			"16e étage • 2 Chambres, 3 Lits (max 6 Voyageurs) • Terrasse chaleureuse pour couples et familles et Place 87 • RNT #270413.",
+			"16e étage • 2 Chambres, 3 Lits (max 6 Voyageurs) • Terrasse chaleureuse pour couples et familles et Place de Parking Attribuée couverte • RNT #270413.",
 		propertyRateLineTemplate: "Dès {rate} / nuit (min. {minStay} nuits)",
 		propertyCleaningLineTemplate: "Frais de Ménage fixes : {cleaningFee}",
 		propertyCtaButton: "Explorer et Réserver en Direct",
@@ -241,9 +241,9 @@ export const DESTINATION_GUIDES_HUB_COPY: Record<
 		propertiesCtaSubtitle:
 			"Entrambe le Proprietà si trovano a un piano di distanza nell'Edificio Salguero Sunset con fibra 900 Mbps, piscina e Posto Auto Assegnato.",
 		property1707Pitch:
-			"17° piano • 2 Camere, 4 Letti (max 6 Ospiti) • Postazione lavoro da remoto e Posto 95 • RNT #268781.",
+			"17° piano • 2 Camere, 4 Letti (max 6 Ospiti) • Postazione lavoro da remoto e Posto Auto Assegnato coperto • RNT #268781.",
 		property1606Pitch:
-			"16° piano • 2 Camere, 3 Letti (max 6 Ospiti) • Terrazza romantica e familiare al tramonto e Posto 87 • RNT #270413.",
+			"16° piano • 2 Camere, 3 Letti (max 6 Ospiti) • Terrazza romantica e familiare al tramonto e Posto Auto Assegnato coperto • RNT #270413.",
 		propertyRateLineTemplate: "Da {rate} / notte (min. {minStay} notti)",
 		propertyCleaningLineTemplate: "Tariffa fissa di Pulizia: {cleaningFee}",
 		propertyCtaButton: "Esplora e Prenota Direttamente",
@@ -281,9 +281,9 @@ export const DESTINATION_GUIDES_HUB_COPY: Record<
 		propertiesCtaSubtitle:
 			"Beide Unterkünfte liegen nur eine Etage voneinander entfernt im Edificio Salguero Sunset mit 900 Mbit/s WLAN, Pool und festem Parkplatz.",
 		property1707Pitch:
-			"17. Stock • 2 Schlafzimmer, 4 Betten (max. 6 Gäste) • Remote-Work-Arbeitsplatz & Stellplatz 95 • RNT #268781.",
+			"17. Stock • 2 Schlafzimmer, 4 Betten (max. 6 Gäste) • Remote-Work-Arbeitsplatz & fester überdachter Parkplatz • RNT #268781.",
 		property1606Pitch:
-			"16. Stock • 2 Schlafzimmer, 3 Betten (max. 6 Gäste) • Warme Sonnenuntergangsterrasse für Paare & Familien & Stellplatz 87 • RNT #270413.",
+			"16. Stock • 2 Schlafzimmer, 3 Betten (max. 6 Gäste) • Warme Sonnenuntergangsterrasse für Paare & Familien & fester überdachter Parkplatz • RNT #270413.",
 		propertyRateLineTemplate:
 			"Ab {rate} / Nacht (Mindestaufenthalt {minStay} Nächte)",
 		propertyCleaningLineTemplate: "Pauschale Reinigungsgebühr: {cleaningFee}",
@@ -322,9 +322,9 @@ export const DESTINATION_GUIDES_HUB_COPY: Record<
 		propertiesCtaSubtitle:
 			"両物件ともエディフィシオ・サルグエロ・サンセットの隣り合う階に位置し、900 Mbps光Wi-Fi・プール・専用駐車スペースを備えています。",
 		property1707Pitch:
-			"17階 • 2ベッドルーム・4ベッド（最大6名）• リモートワーク向けデスク＆専用駐車スペース95番 • RNT #268781。",
+			"17階 • 2ベッドルーム・4ベッド（最大6名）• リモートワーク向けデスク＆屋内専用駐車スペース • RNT #268781。",
 		property1606Pitch:
-			"16階 • 2ベッドルーム・3ベッド（最大6名）• カップル・家族向けサンセットテラス＆専用駐車スペース87番 • RNT #270413。",
+			"16階 • 2ベッドルーム・3ベッド（最大6名）• カップル・家族向けサンセットテラス＆屋内専用駐車スペース • RNT #270413。",
 		propertyRateLineTemplate: "{rate} / 泊〜（最低{minStay}泊）",
 		propertyCleaningLineTemplate: "清掃料金（一律）：{cleaningFee}",
 		propertyCtaButton: "詳細を見る・直接予約",

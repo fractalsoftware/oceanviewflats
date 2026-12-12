@@ -12,7 +12,7 @@ export const DIGITAL_NOMAD_REMOTE_WORK_GUIDE: DestinationGuideDefinition = {
 		...IMAGE_DIMENSIONS["1707"].hero,
 	},
 	datePublished: "2026-11-26",
-	dateModified: "2026-11-26",
+	dateModified: "2026-12-12",
 	readingTimeMinutes: 8,
 	relatedProperties: ["1707", "1606"],
 	relatedGuideSlugs: [
@@ -53,7 +53,7 @@ export const DIGITAL_NOMAD_REMOTE_WORK_GUIDE: DestinationGuideDefinition = {
 					],
 					bullets: [
 						"High-altitude quiet: 17th-floor elevation insulates your calls from beach and avenue noise.",
-						"Flexible sleeping layout: 2 Bedrooms / 4 Beds (1 Queen Bed, 2 Twin/Single Beds, 1 Pull-out Sofa Bed; Maximum Occupancy 6 Guests) plus Assigned Parking Space Bay 95.",
+						"Flexible sleeping layout: 2 Bedrooms / 4 Beds (1 Queen Bed, 2 Twin/Single Beds, 1 Pull-out Sofa Bed; Maximum Occupancy 6 Guests) plus a private covered Assigned Parking Space.",
 						"In-residence autonomy: Full kitchen, washer/dryer laundry setup, and 15:00 smart-lock self check-in via temporal Access Credential.",
 					],
 					factCards: [
@@ -101,8 +101,8 @@ export const DIGITAL_NOMAD_REMOTE_WORK_GUIDE: DestinationGuideDefinition = {
 							],
 							[
 								"Assigned Parking Space",
-								"Bay 95 (included)",
-								"Bay 87 (included)",
+								"Private covered bay (included; in Guest Guide)",
+								"Private covered bay (included; in Guest Guide)",
 							],
 							[
 								"Baseline Nightly Rate",
@@ -142,7 +142,7 @@ export const DIGITAL_NOMAD_REMOTE_WORK_GUIDE: DestinationGuideDefinition = {
 					question:
 						"Which Property is better for remote workers or two colleagues sharing?",
 					answer:
-						"Property 1707 (17th floor, RNT #268781) is tailored for remote professionals: it includes a dedicated ergonomic desk, 2 Bedrooms / 4 Beds (1 Queen, 2 Twins, 1 Pull-out Sofa Bed), Assigned Parking Space Bay 95, and starts at {rate1707Cop} per night plus a {cleaning1707Cop} Cleaning Fee.",
+						"Property 1707 (17th floor, RNT #268781) is tailored for remote professionals: it includes a dedicated ergonomic desk, 2 Bedrooms / 4 Beds (1 Queen, 2 Twins, 1 Pull-out Sofa Bed), a private covered Assigned Parking Space (bay assignment in the Guest Guide), and starts at {rate1707Cop} per night plus a {cleaning1707Cop} Cleaning Fee.",
 				},
 				{
 					id: "faq-dn-3",
@@ -195,7 +195,7 @@ export const DIGITAL_NOMAD_REMOTE_WORK_GUIDE: DestinationGuideDefinition = {
 					],
 					bullets: [
 						"Silencio de altura: el piso 17 aísla tus llamadas del sonido de la avenida y la playa.",
-						"Distribución versátil: 2 Habitaciones / 4 Camas (1 Queen, 2 Sencillas, 1 Sofá Cama; Ocupación Máxima 6 Huéspedes) y Parqueadero Asignado Bahía 95.",
+						"Distribución versátil: 2 Habitaciones / 4 Camas (1 Queen, 2 Sencillas, 1 Sofá Cama; Ocupación Máxima 6 Huéspedes) y Parqueadero Asignado privado cubierto.",
 						"Autonomía total: cocina equipada, zona de lavandería y check-in autónomo desde las 15:00 con Credencial de Acceso temporal.",
 					],
 					factCards: [
@@ -246,8 +246,8 @@ export const DIGITAL_NOMAD_REMOTE_WORK_GUIDE: DestinationGuideDefinition = {
 							],
 							[
 								"Parqueadero Asignado",
-								"Bahía 95 (incluida)",
-								"Bahía 87 (incluida)",
+								"Privado cubierto (incluido; en Guía del Huésped)",
+								"Privado cubierto (incluido; en Guía del Huésped)",
 							],
 							[
 								"Tarifa por Noche Base",
@@ -287,7 +287,7 @@ export const DIGITAL_NOMAD_REMOTE_WORK_GUIDE: DestinationGuideDefinition = {
 					question:
 						"¿Qué Propiedad conviene más para nómadas digitales o dos colegas trabajando?",
 					answer:
-						"La Propiedad 1707 (piso 17, RNT #268781) está diseñada para trabajo remoto: incluye escritorio ergonómico dedicado, 2 Habitaciones / 4 Camas (1 Queen, 2 Sencillas, 1 Sofá Cama), Bahía 95, y Tarifa por Noche desde {rate1707Cop} más {cleaning1707Cop} de Limpieza.",
+						"La Propiedad 1707 (piso 17, RNT #268781) está diseñada para trabajo remoto: incluye escritorio ergonómico dedicado, 2 Habitaciones / 4 Camas (1 Queen, 2 Sencillas, 1 Sofá Cama), Parqueadero Asignado privado cubierto (número en la Guía del Huésped), y Tarifa por Noche desde {rate1707Cop} más {cleaning1707Cop} de Limpieza.",
 				},
 				{
 					id: "faq-dn-3",
@@ -340,7 +340,7 @@ export const DIGITAL_NOMAD_REMOTE_WORK_GUIDE: DestinationGuideDefinition = {
 					],
 					bullets: [
 						"Calme en étage élevé : le 17e étage protège vos réunions du bruit de la rue et de la plage.",
-						"Agencement spacieux : 2 Chambres / 4 Lits (1 Queen, 2 Lits Simples, 1 Canapé-lit ; max 6 Voyageurs) et Place de Parking Attribuée 95.",
+						"Agencement spacieux : 2 Chambres / 4 Lits (1 Queen, 2 Lits Simples, 1 Canapé-lit ; max 6 Voyageurs) et Place de Parking Attribuée privée et couverte.",
 						"Autonomie complète : cuisine équipée, buanderie et arrivée autonome dès 15h00 par serrure connectée.",
 					],
 					factCards: [
@@ -389,7 +389,11 @@ export const DIGITAL_NOMAD_REMOTE_WORK_GUIDE: DestinationGuideDefinition = {
 								"2 Ch. / 4 Lits (1 Queen, 2 Simples, 1 Canapé-lit)",
 								"2 Ch. / 3 Lits (1 Queen, 1 Double, 1 Canapé-lit)",
 							],
-							["Parking Attribué", "Place 95 (incluse)", "Place 87 (incluse)"],
+							[
+								"Parking Attribué",
+								"Place privée couverte (incluse ; Guide du Voyageur)",
+								"Place privée couverte (incluse ; Guide du Voyageur)",
+							],
 							[
 								"Tarif par Nuit",
 								"{rate1707Cop} (min. {minStay1707} nuits)",
@@ -428,7 +432,7 @@ export const DIGITAL_NOMAD_REMOTE_WORK_GUIDE: DestinationGuideDefinition = {
 					question:
 						"Quelle Propriété choisir pour un nomade digital ou deux collègues ?",
 					answer:
-						"La Propriété 1707 (17e étage, RNT #268781) est pensée pour le télétravail avec bureau ergonomique dédié, 2 Chambres / 4 Lits (1 Queen, 2 Simples, 1 Canapé-lit), Place 95, dès {rate1707Cop}/nuit + {cleaning1707Cop} de Ménage.",
+						"La Propriété 1707 (17e étage, RNT #268781) est pensée pour le télétravail avec bureau ergonomique dédié, 2 Chambres / 4 Lits (1 Queen, 2 Simples, 1 Canapé-lit), Place de Parking Attribuée privée couverte (numéro dans le Guide du Voyageur), dès {rate1707Cop}/nuit + {cleaning1707Cop} de Ménage.",
 				},
 				{
 					id: "faq-dn-3",
@@ -481,7 +485,7 @@ export const DIGITAL_NOMAD_REMOTE_WORK_GUIDE: DestinationGuideDefinition = {
 					],
 					bullets: [
 						"Quiete al 17° piano: l'altezza isola le tue call dai rumori della strada e della spiaggia.",
-						"Configurazione flessibile: 2 Camere / 4 Letti (1 Queen, 2 Singoli, 1 Divano Letto; max 6 Ospiti) e Posto Auto Assegnato 95.",
+						"Configurazione flessibile: 2 Camere / 4 Letti (1 Queen, 2 Singoli, 1 Divano Letto; max 6 Ospiti) e Posto Auto Assegnato privato e coperto.",
 						"Autonomia completa: cucina attrezzata, lavanderia interna e self check-in dalle 15:00 con Credenziale di Accesso temporanea.",
 					],
 					factCards: [
@@ -532,8 +536,8 @@ export const DIGITAL_NOMAD_REMOTE_WORK_GUIDE: DestinationGuideDefinition = {
 							],
 							[
 								"Posto Auto Assegnato",
-								"Posto 95 (incluso)",
-								"Posto 87 (incluso)",
+								"Posto privato coperto (incluso; Guida dell'Ospite)",
+								"Posto privato coperto (incluso; Guida dell'Ospite)",
 							],
 							[
 								"Tariffa Notturna Base",
@@ -573,7 +577,7 @@ export const DIGITAL_NOMAD_REMOTE_WORK_GUIDE: DestinationGuideDefinition = {
 					question:
 						"Quale Proprietà è più adatta ai nomadi digitali o a due colleghi?",
 					answer:
-						"La Proprietà 1707 (17° piano, RNT #268781) è pensata per il lavoro da remoto con scrivania ergonomica dedicata, 2 Camere / 4 Letti (1 Queen, 2 Singoli, 1 Divano Letto), Posto 95, da {rate1707Cop}/notte + {cleaning1707Cop} di Pulizia.",
+						"La Proprietà 1707 (17° piano, RNT #268781) è pensata per il lavoro da remoto con scrivania ergonomica dedicata, 2 Camere / 4 Letti (1 Queen, 2 Singoli, 1 Divano Letto), Posto Auto Assegnato privato coperto (numero nella Guida dell'Ospite), da {rate1707Cop}/notte + {cleaning1707Cop} di Pulizia.",
 				},
 				{
 					id: "faq-dn-3",
@@ -626,7 +630,7 @@ export const DIGITAL_NOMAD_REMOTE_WORK_GUIDE: DestinationGuideDefinition = {
 					],
 					bullets: [
 						"Ruhe in der Höhe: Der 17. Stock hält Straßen- und Strandgeräusche von Ihren Meetings fern.",
-						"Durchdachte Aufteilung: 2 Schlafzimmer / 4 Betten (1 Queen, 2 Einzelbetten, 1 Schlafsofa; max. 6 Gäste) und fester Stellplatz 95.",
+						"Durchdachte Aufteilung: 2 Schlafzimmer / 4 Betten (1 Queen, 2 Einzelbetten, 1 Schlafsofa; max. 6 Gäste) und privater überdachter Stellplatz.",
 						"Volle Unabhängigkeit: Komplette Küche, Waschgelegenheit und Self-Check-in ab 15:00 per temporärem Smart-Lock-Code.",
 					],
 					factCards: [
@@ -678,8 +682,8 @@ export const DIGITAL_NOMAD_REMOTE_WORK_GUIDE: DestinationGuideDefinition = {
 							],
 							[
 								"Stellplatz",
-								"Stellplatz 95 (inklusive)",
-								"Stellplatz 87 (inklusive)",
+								"Privater überdachter Stellplatz (inkl.; im Gästeführer)",
+								"Privater überdachter Stellplatz (inkl.; im Gästeführer)",
 							],
 							[
 								"Basis-Nachtrate",
@@ -719,7 +723,7 @@ export const DIGITAL_NOMAD_REMOTE_WORK_GUIDE: DestinationGuideDefinition = {
 					question:
 						"Welche Unterkunft eignet sich am besten für digitale Nomaden oder zwei Kollegen?",
 					answer:
-						"Unterkunft 1707 (17. Stock, RNT #268781) ist auf Remote Work ausgelegt: eigener ergonomischer Schreibtisch, 2 Schlafzimmer / 4 Betten (1 Queen, 2 Einzelbetten, 1 Schlafsofa), Stellplatz 95, ab {rate1707Cop}/Nacht + {cleaning1707Cop} Reinigung.",
+						"Unterkunft 1707 (17. Stock, RNT #268781) ist auf Remote Work ausgelegt: eigener ergonomischer Schreibtisch, 2 Schlafzimmer / 4 Betten (1 Queen, 2 Einzelbetten, 1 Schlafsofa), privater überdachter Stellplatz (Nummer im Gästeführer), ab {rate1707Cop}/Nacht + {cleaning1707Cop} Reinigung.",
 				},
 				{
 					id: "faq-dn-3",
@@ -772,7 +776,7 @@ export const DIGITAL_NOMAD_REMOTE_WORK_GUIDE: DestinationGuideDefinition = {
 					],
 					bullets: [
 						"17階ならではの静けさ：通りやビーチの雑音を抑え、クリアな音声で会議に参加できます。",
-						"ゆとりの間取り：2ベッドルーム・4ベッド（クイーン1・シングル2・ソファベッド1、最大6名）＋専用駐車区画95番。",
+						"ゆとりの間取り：2ベッドルーム・4ベッド（クイーン1・シングル2・ソファベッド1、最大6名）＋屋内専用駐車スペース。",
 						"長期滞在設備：フルキッチン、洗濯設備、15:00からのスマートロック自己チェックイン対応。",
 					],
 					factCards: [
@@ -823,8 +827,8 @@ export const DIGITAL_NOMAD_REMOTE_WORK_GUIDE: DestinationGuideDefinition = {
 							],
 							[
 								"専用駐車スペース",
-								"駐車区画 95番（無料）",
-								"駐車区画 87番（無料）",
+								"屋根付き専用区画（無料・ゲストガイド案内）",
+								"屋根付き専用区画（無料・ゲストガイド案内）",
 							],
 							[
 								"基本宿泊料金",
@@ -863,7 +867,7 @@ export const DIGITAL_NOMAD_REMOTE_WORK_GUIDE: DestinationGuideDefinition = {
 					question:
 						"ノマド滞在や同僚2名でのシェアにはどちらの物件が向いていますか？",
 					answer:
-						"専用ワークデスクと4ベッド構成（クイーン1・シングル2・ソファベッド1）を備えた17階の物件1707（RNT #268781・駐車区画95番）がおすすめです。宿泊料金は{rate1707Cop}/泊〜＋清掃料金{cleaning1707Cop}です。",
+						"専用ワークデスクと4ベッド構成（クイーン1・シングル2・ソファベッド1）を備えた17階の物件1707（RNT #268781・屋根付き専用駐車スペース付き）がおすすめです。宿泊料金は{rate1707Cop}/泊〜＋清掃料金{cleaning1707Cop}です。",
 				},
 				{
 					id: "faq-dn-3",

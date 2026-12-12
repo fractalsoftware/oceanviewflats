@@ -43,7 +43,6 @@ interface LlmsPropertyMetadata {
 	readonly floorLevel: string;
 	readonly focus: string;
 	readonly rnt: string;
-	readonly parkingBay: string;
 	readonly bedsSummary: string;
 	readonly layoutDetail: string;
 	readonly highlightSummary: string;
@@ -57,7 +56,6 @@ const LLMS_PROPERTY_SPECS: Record<PropertyId, LlmsPropertyMetadata> = {
 		floorLevel: "17th Floor",
 		focus: "Digital Nomads, Remote Workers & Families",
 		rnt: DATA_CONTROLLER.rnt1707,
-		parkingBay: "Bay 95",
 		bedsSummary:
 			"2 Bedrooms, 4 Beds (Master Bedroom: 1 Queen Bed; Guest Bedroom: 2 Twin/Single Beds; Living Room: 1 Pull-out Sofa Bed)",
 		layoutDetail:
@@ -72,7 +70,6 @@ const LLMS_PROPERTY_SPECS: Record<PropertyId, LlmsPropertyMetadata> = {
 		floorLevel: "16th Floor",
 		focus: "Couples, Families & Romantic Coastal Escapes",
 		rnt: DATA_CONTROLLER.rnt1606,
-		parkingBay: "Bay 87",
 		bedsSummary:
 			"2 Bedrooms, 3 Beds (Master Bedroom: 1 Queen Bed; Guest Bedroom: 1 Double Bed; Living Room: 1 Pull-out Sofa Bed)",
 		layoutDetail:
@@ -184,7 +181,7 @@ const buildCoreLlmsSections = (
 			`- **Focus**: ${spec.focus}`,
 			"- **Maximum Occupancy**: Up to 6 Guests",
 			`- **National Tourism Registry (RNT)**: ${spec.rnt}`,
-			`- **Assigned Parking Space**: ${spec.parkingBay} (included)`,
+			`- **Assigned Parking Space**: Private covered bay inside ${BUILDING_LOCATION.name} (included; bay assignment disclosed in the Guest Guide after Guest Registry completion)`,
 			`- **Seasonal Rate Tiers, Nightly Rate & Cleaning Fee**: ${formatPropertyRatesLine(propPricing)}`,
 			`- **Layout**: ${spec.layoutDetail}`,
 			...(externalLinks
@@ -325,7 +322,7 @@ const buildComparisonMatrixSection = (
 		"| Bathrooms | 2 Full Bathrooms | 2 Full Bathrooms |",
 		"| Maximum Occupancy | 6 Guests | 6 Guests |",
 		"| Fiber Wi-Fi | Up to 900 Mbps Fiber | Up to 900 Mbps Fiber |",
-		`| Assigned Parking Space | ${LLMS_PROPERTY_SPECS["1707"].parkingBay} (included) | ${LLMS_PROPERTY_SPECS["1606"].parkingBay} (included) |`,
+		"| Assigned Parking Space | Private covered bay included (assigned in Guest Guide) | Private covered bay included (assigned in Guest Guide) |",
 		"| Check-in / Check-out | 15:00 / 11:00 (Smart-lock self check-in) | 15:00 / 11:00 (Smart-lock self check-in) |",
 		`| Building Registration Fee | ${buildingRegistrationFee} per person at reception | ${buildingRegistrationFee} per person at reception |`,
 		"| Pool Maintenance Schedule | Closed Tuesdays for maintenance | Closed Tuesdays for maintenance |",
@@ -451,13 +448,13 @@ const buildPropertyFaqsSection = (
 			`- **Q: What makes Property ${propertyId} suited for my stay in Playa Salguero?**`,
 			`  A: Located on the ${spec.floorLevel} of ${BUILDING_LOCATION.name} (${spec.rnt}), Property ${propertyId} offers ${spec.highlightSummary}`,
 			`- **Q: What are the sleeping arrangements, bed count, and Assigned Parking Space for Property ${propertyId}?**`,
-			`  A: Property ${propertyId} accommodates a Maximum Occupancy of 6 Guests across ${spec.bedsSummary}, plus 2 full bathrooms and complimentary Assigned Parking Space ${spec.parkingBay} inside ${BUILDING_LOCATION.name}.`,
+			`  A: Property ${propertyId} accommodates a Maximum Occupancy of 6 Guests across ${spec.bedsSummary}, plus 2 full bathrooms and a complimentary private covered Assigned Parking Space inside ${BUILDING_LOCATION.name} (bay assignment provided in the Guest Guide after Guest Registry completion).`,
 			`- **Q: What are the Seasonal Rate Tiers, minimum stay, Cleaning Fee, and cancellation policy for a Direct Reservation at Property ${propertyId}?**`,
 			`  A: Current published rates in Settlement Currency (COP) are ${ratesLine}. Direct Reservations settle in COP with 0% OTA commission via Credit/Debit Card, PSE bank transfer, or Cash Voucher (Efecty via Mercado Pago). Cancellation policy: 100% refund 14 or more days before Check-in Date; 50% refund (50% Policy Retention) 7–13 days prior; non-refundable within 7 days.`,
 			`- **Q: What are the Check-in and Check-out times at Property ${propertyId}?**`,
 			"  A: Check-in begins at 15:00 (3:00 PM) and Check-out is by 11:00 (11:00 AM). Smart-lock self check-in allows seamless arrival once your pre-arrival Guest Registry is verified.",
 			`- **Q: How do the Guest Registry and 0XXXXXX# Access Credential unlock work for Property ${propertyId}?**`,
-			`  A: Before arrival, the Primary Guest completes the mandatory online Guest Registry (including Colombian Law 1581 Personal Data Authorization and Law 679 Minor Guardian Attestation when traveling with minors). Submission triggers Condominium Clearance Sync and unlocks the private digital Guest Guide, Assigned Parking Space ${spec.parkingBay} clearance, and your temporary cryptographically random 0XXXXXX# smart-lock Access Credential.`,
+			`  A: Before arrival, the Primary Guest completes the mandatory online Guest Registry (including Colombian Law 1581 Personal Data Authorization and Law 679 Minor Guardian Attestation when traveling with minors). Submission triggers Condominium Clearance Sync and unlocks the private digital Guest Guide (including your Assigned Parking Space bay assignment and clearance) and your temporary cryptographically random 0XXXXXX# smart-lock Access Credential.`,
 			`- **Q: Is there a Building Registration Fee or pool closure schedule at ${BUILDING_LOCATION.name}?**`,
 			`  A: Yes. ${BUILDING_LOCATION.name} front-desk reception collects a one-time statutory Building Registration Fee of ${buildingRegistrationFee} per person upon arrival for security wristbands and common areas. Building swimming pools are closed every Tuesday for scheduled maintenance.`,
 		].join("\n");

@@ -77,7 +77,7 @@ export interface PageOgImageConfig {
 	getAlt: (t: TranslationDict, lang?: Lang) => string;
 }
 
-export interface PageConfig {
+interface BasePageConfig {
 	id: string;
 	path: string;
 	component: any; // React Component
@@ -101,9 +101,21 @@ export interface PageConfig {
 	) => string;
 	ogImage: PageOgImageConfig;
 	heroImage?: string;
-	noIndex?: boolean;
 	clientI18n?: (t: TranslationDict) => Record<string, string>;
 }
+
+export interface IndexablePageConfig extends BasePageConfig {
+	noIndex?: false;
+	/** Explicit ISO YYYY-MM-DD date of the last meaningful content update for sitemap.xml <lastmod>. */
+	lastmod: string;
+}
+
+export interface NoIndexPageConfig extends BasePageConfig {
+	noIndex: true;
+	lastmod?: never;
+}
+
+export type PageConfig = IndexablePageConfig | NoIndexPageConfig;
 
 export const getClientDictionaryForPage = (
 	pageId: string,
@@ -381,10 +393,16 @@ export const getClientExtraConfigForPage = (
 	return { analytics };
 };
 
+const LATEST_DESTINATION_GUIDE_LASTMOD =
+	DESTINATION_GUIDES.map((guide) => guide.dateModified)
+		.sort()
+		.at(-1) ?? "";
+
 export const pages: PageConfig[] = [
 	{
 		id: "home",
 		path: "",
+		lastmod: "2026-12-12",
 		component: Home,
 		filename: (lang: Lang) => (lang === "en" ? "index.html" : `${lang}.html`),
 		seoTitle: (t: any) => t.seoHomeTitle,
@@ -402,6 +420,7 @@ export const pages: PageConfig[] = [
 	{
 		id: "Oceanview1707",
 		path: "Oceanview1707",
+		lastmod: "2026-12-12",
 		component: Oceanview1707,
 		filename: (lang: Lang) =>
 			lang === "en" ? "Oceanview1707/index.html" : `Oceanview1707/${lang}.html`,
@@ -420,6 +439,7 @@ export const pages: PageConfig[] = [
 	{
 		id: "Oceanview1606",
 		path: "Oceanview1606",
+		lastmod: "2026-12-12",
 		component: Oceanview1606,
 		filename: (lang: Lang) =>
 			lang === "en" ? "Oceanview1606/index.html" : `Oceanview1606/${lang}.html`,
@@ -438,6 +458,7 @@ export const pages: PageConfig[] = [
 	{
 		id: "contact",
 		path: "contact",
+		lastmod: "2026-11-26",
 		component: Contact,
 		filename: (lang: Lang) =>
 			lang === "en" ? "contact/index.html" : `contact/${lang}.html`,
@@ -611,6 +632,7 @@ export const pages: PageConfig[] = [
 	{
 		id: "privacy",
 		path: "privacy",
+		lastmod: "2026-11-28",
 		component: Privacy,
 		filename: (lang: Lang) =>
 			lang === "en" ? "privacy/index.html" : `privacy/${lang}.html`,
@@ -629,6 +651,7 @@ export const pages: PageConfig[] = [
 	{
 		id: "destination-guides",
 		path: "santa-marta",
+		lastmod: LATEST_DESTINATION_GUIDE_LASTMOD,
 		component: DestinationGuidesHub,
 		filename: (lang: Lang) =>
 			lang === "en" ? "santa-marta/index.html" : `santa-marta/${lang}.html`,
@@ -654,9 +677,10 @@ export const pages: PageConfig[] = [
 		scripts: ["js/main.js"],
 	},
 	...DESTINATION_GUIDES.map(
-		(guide: DestinationGuideDefinition): PageConfig => ({
+		(guide: DestinationGuideDefinition): IndexablePageConfig => ({
 			id: `destination-guide-${guide.slug}`,
 			path: `santa-marta/${guide.slug}`,
+			lastmod: guide.dateModified,
 			component: (props: AppProps) =>
 				React.createElement(DestinationGuidePage, { ...props, guide }),
 			filename: (lang: Lang) =>

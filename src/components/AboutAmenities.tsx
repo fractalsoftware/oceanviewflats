@@ -42,7 +42,7 @@ export const AboutAmenities = ({
 			<div className="grid md:grid-cols-2 gap-16">
 				<div>
 					<h2 className={`text-3xl font-bold mb-6 ${theme.headingColor}`}>
-						{t.aboutTitle}
+						{t[theme.aboutTitleKey]}
 					</h2>
 					<div className={`prose prose-lg ${theme.textColor} mb-8`}>
 						<p className="mb-4 leading-relaxed">{t[theme.aboutText1Key]}</p>
@@ -71,21 +71,53 @@ export const AboutAmenities = ({
 				</div>
 				<div>
 					<h2 className={`text-3xl font-bold mb-8 ${theme.headingColor}`}>
-						{t.amenitiesTitle}
+						{t[theme.amenitiesTitleKey]}
 					</h2>
 					<div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
 						{[
-							{ icon: <Wifi className="w-6 h-6" />, text: t.amWifi },
-							{ icon: <Wind className="w-6 h-6" />, text: t.amAC },
-							{ icon: <Waves className="w-6 h-6" />, text: t.amBeach },
-							{ icon: <Coffee className="w-6 h-6" />, text: t.amKitchen },
-							{ icon: <Globe className="w-6 h-6" />, text: t.amPool },
-							{ icon: <Car className="w-6 h-6" />, text: t.amParking },
-							{ icon: <Lock className="w-6 h-6" />, text: t.amSelfCheckIn },
-							{ icon: <MapPin className="w-6 h-6" />, text: t.amOcean },
-						].map((item, index) => (
+							{
+								key: "wifi",
+								icon: <Wifi className="w-6 h-6" />,
+								text: t[theme.amenityHighlightKeys.wifi],
+							},
+							{
+								key: "ac",
+								icon: <Wind className="w-6 h-6" />,
+								text: t[theme.amenityHighlightKeys.ac],
+							},
+							{
+								key: "beach",
+								icon: <Waves className="w-6 h-6" />,
+								text: t[theme.amenityHighlightKeys.beach],
+							},
+							{
+								key: "kitchen",
+								icon: <Coffee className="w-6 h-6" />,
+								text: t[theme.amenityHighlightKeys.kitchen],
+							},
+							{
+								key: "pool",
+								icon: <Globe className="w-6 h-6" />,
+								text: t[theme.amenityHighlightKeys.pool],
+							},
+							{
+								key: "parking",
+								icon: <Car className="w-6 h-6" />,
+								text: t[theme.amenityHighlightKeys.parking],
+							},
+							{
+								key: "selfCheckIn",
+								icon: <Lock className="w-6 h-6" />,
+								text: t[theme.amenityHighlightKeys.selfCheckIn],
+							},
+							{
+								key: "ocean",
+								icon: <MapPin className="w-6 h-6" />,
+								text: t[theme.amenityHighlightKeys.ocean],
+							},
+						].map((item) => (
 							<div
-								key={index}
+								key={item.key}
 								className={`flex items-center space-x-4 p-4 bg-white rounded-xl shadow-sm border ${theme.borderColor} hover:shadow-md transition-shadow`}
 							>
 								<div className={`${theme.aboutThemeAccent} p-2 rounded-lg`}>

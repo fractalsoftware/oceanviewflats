@@ -17,11 +17,11 @@ use OpenApi\Attributes as OA;
     contact: new OA\Contact(
         name: 'OceanViewFlats Support',
         email: 'rentals@oceanviewflats.com',
-        url: 'https://oceanviewflats.com'
+        url: 'https://www.oceanviewflats.com'
     ),
     license: new OA\License(
         name: 'Proprietary',
-        url: 'https://oceanviewflats.com'
+        url: 'https://www.oceanviewflats.com'
     )
 )]
 #[OA\Server(
@@ -29,7 +29,7 @@ use OpenApi\Attributes as OA;
     description: 'Current Environment / Relative API Server'
 )]
 #[OA\Server(
-    url: 'https://oceanviewflats.com/api',
+    url: 'https://www.oceanviewflats.com/api',
     description: 'Production API Server'
 )]
 #[OA\Server(

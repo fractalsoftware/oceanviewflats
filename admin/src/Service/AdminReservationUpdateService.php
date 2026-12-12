@@ -44,7 +44,7 @@ final class AdminReservationUpdateService
         private readonly AuditLogger $auditLogger,
         private readonly EmailSenderInterface $emailSender,
         private readonly PublicUrlBuilder $urlBuilder,
-        private readonly string $publicSiteUrl = 'https://oceanviewflats.com',
+        private readonly string $publicSiteUrl = PublicUrlBuilder::DEFAULT_PUBLIC_SITE_URL,
         private readonly ?PDO $pdo = null,
         private readonly ?CondominiumClearanceSyncInterface $clearanceSync = null,
         ?OperationalAlertDismissalRepositoryInterface $alertDismissalRepo = null

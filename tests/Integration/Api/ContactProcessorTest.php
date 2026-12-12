@@ -179,6 +179,149 @@ final class ContactProcessorTest extends TestCase
         $this->assertStringContainsString('personal data processing policy', strtolower((string) ($res['json']['error'] ?? '')));
     }
 
+    public function testContactProcessorNonAjaxFallbackRedirectsToCanonicalContactTrailingSlash(): void
+    {
+        // 1. Valid non-AJAX submission without HTTP_REFERER falls back to /contact/?success=1
+        $validPost = $this->withValidCaptcha([
+            'name' => 'Ana Maria Lopez',
+            'email' => 'ana@example.com',
+            'phone_country_code' => '+57',
+            'phone_number' => '3001234567',
+            'message' => 'Hello, I would like to inquire about availability in November.',
+            'privacy_consent' => '1',
+            'lang' => 'en',
+        ]);
+        $validResponse = $this->postContactProcessorOverHttp($validPost);
+        $this->assertSame(302, $validResponse['statusCode'], $validResponse['raw']);
+        $this->assertSame('/contact/?success=1', $validResponse['headers']['location'] ?? null);
+        $this->assertStringNotContainsString('index.html', $validResponse['headers']['location']);
+
+        // 2. Honeypot non-AJAX submission redirects directly to /contact/?success=1
+        $honeypotResponse = $this->postContactProcessorOverHttp([
+            'website_url' => 'https://spam.example',
+            'lang' => 'en',
+        ]);
+        $this->assertSame(302, $honeypotResponse['statusCode'], $honeypotResponse['raw']);
+        $this->assertSame('/contact/?success=1', $honeypotResponse['headers']['location'] ?? null);
+        $this->assertStringNotContainsString('index.html', $honeypotResponse['headers']['location']);
+    }
+
+    /**
+     * Sends a real non-AJAX HTTP POST to contact-processor.php over a short-lived local PHP built-in server
+     * so emitted HTTP Location redirect headers are captured verbatim.
+     *
+     * @param array<string, string> $postData
+     * @return array{statusCode: int, headers: array<string, string>, raw: string}
+     */
+    private function postContactProcessorOverHttp(array $postData): array
+    {
+        $this->clearRateLimitFile('ovf_rate_limits.json');
+
+        $probe = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
+        if ($probe === false) {
+            $this->fail("Failed to allocate ephemeral port: {$errstr} ({$errno})");
+        }
+        $address = stream_socket_get_name($probe, false);
+        fclose($probe);
+        if (!is_string($address) || $address === '') {
+            $this->fail('Failed to resolve ephemeral localhost address.');
+        }
+
+        $routerFile = tempnam(sys_get_temp_dir(), 'ovf_contact_router_');
+        if ($routerFile === false) {
+            $this->fail('Failed to create temporary router script.');
+        }
+
+        $routerPhp = sprintf(
+            "<?php\n"
+            . "\$_ENV['CAPTCHA_SECRET'] = %s;\n"
+            . "\$_SERVER['CAPTCHA_SECRET'] = %s;\n"
+            . "\$_ENV['CAPTCHA_NONCE_STORE_PATH'] = %s;\n"
+            . "\$_ENV['APP_ENV'] = 'local';\n"
+            . "\$GLOBALS['__ovf_contact_mail_callback'] = static fn (): bool => true;\n"
+            . "require %s;\n",
+            var_export(self::TEST_CAPTCHA_SECRET, true),
+            var_export(self::TEST_CAPTCHA_SECRET, true),
+            var_export($this->nonceStorePath, true),
+            var_export(dirname(__DIR__, 3) . '/public/api/contact-processor.php', true)
+        );
+        file_put_contents($routerFile, $routerPhp);
+
+        $serverProcess = proc_open(
+            ['php', '-S', $address, $routerFile],
+            [
+                0 => ['pipe', 'r'],
+                1 => ['pipe', 'w'],
+                2 => ['pipe', 'w'],
+            ],
+            $pipes
+        );
+
+        if (!is_resource($serverProcess)) {
+            @unlink($routerFile);
+            $this->fail('Failed to start temporary PHP HTTP server.');
+        }
+
+        try {
+            $client = false;
+            $deadline = microtime(true) + 3.0;
+            while (microtime(true) < $deadline) {
+                $client = @stream_socket_client("tcp://{$address}", $cErr, $cStr, 0.2);
+                if ($client !== false) {
+                    break;
+                }
+                usleep(25000);
+            }
+
+            if ($client === false) {
+                $this->fail('Timed out waiting for temporary PHP HTTP server to accept connections.');
+            }
+
+            $body = http_build_query($postData);
+            $request = "POST /api/contact-processor.php HTTP/1.1\r\n"
+                . "Host: {$address}\r\n"
+                . "User-Agent: PHPUnit-ContactRedirectTest\r\n"
+                . "Content-Type: application/x-www-form-urlencoded\r\n"
+                . "Content-Length: " . strlen($body) . "\r\n"
+                . "Connection: close\r\n\r\n"
+                . $body;
+
+            fwrite($client, $request);
+            $raw = (string) stream_get_contents($client);
+            fclose($client);
+        } finally {
+            foreach ($pipes as $pipe) {
+                if (is_resource($pipe)) {
+                    fclose($pipe);
+                }
+            }
+            proc_terminate($serverProcess);
+            proc_close($serverProcess);
+            @unlink($routerFile);
+        }
+
+        $headerBlock = explode("\r\n\r\n", $raw, 2)[0];
+        $lines = explode("\r\n", $headerBlock);
+        $statusCode = 0;
+        if (preg_match('/^HTTP\/\d\.\d\s+(\d{3})/', $lines[0], $m) === 1) {
+            $statusCode = (int) $m[1];
+        }
+
+        $headers = [];
+        foreach (array_slice($lines, 1) as $line) {
+            if (str_contains($line, ':')) {
+                [$k, $v] = explode(':', $line, 2);
+                $headers[strtolower(trim($k))] = trim($v);
+            }
+        }
+
+        return [
+            'statusCode' => $statusCode,
+            'headers' => $headers,
+            'raw' => $raw,
+        ];
+    }
+
     /**
      * @param array<string, string> $postData
      * @param array<string, string> $serverVars

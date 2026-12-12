@@ -6,6 +6,7 @@ import vm from "node:vm";
 import {
 	BASE_URL,
 	getCanonicalUrl,
+	type IndexablePageConfig,
 	LANGUAGES,
 	pages,
 } from "../../src/config/pages";
@@ -14,7 +15,7 @@ import { DESTINATION_GUIDES } from "../../src/i18n/destinationGuides";
 const DIST_DIR = path.join(process.cwd(), "dist");
 const PUBLIC_DIR = path.join(process.cwd(), "public");
 
-const PUBLIC_PAGES = pages.filter((p) => !p.noIndex);
+const PUBLIC_PAGES = pages.filter((p): p is IndexablePageConfig => !p.noIndex);
 const NOINDEX_PAGES = pages.filter((p) => p.noIndex);
 
 test("Apache .htaccess enforces multipart hardening first, single-hop index.html stripping via THE_REQUEST, and permanent HTTPS + www canonicalization (#298)", () => {
@@ -284,7 +285,7 @@ test("Non-public transactional and error pages emit noindex, nofollow, omit href
 	}
 });
 
-test("Generated XML sitemap declares xhtml namespace, lists only indexable canonical URLs, and includes reciprocal xhtml:link alternates across all 6 locales + x-default (#298)", () => {
+test("Generated XML sitemap declares xhtml namespace, per-route YYYY-MM-DD lastmod, omits deprecated changefreq/priority, and includes reciprocal xhtml:link alternates across all 6 locales + x-default (#298, #380)", () => {
 	const sitemapXml = fs.readFileSync(
 		path.join(DIST_DIR, "sitemap.xml"),
 		"utf-8",
@@ -295,6 +296,15 @@ test("Generated XML sitemap declares xhtml namespace, lists only indexable canon
 			'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">',
 		),
 		"sitemap.xml must declare both sitemap and xhtml XML namespaces",
+	);
+
+	assert.ok(
+		!sitemapXml.includes("<changefreq>"),
+		"sitemap.xml must omit deprecated <changefreq> tags (#380)",
+	);
+	assert.ok(
+		!sitemapXml.includes("<priority>"),
+		"sitemap.xml must omit deprecated <priority> tags (#380)",
 	);
 
 	const urlBlocks = [...sitemapXml.matchAll(/<url>([\s\S]*?)<\/url>/g)].map(
@@ -332,12 +342,67 @@ test("Generated XML sitemap declares xhtml namespace, lists only indexable canon
 		blockByLoc.set(locMatch[1], block);
 	}
 
+	// Verify Destination Guide routes reuse their declared dateModified and the hub tracks the latest guide
+	const latestGuideDateModified = DESTINATION_GUIDES.map(
+		(guide) => guide.dateModified,
+	)
+		.sort()
+		.at(-1);
+	const destinationHubPage = PUBLIC_PAGES.find(
+		(p) => p.id === "destination-guides",
+	);
+	assert.ok(
+		destinationHubPage,
+		"destination-guides hub must exist in PUBLIC_PAGES",
+	);
+	assert.equal(
+		destinationHubPage.lastmod,
+		latestGuideDateModified,
+		"destination-guides hub lastmod must be derived from the latest guide dateModified (#380)",
+	);
+	for (const guide of DESTINATION_GUIDES) {
+		const guidePage = PUBLIC_PAGES.find(
+			(p) => p.id === `destination-guide-${guide.slug}`,
+		);
+		assert.ok(
+			guidePage,
+			`destination-guide-${guide.slug} must exist in PUBLIC_PAGES`,
+		);
+		assert.equal(
+			guidePage.lastmod,
+			guide.dateModified,
+			`destination-guide-${guide.slug} lastmod must reuse guide.dateModified (#380)`,
+		);
+	}
+
+	const isoDatePattern = /^\d{4}-\d{2}-\d{2}$/;
+	const observedLastmods = new Set<string>();
+	const todayIsoDate = new Date().toISOString().split("T")[0];
+
 	for (const page of PUBLIC_PAGES) {
+		assert.match(
+			page.lastmod,
+			isoDatePattern,
+			`Indexable route ${page.id} must declare a valid YYYY-MM-DD lastmod`,
+		);
+		observedLastmods.add(page.lastmod);
+
 		const expectedDefaultUrl = getCanonicalUrl(BASE_URL, page.path, "en");
 		for (const lang of LANGUAGES) {
 			const expectedLoc = getCanonicalUrl(BASE_URL, page.path, lang);
 			const block = blockByLoc.get(expectedLoc);
 			assert.ok(block, `sitemap.xml must contain <loc>${expectedLoc}</loc>`);
+
+			const lastmodMatch = block.match(/<lastmod>(.*?)<\/lastmod>/);
+			assert.ok(
+				lastmodMatch,
+				`sitemap <url> ${expectedLoc} must emit a <lastmod> tag`,
+			);
+			assert.equal(
+				lastmodMatch[1],
+				page.lastmod,
+				`sitemap <url> ${expectedLoc} <lastmod> must match configured route lastmod ${page.lastmod}`,
+			);
 
 			const xhtmlLinks = [...block.matchAll(/<xhtml:link\b[^>]*\/>/g)];
 			assert.equal(
@@ -363,6 +428,61 @@ test("Generated XML sitemap declares xhtml namespace, lists only indexable canon
 			);
 		}
 	}
+
+	assert.ok(
+		observedLastmods.size >= 2,
+		"sitemap.xml must reflect distinct per-route lastmod values rather than a single uniform build timestamp (#380)",
+	);
+
+	// Verify unmodified routes retain older historical dates rather than being stamped with build date (#380)
+	const expectedHistoricalLastmods: Record<string, string> = {
+		contact: "2026-11-26",
+		privacy: "2026-11-28",
+	};
+	const expectedUpdatedLastmods: Record<string, string> = {
+		home: "2026-12-12",
+		Oceanview1707: "2026-12-12",
+		Oceanview1606: "2026-12-12",
+		"destination-guides": "2026-12-12",
+	};
+
+	for (const [pageId, expectedDate] of Object.entries(
+		expectedUpdatedLastmods,
+	)) {
+		const route = PUBLIC_PAGES.find((p) => p.id === pageId);
+		assert.ok(route, `Expected indexable route ${pageId} to exist`);
+		assert.equal(
+			route.lastmod,
+			expectedDate,
+			`Updated route ${pageId} must declare exact lastmod ${expectedDate} (#380)`,
+		);
+	}
+
+	for (const [pageId, expectedDate] of Object.entries(
+		expectedHistoricalLastmods,
+	)) {
+		const route = PUBLIC_PAGES.find((p) => p.id === pageId);
+		assert.ok(route, `Expected unmodified indexable route ${pageId} to exist`);
+		assert.equal(
+			route.lastmod,
+			expectedDate,
+			`Unmodified route ${pageId} must retain historical lastmod ${expectedDate} (#380)`,
+		);
+		assert.ok(
+			route.lastmod < expectedUpdatedLastmods.home,
+			`Unmodified route ${pageId} (${route.lastmod}) must remain older than updated routes (${expectedUpdatedLastmods.home}) (#380)`,
+		);
+		assert.notEqual(
+			route.lastmod,
+			todayIsoDate,
+			`Unmodified route ${pageId} must not be stamped with today's build date (${todayIsoDate}) (#380)`,
+		);
+	}
+
+	assert.ok(
+		[...observedLastmods].some((date) => date !== todayIsoDate),
+		"sitemap.xml must not blindly stamp today's build date onto unmodified routes (#380)",
+	);
 });
 
 test("robots.txt explicitly allows modern search/AI crawlers and disallows private, API, checkout, and 404 routes (#298)", () => {
@@ -497,6 +617,11 @@ test("lang-detect.js blocks automatic redirection for search/AI crawlers and web
 
 	const crawlerUserAgents = [
 		"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+		"Mozilla/5.0 (compatible; Google-InspectionTool/1.0;)",
+		"Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.69 Mobile Safari/537.36 (compatible; Google-InspectionTool/1.0;)",
+		"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GoogleOther) Chrome/131.0.6778.69 Safari/537.36",
+		"Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.69 Mobile Safari/537.36 (compatible; GoogleOther)",
+		"Mozilla/5.0 (X11; Linux x86_64; Storebot-Google/1.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.69 Safari/537.36",
 		"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)",
 		"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)",
 		"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ClaudeBot/1.0; +claudebot@anthropic.com)",
@@ -510,9 +635,9 @@ test("lang-detect.js blocks automatic redirection for search/AI crawlers and web
 		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 	for (const scriptPath of scriptPaths) {
-		// 1. All crawlers stay on canonical English URL even with Spanish Accept-Language or stored pref
+		// 1. All crawlers stay on canonical English URL even with non-English navigator.language or stored pref
 		for (const ua of crawlerUserAgents) {
-			const res = runLangDetect({
+			const resWithPref = runLangDetect({
 				scriptPath,
 				href: "https://www.oceanviewflats.com/Oceanview1707/",
 				userAgent: ua,
@@ -520,9 +645,27 @@ test("lang-detect.js blocks automatic redirection for search/AI crawlers and web
 				storedPref: "fr",
 			});
 			assert.equal(
-				res.replacedHref,
+				resWithPref.replacedHref,
 				null,
-				`Crawler UA "${ua}" must never be redirected (${path.basename(scriptPath)})`,
+				`Crawler UA "${ua}" must never be redirected with storedPref (${path.basename(scriptPath)})`,
+			);
+
+			const resLangOnly = runLangDetect({
+				scriptPath,
+				href: "https://www.oceanviewflats.com/Oceanview1606/",
+				userAgent: ua,
+				language: "ja-JP",
+				storedPref: null,
+			});
+			assert.equal(
+				resLangOnly.replacedHref,
+				null,
+				`Crawler UA "${ua}" must never be redirected from navigator.language (${path.basename(scriptPath)})`,
+			);
+			assert.equal(
+				resLangOnly.storedLangPref,
+				null,
+				`Crawler UA "${ua}" must not persist lang-pref (${path.basename(scriptPath)})`,
 			);
 		}
 

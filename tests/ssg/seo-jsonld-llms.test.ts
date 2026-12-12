@@ -421,7 +421,6 @@ test("#373 Property 1707 & 1606 JSON-LD @graph comply with Google VacationRental
 		floorLevel: string;
 		rntLabel: string;
 		otherRntDigits: string;
-		parkingBay: string;
 		expectedTotalBeds: number;
 		guestBedType: string;
 		guestBedCount: number;
@@ -435,7 +434,6 @@ test("#373 Property 1707 & 1606 JSON-LD @graph comply with Google VacationRental
 			floorLevel: "17",
 			rntLabel: DATA_CONTROLLER.rnt1707,
 			otherRntDigits: "270413",
-			parkingBay: "95",
 			expectedTotalBeds: 4,
 			guestBedType: "Single",
 			guestBedCount: 2,
@@ -449,7 +447,6 @@ test("#373 Property 1707 & 1606 JSON-LD @graph comply with Google VacationRental
 			floorLevel: "16",
 			rntLabel: DATA_CONTROLLER.rnt1606,
 			otherRntDigits: "268781",
-			parkingBay: "87",
 			expectedTotalBeds: 3,
 			guestBedType: "Double",
 			guestBedCount: 1,
@@ -672,9 +669,20 @@ test("#373 Property 1707 & 1606 JSON-LD @graph comply with Google VacationRental
 				`${label} amenityFeature must include 900 Mbps Fiber Wi-Fi`,
 			);
 			assert.ok(
-				amenityNames.some((n) => n.includes(spec.parkingBay)),
-				`${label} amenityFeature must include Assigned Parking Space Bay ${spec.parkingBay}`,
+				amenityNames.includes(t.schemaAmenityParking),
+				`${label} amenityFeature must include localized private covered Assigned Parking Space (schemaAmenityParking)`,
 			);
+			const serializedGraph = JSON.stringify(parsed);
+			for (const forbiddenBayPattern of [
+				/\b(?:Bay|Bahía|Place|Baie|Posto|Stallo|Stellplatz|Platz)\s*(?:87|95)\b/i,
+				/(?:87|95)番/,
+			]) {
+				assert.doesNotMatch(
+					serializedGraph,
+					forbiddenBayPattern,
+					`${label} JSON-LD @graph must never expose private parking bay numbers (${forbiddenBayPattern})`,
+				);
+			}
 			assert.ok(
 				amenityNames.includes(t[spec.signatureAmenityKey]),
 				`${label} amenityFeature must include localized Property highlight`,
@@ -977,8 +985,8 @@ test("#313 build-time dist/llms.txt and dist/llms-full.txt derive COP rates from
 		"Tuesday",
 		DATA_CONTROLLER.rnt1707,
 		DATA_CONTROLLER.rnt1606,
-		"Bay 95",
-		"Bay 87",
+		"Assigned Parking Space",
+		"Private covered bay",
 		PRIVACY_POLICY_VERSION,
 	];
 
@@ -1070,6 +1078,18 @@ test("#313 build-time dist/llms.txt and dist/llms-full.txt derive COP rates from
 			assert.ok(
 				content.includes(fact),
 				`${label} must include authoritative fact: ${fact}`,
+			);
+		}
+
+		// #376: Exact Assigned Parking Space bay numbers (87 / 95) must NEVER appear in LLM discovery files
+		for (const forbiddenBayPattern of [
+			/\b(?:Bay|Bahía|Place|Baie|Posto|Stallo|Stellplatz|Platz)\s*(?:87|95)\b/i,
+			/(?:87|95)番/,
+		]) {
+			assert.doesNotMatch(
+				content,
+				forbiddenBayPattern,
+				`${label} must never expose private Assigned Parking Space bay numbers (${forbiddenBayPattern})`,
 			);
 		}
 
@@ -1277,4 +1297,62 @@ test("#313 EXTERNAL_ENTITY_URLS, getBusinessSameAsUrls, and getPropertySameAsUrl
 			"https://www.tripadvisor.com/VacationRentalReview-1707",
 		],
 	);
+});
+
+test("#376 Zero public HTML, JSON-LD, Destination Guide, or LLM discovery outputs expose private Assigned Parking Space bay numbers (87 / 95) across all 6 locales", () => {
+	const forbiddenParkingBayPatterns: readonly RegExp[] = [
+		/\b(?:Bay|Bahía|Place|Baie|Posto|Stallo|Stellplatz|Platz)\s*(?:87|95)\b/i,
+		/\b(?:Assigned Parking Space|Parqueadero(?:\s+Privado)?(?:\s+Asignado)?|Place de Parking Attribuée|Posto Auto Assegnato|Zugewiesener Parkplatz)\s*(?:—|-|:)?\s*(?:87|95)\b/i,
+		/(?:駐車区画|駐車スペース|駐車)\s*(?:87|95)番/,
+		/(?:87|95)番/,
+	];
+
+	const publicPages = pages.filter((page) => !page.noIndex);
+	assert.ok(
+		publicPages.length > 0,
+		"Expected indexable public pages to validate for parking bay non-disclosure",
+	);
+
+	for (const page of publicPages) {
+		for (const lang of LANGUAGES) {
+			const relFile = page.filename(lang);
+			const html = readCompiledHtml(relFile);
+			for (const pattern of forbiddenParkingBayPatterns) {
+				assert.doesNotMatch(
+					html,
+					pattern,
+					`Public page ${relFile} must never expose private Assigned Parking Space bay numbers (${pattern})`,
+				);
+			}
+
+			// Also inspect every embedded JSON-LD script block explicitly
+			const jsonLdScripts = [
+				...html.matchAll(
+					/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/gi,
+				),
+			];
+			for (const match of jsonLdScripts) {
+				const rawJsonLd = match[1];
+				for (const pattern of forbiddenParkingBayPatterns) {
+					assert.doesNotMatch(
+						rawJsonLd,
+						pattern,
+						`Public JSON-LD in ${relFile} must never expose private Assigned Parking Space bay numbers (${pattern})`,
+					);
+				}
+			}
+		}
+	}
+
+	// Verify both LLM discovery files
+	for (const llmsFile of ["llms.txt", "llms-full.txt"] as const) {
+		const content = fs.readFileSync(path.join(DIST_DIR, llmsFile), "utf-8");
+		for (const pattern of forbiddenParkingBayPatterns) {
+			assert.doesNotMatch(
+				content,
+				pattern,
+				`dist/${llmsFile} must never expose private Assigned Parking Space bay numbers (${pattern})`,
+			);
+		}
+	}
 });

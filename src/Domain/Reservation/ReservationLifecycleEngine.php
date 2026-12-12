@@ -26,6 +26,7 @@ use OceanViewFlats\Domain\Reservation\Port\AuditPort;
 use OceanViewFlats\Domain\Reservation\Port\LifecycleEventPublisherPort;
 use OceanViewFlats\Domain\Reservation\Port\ReservationPersistencePort;
 use OceanViewFlats\Domain\Support\PathResolver;
+use OceanViewFlats\Domain\Support\PublicUrlBuilder;
 use Throwable;
 
 /**
@@ -55,7 +56,7 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
         private readonly AuditPort $auditPort,
         ?ReservationLedgerInterface $ledger = null,
         ?QuoteEngineInterface $quoteEngine = null,
-        private readonly string $publicSiteUrl = 'https://oceanviewflats.com',
+        private readonly string $publicSiteUrl = PublicUrlBuilder::DEFAULT_PUBLIC_SITE_URL,
         ?array $translations = null
     ) {
         $this->ledger = $ledger ?? ReservationLedger::createDefault();

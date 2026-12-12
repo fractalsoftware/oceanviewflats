@@ -30,7 +30,7 @@ final class DashboardController
         private readonly ?AuditLogger $auditLogger = null,
         private readonly ?ReservationSearchInterface $reservationSearch = null,
         private readonly ?CondominiumClearanceRepositoryInterface $clearanceRepo = null,
-        private readonly string $publicSiteUrl = 'https://oceanviewflats.com',
+        private readonly string $publicSiteUrl = PublicUrlBuilder::DEFAULT_PUBLIC_SITE_URL,
         private readonly ?PublicUrlBuilder $urlBuilder = null
     ) {
     }

@@ -700,8 +700,8 @@ test("#312 enforces CONTEXT.md ubiquitous language, reconciled Property facts, a
 	for (const requiredFact of [
 		"RNT #268781",
 		"RNT #270413",
-		"Bay 95",
-		"Bay 87",
+		"Assigned Parking Space",
+		"Guest Guide",
 		"15:00",
 		"11:00",
 		"Tuesday",
@@ -718,6 +718,33 @@ test("#312 enforces CONTEXT.md ubiquitous language, reconciled Property facts, a
 			directGuideHtml.includes(requiredFact),
 			`direct-reservation-guide (en) must include reconciled fact: ${requiredFact}`,
 		);
+	}
+
+	// #376: Verify ZERO Destination Guide hub or article pages expose private Bay 87 / Bay 95 across all 6 locales
+	const forbiddenParkingBayPatterns = [
+		/\b(?:Bay|Bahía|Place|Baie|Posto|Stallo|Stellplatz|Platz)\s*(?:87|95)\b/i,
+		/\b(?:Assigned Parking Space|Parqueadero(?:\s+Privado)?(?:\s+Asignado)?|Place de Parking Attribuée|Posto Auto Assegnato|Zugewiesener Parkplatz)\s*(?:—|-|:)?\s*(?:87|95)\b/i,
+		/(?:駐車区画|駐車スペース|駐車)\s*(?:87|95)番/,
+		/(?:87|95)番/,
+	];
+	for (const lang of LANGUAGES) {
+		const fileName = lang === "en" ? "index.html" : `${lang}.html`;
+		const guideFiles = [
+			`santa-marta/${fileName}`,
+			...EXPECTED_PILLAR_SLUGS.map((slug) => `santa-marta/${slug}/${fileName}`),
+		];
+		for (const relPath of guideFiles) {
+			const html = decodeHtmlEntities(
+				fs.readFileSync(path.join(DIST_DIR, relPath), "utf-8"),
+			);
+			for (const pattern of forbiddenParkingBayPatterns) {
+				assert.doesNotMatch(
+					html,
+					pattern,
+					`${relPath} must never expose private Assigned Parking Space bay numbers (${pattern})`,
+				);
+			}
+		}
 	}
 
 	// Verify Property pages & Footer now link directly to published depth-2 Destination Guide URLs

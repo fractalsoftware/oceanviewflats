@@ -23,7 +23,7 @@ export const dict = {
 		aboutText1:
 			"Enjoy our modern 17th-floor beachfront apartment in Edificio Salguero Sunset with panoramic Caribbean Sea sunsets, 900 Mbps fiber Wi-Fi, and a dedicated workspace—just 1 block from Playa Salguero beach.",
 		aboutText2:
-			"Sleeps up to 6 Guests across 2 bedrooms and 4 beds (Master Bedroom with 1 Queen bed, Guest Bedroom with 2 Twin beds, and Living Room with 1 Pull-out Sofa Bed), plus 2 bathrooms, private ocean-view terrace, fully equipped kitchen, in-unit laundry, smart-lock self check-in, and Assigned Parking Space Bay 95.",
+			"Sleeps up to 6 Guests across 2 bedrooms and 4 beds (Master Bedroom with 1 Queen bed, Guest Bedroom with 2 Twin beds, and Living Room with 1 Pull-out Sofa Bed), plus 2 bathrooms, private ocean-view terrace, fully equipped kitchen, in-unit laundry, smart-lock self check-in, and a private covered Assigned Parking Space inside Edificio Salguero Sunset (bay assignment provided in the Guest Guide after registration).",
 		amenitiesTitle: "Premium Amenities",
 		amWifi: "High-Speed Wi-Fi",
 		amKitchen: "Fully Equipped Kitchen",
@@ -75,7 +75,7 @@ export const dict = {
 		about1606Text1:
 			"Experience our serene 16th-floor beachfront retreat in Edificio Salguero Sunset, designed for couples and families with sweeping Caribbean Sea sunsets, 900 Mbps fiber Wi-Fi, and a peaceful atmosphere just steps from Playa Salguero beach.",
 		about1606Text2:
-			"Sleeps up to 6 Guests across 2 bedrooms and 3 beds (Master Bedroom with 1 Queen bed, Guest Bedroom with 1 Double bed, and Living Room with 1 Pull-out Sofa Bed), plus 2 bathrooms, private sunset terrace, fully equipped kitchen, in-unit laundry, smart-lock self check-in, and Assigned Parking Space Bay 87.",
+			"Sleeps up to 6 Guests across 2 bedrooms and 3 beds (Master Bedroom with 1 Queen bed, Guest Bedroom with 1 Double bed, and Living Room with 1 Pull-out Sofa Bed), plus 2 bathrooms, private sunset terrace, fully equipped kitchen, in-unit laundry, smart-lock self check-in, and a private covered Assigned Parking Space inside Edificio Salguero Sunset (bay assignment provided in the Guest Guide after registration).",
 		reviewsTitle: "Guest Experiences",
 		review1Text:
 			'"The place is ideal for relaxation and family time, exactly as shown in the photos. The host\'s service is excellent. Highly recommended."',
@@ -659,8 +659,8 @@ export const dict = {
 		homeCompareRowWifi: "Fiber Wi-Fi",
 		homeCompareWifiValue: "Up to 900 Mbps Fiber",
 		homeCompareRowParking: "Assigned Parking Space",
-		homeCompare1707Parking: "Included — Bay 95",
-		homeCompare1606Parking: "Included — Bay 87",
+		homeCompareParking:
+			"Included — Private covered bay (assigned in Guest Guide)",
 		homeCompareRowCheckInOut: "Check-in / Check-out",
 		homeCompareCheckInOutValue: "15:00 / 11:00 (Smart-lock self check-in)",
 		homeCompareRowBuildingRegistrationFee: "Building Registration Fee",
@@ -711,22 +711,22 @@ export const dict = {
 		faq1707Q2:
 			"What are the sleeping arrangements, bed count, and parking for Property 1707?",
 		faq1707A2:
-			"Property 1707 has 2 Bedrooms and 4 Beds sleeping up to 6 Guests: a Master Bedroom with 1 Queen bed, a Guest Bedroom with 2 Twin/Single beds, and a Living Room with 1 Pull-out Sofa Bed, plus 2 full bathrooms and complimentary Assigned Parking Space Bay 95 inside the building.",
+			"Property 1707 has 2 Bedrooms and 4 Beds sleeping up to 6 Guests: a Master Bedroom with 1 Queen bed, a Guest Bedroom with 2 Twin/Single beds, and a Living Room with 1 Pull-out Sofa Bed, plus 2 full bathrooms and a complimentary private covered Assigned Parking Space inside Edificio Salguero Sunset (your bay number is shared in the Guest Guide after completing the Guest Registry).",
 		faq1707Q3:
-			"What are the Nightly Rate, minimum stay, and cancellation policy for a Direct Reservation?",
+			"What are the Nightly Rate, Cleaning Fee, and cancellation terms for Property 1707?",
 		faq1707A3:
 			"The baseline Nightly Rate is 450,000 COP per night with a 2-night minimum stay, plus a flat 100,000 COP Cleaning Fee. Direct Reservations settle in Colombian Pesos (COP) with 0% OTA commission via Card, PSE, or Cash Voucher (Mercado Pago). Cancellation policy: 100% refund 14 or more days before Check-in Date, 50% refund 7–13 days prior, and non-refundable within 7 days.",
 		faq1707Q4: "What are the Check-in and Check-out times at Property 1707?",
 		faq1707A4:
-			"Check-in begins at 15:00 (3:00 PM) and Check-out is by 11:00 (11:00 AM). Smart-lock self check-in allows seamless arrival once your pre-arrival Guest Registry is verified.",
+			"Check-in for Property 1707 on the 17th floor begins at 15:00 (3:00 PM) and Check-out is by 11:00 (11:00 AM). Contactless smart-lock self check-in lets remote workers and arriving Guests enter directly once the pre-arrival Guest Registry is verified—ideal for late flights or weekday work schedules.",
 		faq1707Q5:
-			"How do the Guest Registry and 0XXXXXX# Access Credential unlock work?",
+			"How do the Guest Registry and 0XXXXXX# smart-lock code work for Property 1707?",
 		faq1707A5:
-			"Before arrival, the Primary Guest submits the mandatory online Guest Registry (including Colombian Law 1581 Personal Data Authorization and Law 679 Minor Guardian Attestation when traveling with minors). Submission immediately unlocks your digital Guest Guide, Assigned Parking Space Bay 95 clearance, and your temporary cryptographically random 0XXXXXX# smart-lock Access Credential.",
+			"Before arriving at Property 1707 (RNT #268781), the Primary Guest completes our online Guest Registry for up to 6 Guests across its 2 bedrooms and 4 beds, including Colombian Law 1581 Personal Data Authorization and Law 679 Minor Guardian Attestation when traveling with minors. Verification immediately unlocks your 17th-floor digital Guest Guide—with private covered Assigned Parking Space bay details and Wi-Fi credentials—and your temporary cryptographically random 0XXXXXX# Access Credential.",
 		faq1707Q6:
-			"Is there a Building Registration Fee or pool closure days at Edificio Salguero Sunset?",
+			"What Building Registration Fee or Tuesday pool rules apply when staying at Property 1707?",
 		faq1707A6:
-			"Yes. Edificio Salguero Sunset front-desk reception charges a one-time Building Registration Fee of 20,000 COP per person payable upon arrival for security wristbands and common areas. Building swimming pools are closed every Tuesday for scheduled maintenance.",
+			"When checking in for your 17th-floor stay at Edificio Salguero Sunset, front-desk reception collects a one-time Building Registration Fee of 20,000 COP per person for security wristbands and shared amenities. Building swimming pools close every Tuesday for scheduled maintenance—an easy day to focus at Property 1707's ergonomic workspace or walk one block to Playa Salguero beach.",
 		faq1606Title: "Oceanview Flat 1606 — Frequently Asked Questions",
 		faq1606Subtitle:
 			"Everything you need to know about our 16th-floor romantic and family beachfront retreat, Direct Reservations, check-in, and building rules.",
@@ -737,22 +737,22 @@ export const dict = {
 		faq1606Q2:
 			"What are the sleeping arrangements, bed count, and parking for Property 1606?",
 		faq1606A2:
-			"Property 1606 has 2 Bedrooms and 3 Beds sleeping up to 6 Guests: a Master Bedroom with 1 Queen bed, a Guest Bedroom with 1 Double bed, and a Living Room with 1 Pull-out Sofa Bed, plus 2 full bathrooms and complimentary Assigned Parking Space Bay 87 inside the building.",
+			"Property 1606 has 2 Bedrooms and 3 Beds sleeping up to 6 Guests: a Master Bedroom with 1 Queen bed, a Guest Bedroom with 1 Double bed, and a Living Room with 1 Pull-out Sofa Bed, plus 2 full bathrooms and a complimentary private covered Assigned Parking Space inside Edificio Salguero Sunset (your bay number is shared in the Guest Guide after completing the Guest Registry).",
 		faq1606Q3:
-			"What are the Nightly Rate, minimum stay, and cancellation policy for a Direct Reservation?",
+			"What are the Nightly Rate, peak-season minimum stay, and cancellation terms for Property 1606?",
 		faq1606A3:
 			"The baseline Nightly Rate is 350,000 COP per night with a 2-night minimum stay (peak season Dec 15–Jan 15 is 550,000 COP per night with a 4-night minimum stay), plus a flat 80,000 COP Cleaning Fee. Direct Reservations settle in Colombian Pesos (COP) with 0% OTA commission via Card, PSE, or Cash Voucher (Mercado Pago). Cancellation policy: 100% refund 14 or more days before Check-in Date, 50% refund 7–13 days prior, and non-refundable within 7 days.",
 		faq1606Q4: "What are the Check-in and Check-out times at Property 1606?",
 		faq1606A4:
-			"Check-in begins at 15:00 (3:00 PM) and Check-out is by 11:00 (11:00 AM). Smart-lock self check-in allows seamless arrival once your pre-arrival Guest Registry is verified.",
+			"Check-in for Property 1606 on the 16th floor starts at 15:00 (3:00 PM) and Check-out is by 11:00 (11:00 AM). Once your pre-arrival Guest Registry is approved, smart-lock self check-in lets couples and families settle straight into the sunset-terrace apartment without waiting for a key handoff.",
 		faq1606Q5:
-			"How do the Guest Registry and 0XXXXXX# Access Credential unlock work?",
+			"How do the Guest Registry and 0XXXXXX# Access Credential unlock Property 1606?",
 		faq1606A5:
-			"Before arrival, the Primary Guest submits the mandatory online Guest Registry (including Colombian Law 1581 Personal Data Authorization and Law 679 Minor Guardian Attestation when traveling with minors). Submission immediately unlocks your digital Guest Guide, Assigned Parking Space Bay 87 clearance, and your temporary cryptographically random 0XXXXXX# smart-lock Access Credential.",
+			"Ahead of your stay at Property 1606 (RNT #270413), the Primary Guest submits the mandatory online Guest Registry covering everyone staying across the 2 bedrooms and 3 beds, including Colombian Law 1581 Personal Data Authorization and Law 679 Minor Guardian Attestation for minors. Completing the registry immediately unlocks your 16th-floor Guest Guide—with private covered Assigned Parking Space clearance and arrival notes—plus your temporary cryptographically random 0XXXXXX# smart-lock PIN.",
 		faq1606Q6:
-			"Is there a Building Registration Fee or pool closure days at Edificio Salguero Sunset?",
+			"Are there condominium registration fees or weekly pool closures for Property 1606 Guests?",
 		faq1606A6:
-			"Yes. Edificio Salguero Sunset front-desk reception charges a one-time Building Registration Fee of 20,000 COP per person payable upon arrival for security wristbands and common areas. Building swimming pools are closed every Tuesday for scheduled maintenance.",
+			"Yes. Upon arrival for your 16th-floor stay at Edificio Salguero Sunset, reception charges a one-time Building Registration Fee of 20,000 COP per Guest for security wristbands and common areas. Because the building pools close every Tuesday for routine maintenance, couples and families staying at Property 1606 typically enjoy Playa Salguero's calm beach one block away or unwind on the private sunset terrace.",
 		// #300 semantic breadcrumbs & localized image alts
 		navPrimaryLabel: "Main navigation",
 		breadcrumbLabel: "Breadcrumb",
@@ -785,8 +785,7 @@ export const dict = {
 		schemaMasterBedroom: "Master Bedroom",
 		schemaGuestBedroom: "Guest Bedroom",
 		schemaLivingRoom: "Living Room",
-		schemaAmenityParking1707: "Assigned Parking Space — Bay 95",
-		schemaAmenityParking1606: "Assigned Parking Space — Bay 87",
+		schemaAmenityParking: "Private Covered Assigned Parking Space (Included)",
 		schemaAmenityLaundry: "In-Unit Laundry (Washer & Dryer)",
 		schemaAmenityWorkspace: "Dedicated Laptop-Friendly Workspace",
 		// #311 Destination Guides navigation, footer & contextual links
@@ -846,6 +845,35 @@ export const dict = {
 		homeHostOwnerBadge: "Owner & Local Host",
 		homeCompareCta1707: "Check Dates for Oceanview 1707",
 		homeCompareCta1606: "Check Dates for Oceanview 1606",
+		// #378 localized gallery, lightbox, and checkout UI strings
+		gallerySwipeHint: "Swipe thumbnails or click to open",
+		galleryOpenPhotoAriaLabel: "Open photo {index}: {alt}",
+		galleryOpenSlideshowAriaLabel:
+			"Open the full-screen photo gallery slideshow",
+		lightboxDialogAriaLabel: "Photo Gallery Lightbox",
+		dbPlaceholderName: "John Doe",
+		dbPlaceholderEmail: "john@example.com",
+		// #377 Property-specific about headings & amenity highlights
+		about1707Title: "About Property 1707",
+		about1606Title: "About Property 1606",
+		amenities1707Title: "Property 1707 Highlights",
+		amenities1606Title: "Property 1606 Highlights",
+		am1707Wifi: "900 Mbps Fiber & Ergonomic Desk",
+		am1707AC: "AC in 2 Bedrooms & Work Area",
+		am1707Beach: "Playa Salguero Beach (1 Block)",
+		am1707Kitchen: "Full Kitchen & Long-Stay Laundry",
+		am1707Pool: "Building Pool (Closed Tuesdays)",
+		am1707Parking: "Private Covered Parking (1707)",
+		am1707SelfCheckIn: "Smart-Lock 17th-Floor Entry",
+		am1707Ocean: "17th-Floor Panoramic Ocean Balcony",
+		am1606Wifi: "900 Mbps Fiber Wi-Fi Throughout",
+		am1606AC: "AC in 2 Bedrooms & Living Room",
+		am1606Beach: "1-Block Walk to Playa Salguero",
+		am1606Kitchen: "Equipped Family Kitchen & Laundry",
+		am1606Pool: "Family-Friendly Pool (Closed Tue)",
+		am1606Parking: "Assigned Covered Parking (1606)",
+		am1606SelfCheckIn: "Contactless 16th-Floor Smart-Lock",
+		am1606Ocean: "16th-Floor Caribbean Sunset Terrace",
 	},
 	es: {
 		seoHomeTitle: "Playa Salguero, Santa Marta Frente al Mar | OceanViewFlats",
@@ -871,7 +899,7 @@ export const dict = {
 		aboutText1:
 			"Disfruta de nuestro moderno apartamento frente al mar en el piso 17 del Edificio Salguero Sunset, con vistas panorámicas al mar Caribe, fibra óptica de 900 Mbps y espacio de trabajo ergonómico a solo 1 cuadra de Playa Salguero.",
 		aboutText2:
-			"Capacidad para hasta 6 Huéspedes en 2 habitaciones y 4 camas (Habitación Principal con 1 cama Queen, Habitación de Huéspedes con 2 camas sencillas y Sala con 1 sofá cama extraíble), además de 2 baños, terraza privada con vista al mar, cocina totalmente equipada, lavandería interna, llegada autónoma con cerradura inteligente y Espacio de Parqueadero Asignado Bahía 95.",
+			"Capacidad para hasta 6 Huéspedes en 2 habitaciones y 4 camas (Habitación Principal con 1 cama Queen, Habitación de Huéspedes con 2 camas sencillas y Sala con 1 sofá cama extraíble), además de 2 baños, terraza privada con vista al mar, cocina totalmente equipada, lavandería interna, llegada autónoma con cerradura inteligente y un Espacio de Parqueadero Asignado privado y cubierto dentro del Edificio Salguero Sunset (número de bahía incluido en la Guía del Huésped tras el registro).",
 		amenitiesTitle: "Comodidades Principales",
 		amWifi: "Wi-Fi Alta Velocidad",
 		amKitchen: "Cocina Equipada",
@@ -923,7 +951,7 @@ export const dict = {
 		about1606Text1:
 			"Vive la experiencia de nuestro sereno refugio frente al mar en el piso 16 del Edificio Salguero Sunset, diseñado para parejas y familias con atardeceres sobre el mar Caribe, fibra óptica de 900 Mbps y un ambiente tranquilo a pocos pasos de Playa Salguero.",
 		about1606Text2:
-			"Capacidad para hasta 6 Huéspedes en 2 habitaciones y 3 camas (Habitación Principal con 1 cama Queen, Habitación de Huéspedes con 1 cama doble y Sala con 1 sofá cama extraíble), además de 2 baños, terraza privada al atardecer, cocina totalmente equipada, lavandería interna, llegada autónoma con cerradura inteligente y Espacio de Parqueadero Asignado Bahía 87.",
+			"Capacidad para hasta 6 Huéspedes en 2 habitaciones y 3 camas (Habitación Principal con 1 cama Queen, Habitación de Huéspedes con 1 cama doble y Sala con 1 sofá cama extraíble), además de 2 baños, terraza privada al atardecer, cocina totalmente equipada, lavandería interna, llegada autónoma con cerradura inteligente y un Espacio de Parqueadero Asignado privado y cubierto dentro del Edificio Salguero Sunset (número de bahía incluido en la Guía del Huésped tras el registro).",
 		reviewsTitle: "Experiencias de los Huéspedes",
 		review1Text:
 			'"El lugar es ideal para el descanso y compartir en familia, tal cual como se ve en las fotos. La atención del anfitrión es excelente. Súper recomendado."',
@@ -1524,8 +1552,8 @@ export const dict = {
 		homeCompareRowWifi: "Wi-Fi Fibra Óptica",
 		homeCompareWifiValue: "Hasta 900 Mbps Fibra Óptica",
 		homeCompareRowParking: "Parqueadero Asignado",
-		homeCompare1707Parking: "Incluido — Bahía 95",
-		homeCompare1606Parking: "Incluido — Bahía 87",
+		homeCompareParking:
+			"Incluido — Parqueadero privado cubierto (asignado en Guía del Huésped)",
 		homeCompareRowCheckInOut: "Check-in / Check-out",
 		homeCompareCheckInOutValue:
 			"15:00 / 11:00 (Ingreso autónomo con cerradura inteligente)",
@@ -1576,23 +1604,23 @@ export const dict = {
 		faq1707Q2:
 			"¿Cuál es la distribución de camas y el parqueadero asignado en la Propiedad 1707?",
 		faq1707A2:
-			"La Propiedad 1707 tiene 2 Habitaciones y 4 Camas con capacidad hasta para 6 Huéspedes: Habitación Principal con 1 cama Queen, Habitación de Huéspedes con 2 camas sencillas y Sala con 1 sofá cama extraíble, además de 2 baños completos y Espacio de Parqueadero Asignado Bahía 95 sin costo adicional.",
+			"La Propiedad 1707 tiene 2 Habitaciones y 4 Camas con capacidad hasta para 6 Huéspedes: Habitación Principal con 1 cama Queen, Habitación de Huéspedes con 2 camas sencillas y Sala con 1 sofá cama extraíble, además de 2 baños completos y un Espacio de Parqueadero Asignado privado y cubierto dentro del Edificio Salguero Sunset sin costo adicional (el número de bahía se entrega en la Guía del Huésped tras completar el Registro de Huéspedes).",
 		faq1707Q3:
-			"¿Cuál es la tarifa por noche, estancia mínima y política de cancelación para Reserva Directa?",
+			"¿Cuál es la Tarifa por Noche, Tarifa de Limpieza y cancelación para la Propiedad 1707?",
 		faq1707A3:
 			"La tarifa base por noche es de 450.000 COP con estancia mínima de 2 noches, más una Tarifa de Limpieza fija de 100.000 COP. Las Reservas Directas se liquidan en Pesos Colombianos (COP) con 0% de comisión OTA mediante Tarjeta, PSE o Cupón en Efectivo (Mercado Pago). Política de cancelación: 100% de reembolso con 14 o más días antes de la llegada, 50% entre 7 y 13 días antes, y no reembolsable con menos de 7 días.",
 		faq1707Q4:
 			"¿Cuáles son los horarios de Check-in y Check-out en la Propiedad 1707?",
 		faq1707A4:
-			"El Check-in inicia a las 15:00 (3:00 PM) y el Check-out es hasta las 11:00 (11:00 AM). La llegada autónoma mediante cerradura inteligente permite el acceso sin contratiempos una vez verificado tu Registro de Huéspedes previo.",
+			"En la Propiedad 1707 (piso 17), el Check-in comienza a las 15:00 (3:00 PM) y el Check-out es hasta las 11:00 (11:00 AM). La llegada autónoma con cerradura inteligente facilita el ingreso directo tras verificar tu Registro de Huéspedes, ideal para vuelos nocturnos o jornadas de trabajo remoto.",
 		faq1707Q5:
-			"¿Cómo funcionan el Registro de Huéspedes y la Credencial de Acceso 0XXXXXX#?",
+			"¿Cómo funcionan el Registro de Huéspedes y la clave 0XXXXXX# para la Propiedad 1707?",
 		faq1707A5:
-			"Antes de llegar, el Huésped Principal completa en línea el Registro de Huéspedes obligatorio (incluyendo la Autorización de Datos Personales Ley 1581 y la Declaración de Representante de Menores Ley 679 cuando viajan menores). Al enviarlo se desbloquean de inmediato la Guía del Huésped digital, la autorización del Parqueadero Bahía 95 y tu Credencial de Acceso temporal 0XXXXXX# generada aleatoriamente.",
+			"Antes de llegar a la Propiedad 1707 (RNT #268781), el Huésped Principal completa el Registro de Huéspedes en línea para hasta 6 Huéspedes en sus 2 habitaciones y 4 camas (incluyendo Autorización de Datos Ley 1581 y Declaración de Menores Ley 679 si aplica). Al validarlo se desbloquean tu Guía del Huésped del piso 17—con detalles de tu Parqueadero Asignado cubierto y Wi-Fi—y tu Credencial de Acceso temporal aleatoria 0XXXXXX#.",
 		faq1707Q6:
-			"¿Existen tarifas del edificio o días de cierre de piscina en el Edificio Salguero Sunset?",
+			"¿Qué Tarifa de Registro del Edificio o cierre de piscina aplica en la Propiedad 1707?",
 		faq1707A6:
-			"Sí. La recepción del Edificio Salguero Sunset cobra una Tarifa de Registro del Edificio única de 20.000 COP por persona pagadera al llegar para manillas de seguridad y áreas comunes. Las piscinas del edificio cierran todos los martes por mantenimiento programado.",
+			"Al registrarte para tu estancia en el piso 17 del Edificio Salguero Sunset, la recepción cobra una Tarifa de Registro del Edificio única de 20.000 COP por persona para manillas de seguridad y zonas comunes. Las piscinas cierran cada martes por mantenimiento: un día perfecto para avanzar desde el escritorio ergonómico de la Propiedad 1707 o bajar una cuadra a Playa Salguero.",
 		faq1606Title: "Apartamento Vista al Mar 1606 — Preguntas Frecuentes",
 		faq1606Subtitle:
 			"Todo lo que necesitas saber sobre nuestro refugio frente al mar en el piso 16 para parejas y familias, Reservas Directas, check-in y normas del edificio.",
@@ -1603,23 +1631,23 @@ export const dict = {
 		faq1606Q2:
 			"¿Cuál es la distribución de camas y el parqueadero asignado en la Propiedad 1606?",
 		faq1606A2:
-			"La Propiedad 1606 tiene 2 Habitaciones y 3 Camas con capacidad hasta para 6 Huéspedes: Habitación Principal con 1 cama Queen, Habitación de Huéspedes con 1 cama doble y Sala con 1 sofá cama extraíble, además de 2 baños completos y Espacio de Parqueadero Asignado Bahía 87 sin costo adicional.",
+			"La Propiedad 1606 tiene 2 Habitaciones y 3 Camas con capacidad hasta para 6 Huéspedes: Habitación Principal con 1 cama Queen, Habitación de Huéspedes con 1 cama doble y Sala con 1 sofá cama extraíble, además de 2 baños completos y un Espacio de Parqueadero Asignado privado y cubierto dentro del Edificio Salguero Sunset sin costo adicional (el número de bahía se entrega en la Guía del Huésped tras completar el Registro de Huéspedes).",
 		faq1606Q3:
-			"¿Cuál es la tarifa por noche, estancia mínima y política de cancelación para Reserva Directa?",
+			"¿Cuál es la tarifa, temporada alta y política de cancelación para la Propiedad 1606?",
 		faq1606A3:
 			"La tarifa base por noche es de 350.000 COP con estancia mínima de 2 noches (temporada alta del 15 dic al 15 ene: 550.000 COP por noche con estancia mínima de 4 noches), más una Tarifa de Limpieza fija de 80.000 COP. Las Reservas Directas se liquidan en COP con 0% de comisión OTA vía Tarjeta, PSE o Cupón en Efectivo (Mercado Pago). Cancelación: 100% de reembolso con ≥14 días, 50% entre 7–13 días y no reembolsable con menos de 7 días.",
 		faq1606Q4:
 			"¿Cuáles son los horarios de Check-in y Check-out en la Propiedad 1606?",
 		faq1606A4:
-			"El Check-in inicia a las 15:00 (3:00 PM) y el Check-out es hasta las 11:00 (11:00 AM). La llegada autónoma mediante cerradura inteligente permite el acceso sin contratiempos una vez verificado tu Registro de Huéspedes previo.",
+			"En la Propiedad 1606 (piso 16), el Check-in abre a las 15:00 (3:00 PM) y el Check-out es hasta las 11:00 (11:00 AM). Una vez aprobado tu Registro de Huéspedes previo, la cerradura inteligente permite que parejas y familias ingresen directo al apartamento con terraza al atardecer sin esperar entrega física de llaves.",
 		faq1606Q5:
-			"¿Cómo funcionan el Registro de Huéspedes y la Credencial de Acceso 0XXXXXX#?",
+			"¿Cómo desbloquean el Registro de Huéspedes y la Credencial 0XXXXXX# el ingreso a la Propiedad 1606?",
 		faq1606A5:
-			"Antes de llegar, el Huésped Principal completa en línea el Registro de Huéspedes obligatorio (incluyendo la Autorización de Datos Personales Ley 1581 y la Declaración de Representante de Menores Ley 679 cuando viajan menores). Al enviarlo se desbloquean de inmediato la Guía del Huésped digital, la autorización del Parqueadero Bahía 87 y tu Credencial de Acceso temporal 0XXXXXX# generada aleatoriamente.",
+			"Antes de tu estancia en la Propiedad 1606 (RNT #270413), el Huésped Principal diligencia el Registro de Huéspedes en línea para los ocupantes de sus 2 habitaciones y 3 camas, incluyendo Autorización de Datos Ley 1581 y Declaración de Menores Ley 679 cuando viajan niños. Al enviarlo se habilitan tu Guía del Huésped del piso 16—con autorización de Parqueadero Asignado cubierto y recomendaciones de llegada—y tu código PIN temporal 0XXXXXX#.",
 		faq1606Q6:
-			"¿Existen tarifas del edificio o días de cierre de piscina en el Edificio Salguero Sunset?",
+			"¿Hay tarifa condominial o cierre semanal de piscina para los Huéspedes de la Propiedad 1606?",
 		faq1606A6:
-			"Sí. La recepción del Edificio Salguero Sunset cobra una Tarifa de Registro del Edificio única de 20.000 COP por persona pagadera al llegar para manillas de seguridad y áreas comunes. Las piscinas del edificio cierran todos los martes por mantenimiento programado.",
+			"Sí. Al llegar a tu refugio del piso 16 en el Edificio Salguero Sunset, la recepción cobra una Tarifa de Registro del Edificio única de 20.000 COP por Huésped para manillas y áreas comunes. Como las piscinas cierran los martes por mantenimiento, parejas y familias en la Propiedad 1606 suelen disfrutar la tranquila playa de Playa Salguero a una cuadra o relajarse en la terraza privada al atardecer.",
 		// #300 semantic breadcrumbs & localized image alts
 		navPrimaryLabel: "Navegación principal",
 		breadcrumbLabel: "Ruta de navegación",
@@ -1652,8 +1680,7 @@ export const dict = {
 		schemaMasterBedroom: "Habitación Principal",
 		schemaGuestBedroom: "Habitación de Huéspedes",
 		schemaLivingRoom: "Sala de Estar",
-		schemaAmenityParking1707: "Parqueadero Privado Asignado — Bahía 95",
-		schemaAmenityParking1606: "Parqueadero Privado Asignado — Bahía 87",
+		schemaAmenityParking: "Parqueadero Privado Asignado Cubierto (Incluido)",
 		schemaAmenityLaundry: "Lavandería en la Propiedad (Lavadora y Secadora)",
 		schemaAmenityWorkspace: "Espacio de Trabajo Dedicado para Portátil",
 		// #311 Destination Guides navigation, footer & contextual links
@@ -1714,6 +1741,35 @@ export const dict = {
 		homeHostOwnerBadge: "Propietario y Anfitrión Local",
 		homeCompareCta1707: "Ver Fechas en Oceanview 1707",
 		homeCompareCta1606: "Ver Fechas en Oceanview 1606",
+		// #378 localized gallery, lightbox, and checkout UI strings
+		gallerySwipeHint: "Desliza las miniaturas o toca para abrir",
+		galleryOpenPhotoAriaLabel: "Abrir foto {index}: {alt}",
+		galleryOpenSlideshowAriaLabel:
+			"Abrir la galería de fotos en pantalla completa",
+		lightboxDialogAriaLabel: "Visor de galería de fotos",
+		dbPlaceholderName: "Juan Pérez",
+		dbPlaceholderEmail: "juan@example.com",
+		// #377 Property-specific about headings & amenity highlights
+		about1707Title: "Sobre la Propiedad 1707",
+		about1606Title: "Sobre la Propiedad 1606",
+		amenities1707Title: "Destacados de la Propiedad 1707",
+		amenities1606Title: "Destacados de la Propiedad 1606",
+		am1707Wifi: "Fibra 900 Mbps y Escritorio Ergonómico",
+		am1707AC: "Aire Acondicionado (2 Hab. y Oficina)",
+		am1707Beach: "Playa Salguero a 1 Cuadra",
+		am1707Kitchen: "Cocina Completa y Lavandería Interna",
+		am1707Pool: "Piscina del Edificio (Cierra Martes)",
+		am1707Parking: "Parqueadero Cubierto Incluido (1707)",
+		am1707SelfCheckIn: "Acceso Smart-Lock al Piso 17",
+		am1707Ocean: "Balcón Panorámico al Caribe — Piso 17",
+		am1606Wifi: "Wi-Fi Fibra Óptica 900 Mbps",
+		am1606AC: "Aire Acondicionado en 2 Hab. y Sala",
+		am1606Beach: "A Pasos de la Arena de Playa Salguero",
+		am1606Kitchen: "Cocina Familiar Equipada y Lavadora",
+		am1606Pool: "Piscina Familiar (Cierra los Martes)",
+		am1606Parking: "Parqueadero Asignado Cubierto (1606)",
+		am1606SelfCheckIn: "Llegada Autónoma al Piso 16",
+		am1606Ocean: "Terraza Privada al Atardecer — Piso 16",
 	},
 	fr: {
 		seoHomeTitle: "Playa Salguero, Santa Marta Bord de Mer | OceanViewFlats",
@@ -1739,7 +1795,7 @@ export const dict = {
 		aboutText1:
 			"Profitez de notre appartement moderne en bord de mer au 17e étage de l'Edificio Salguero Sunset, avec couchers de soleil panoramiques sur la mer des Caraïbes, fibre optique 900 Mbps et espace de travail ergonomique, à 1 pâté de maisons de Playa Salguero.",
 		aboutText2:
-			"Accueille jusqu'à 6 Voyageurs dans 2 chambres et 4 lits (Chambre Principale avec 1 lit Queen, Chambre d'Invités avec 2 lits simples et Salon avec 1 canapé-lit convertible), plus 2 salles de bain, terrasse privée vue mer, cuisine équipée, buanderie intégrée, arrivée autonome par serrure connectée et Place de stationnement attribuée Baie 95.",
+			"Accueille jusqu'à 6 Voyageurs dans 2 chambres et 4 lits (Chambre Principale avec 1 lit Queen, Chambre d'Invités avec 2 lits simples et Salon avec 1 canapé-lit convertible), plus 2 salles de bain, terrasse privée vue mer, cuisine équipée, buanderie intégrée, arrivée autonome par serrure connectée et Place de stationnement attribuée privée et couverte dans l'Edificio Salguero Sunset (numéro de place communiqué dans le Guide du Voyageur après l'enregistrement).",
 		amenitiesTitle: "Équipements Principaux",
 		amWifi: "Wi-Fi Haut Débit",
 		amKitchen: "Cuisine Équipée",
@@ -1791,7 +1847,7 @@ export const dict = {
 		about1606Text1:
 			"Découvrez notre refuge serein en bord de mer au 16e étage de l'Edificio Salguero Sunset, pensé pour les couples et les familles avec des couchers de soleil sur la mer des Caraïbes, la fibre optique 900 Mbps et une atmosphère paisible à deux pas de Playa Salguero.",
 		about1606Text2:
-			"Accueille jusqu'à 6 Voyageurs dans 2 chambres et 3 lits (Chambre Principale avec 1 lit Queen, Chambre d'Invités avec 1 lit double et Salon avec 1 canapé-lit convertible), plus 2 salles de bain, terrasse privée au coucher du soleil, cuisine équipée, buanderie intégrée, arrivée autonome par serrure connectée et Place de stationnement attribuée Baie 87.",
+			"Accueille jusqu'à 6 Voyageurs dans 2 chambres et 3 lits (Chambre Principale avec 1 lit Queen, Chambre d'Invités avec 1 lit double et Salon avec 1 canapé-lit convertible), plus 2 salles de bain, terrasse privée au coucher du soleil, cuisine équipée, buanderie intégrée, arrivée autonome par serrure connectée et Place de stationnement attribuée privée et couverte dans l'Edificio Salguero Sunset (numéro de place communiqué dans le Guide du Voyageur après l'enregistrement).",
 		reviewsTitle: "Expériences des Voyageurs",
 		review1Text:
 			"\"L'endroit est idéal pour la détente et les moments en famille, exactement comme sur les photos. Le service de l'hôte est excellent. Hautement recommandé.\"",
@@ -2402,8 +2458,8 @@ export const dict = {
 		homeCompareRowWifi: "Wi-Fi Fibre Optique",
 		homeCompareWifiValue: "Fibre jusqu'à 900 Mbps",
 		homeCompareRowParking: "Place de Parking Attribuée",
-		homeCompare1707Parking: "Inclus — Place 95",
-		homeCompare1606Parking: "Inclus — Place 87",
+		homeCompareParking:
+			"Inclus — Place privée couverte (attribuée dans le Guide du Voyageur)",
 		homeCompareRowCheckInOut: "Arrivée / Départ",
 		homeCompareCheckInOutValue:
 			"15:00 / 11:00 (Arrivée autonome par serrure connectée)",
@@ -2455,23 +2511,23 @@ export const dict = {
 		faq1707Q2:
 			"Quelle est la configuration des lits et du parking pour la Propriété 1707 ?",
 		faq1707A2:
-			"La Propriété 1707 compte 2 Chambres et 4 Lits pouvant accueillir jusqu'à 6 Voyageurs : Chambre Principale avec 1 lit Queen, Chambre d'Invités avec 2 lits simples et Salon avec 1 canapé-lit convertible, ainsi que 2 salles de bain complètes et la Place de stationnement attribuée Baie 95 incluse.",
+			"La Propriété 1707 compte 2 Chambres et 4 Lits pouvant accueillir jusqu'à 6 Voyageurs : Chambre Principale avec 1 lit Queen, Chambre d'Invités avec 2 lits simples et Salon avec 1 canapé-lit convertible, ainsi que 2 salles de bain complètes et une Place de stationnement attribuée privée et couverte incluse dans l'Edificio Salguero Sunset (le numéro de place figure dans le Guide du Voyageur après validation du Registre des Voyageurs).",
 		faq1707Q3:
-			"Quels sont le tarif par nuit, le séjour minimum et la politique d'annulation en Réservation Directe ?",
+			"Quels sont le tarif par nuit, les frais de ménage et les conditions d'annulation pour la Propriété 1707 ?",
 		faq1707A3:
 			"Le tarif de base est de 450 000 COP par nuit (séjour minimum de 2 nuits) plus des frais de ménage fixes de 100 000 COP. Les Réservations Directes se règlent en COP avec 0 % de commission OTA par Carte, PSE ou Bon en espèces (Mercado Pago). Annulation : remboursement à 100 % à 14 jours ou plus, 50 % entre 7 et 13 jours, non remboursable à moins de 7 jours.",
 		faq1707Q4:
 			"Quels sont les horaires d'arrivée (Check-in) et de départ (Check-out) à la Propriété 1707 ?",
 		faq1707A4:
-			"L'arrivée s'effectue à partir de 15h00 (15:00) et le départ avant 11h00 (11:00). L'arrivée autonome par serrure connectée est disponible dès validation de votre Registre des Voyageurs préalable.",
+			"Pour la Propriété 1707 au 17e étage, l'arrivée débute à 15h00 (15:00) et le départ s'effectue avant 11h00 (11:00). L'accès sans contact par serrure connectée permet aux télétravailleurs et voyageurs d'entrer directement après validation du Registre des Voyageurs, même après un vol tardif.",
 		faq1707Q5:
-			"Comment fonctionnent le Registre des Voyageurs et le code d'accès 0XXXXXX# ?",
+			"Comment fonctionnent le Registre des Voyageurs et le code 0XXXXXX# pour la Propriété 1707 ?",
 		faq1707A5:
-			"Avant votre arrivée, le Voyageur Principal remplit le Registre des Voyageurs en ligne obligatoire (incluant l'Autorisation de Données Personnelles Loi 1581 et l'Attestation de Représentant de Mineur Loi 679 en présence de mineurs). La validation débloque immédiatement le Guide du Voyageur numérique, l'accès à la Baie 95 et votre code PIN temporaire aléatoire 0XXXXXX#.",
+			"Avant votre séjour à la Propriété 1707 (RNT #268781), le Voyageur Principal remplit le Registre des Voyageurs en ligne pour jusqu'à 6 Voyageurs répartis dans 2 chambres et 4 lits (avec Autorisation de Données Loi 1581 et Attestation de Mineur Loi 679 si besoin). La validation débloque aussitôt le Guide du Voyageur du 17e étage—incluant les détails de votre Place de stationnement attribuée couverte et du Wi-Fi—ainsi que votre code PIN temporaire aléatoire 0XXXXXX#.",
 		faq1707Q6:
-			"Y a-t-il des frais d'immeuble ou des jours de fermeture de la piscine à l'Edificio Salguero Sunset ?",
+			"Quels frais d'immeuble ou règles de piscine s'appliquent lors d'un séjour à la Propriété 1707 ?",
 		faq1707A6:
-			"Oui. La réception de l'Edificio Salguero Sunset perçoit des frais uniques d'enregistrement de l'immeuble de 20 000 COP par personne payables à l'arrivée pour les bracelets de sécurité et les espaces communs. Les piscines ferment tous les mardis pour entretien programmé.",
+			"À votre arrivée pour un séjour au 17e étage de l'Edificio Salguero Sunset, la réception perçoit des frais uniques d'enregistrement de l'immeuble de 20 000 COP par personne pour les bracelets de sécurité et espaces communs. Les piscines ferment chaque mardi pour entretien : l'occasion idéale de travailler depuis le bureau ergonomique de la Propriété 1707 ou de rejoindre Playa Salguero à un pâté de maisons.",
 		faq1606Title: "Appartement Vue Mer 1606 — Questions Fréquentes",
 		faq1606Subtitle:
 			"Tout ce qu'il faut savoir sur notre refuge romantique et familial au 16e étage, la Réservation Directe, l'arrivée et les règles de l'immeuble.",
@@ -2482,23 +2538,23 @@ export const dict = {
 		faq1606Q2:
 			"Quelle est la configuration des lits et du parking pour la Propriété 1606 ?",
 		faq1606A2:
-			"La Propriété 1606 compte 2 Chambres et 3 Lits pouvant accueillir jusqu'à 6 Voyageurs : Chambre Principale avec 1 lit Queen, Chambre d'Invités avec 1 lit double et Salon avec 1 canapé-lit convertible, ainsi que 2 salles de bain complètes et la Place de stationnement attribuée Baie 87 incluse.",
+			"La Propriété 1606 compte 2 Chambres et 3 Lits pouvant accueillir jusqu'à 6 Voyageurs : Chambre Principale avec 1 lit Queen, Chambre d'Invités avec 1 lit double et Salon avec 1 canapé-lit convertible, ainsi que 2 salles de bain complètes et une Place de stationnement attribuée privée et couverte incluse dans l'Edificio Salguero Sunset (le numéro de place figure dans le Guide du Voyageur après validation du Registre des Voyageurs).",
 		faq1606Q3:
-			"Quels sont le tarif par nuit, le séjour minimum et la politique d'annulation en Réservation Directe ?",
+			"Quels sont le tarif par nuit, la haute saison et les conditions d'annulation pour la Propriété 1606 ?",
 		faq1606A3:
 			"Le tarif de base est de 350 000 COP par nuit (séjour minimum de 2 nuits ; haute saison du 15 déc. au 15 janv. : 550 000 COP par nuit, minimum 4 nuits) plus des frais de ménage fixes de 80 000 COP. Règlement direct en COP avec 0 % de commission OTA via Carte, PSE ou Bon en espèces (Mercado Pago). Annulation : 100 % à ≥14 jours, 50 % entre 7 et 13 jours, non remboursable à moins de 7 jours.",
 		faq1606Q4:
 			"Quels sont les horaires d'arrivée (Check-in) et de départ (Check-out) à la Propriété 1606 ?",
 		faq1606A4:
-			"L'arrivée s'effectue à partir de 15h00 (15:00) et le départ avant 11h00 (11:00). L'arrivée autonome par serrure connectée est disponible dès validation de votre Registre des Voyageurs préalable.",
+			"À la Propriété 1606 au 16e étage, l'arrivée est ouverte à partir de 15h00 (15:00) et le départ avant 11h00 (11:00). Dès que votre Registre des Voyageurs est approuvé, l'entrée autonome par serrure connectée permet aux couples et familles de s'installer immédiatement face à la terrasse du coucher de soleil sans remise de clés.",
 		faq1606Q5:
-			"Comment fonctionnent le Registre des Voyageurs et le code d'accès 0XXXXXX# ?",
+			"Comment le Registre des Voyageurs et le code d'accès 0XXXXXX# débloquent-ils la Propriété 1606 ?",
 		faq1606A5:
-			"Avant votre arrivée, le Voyageur Principal remplit le Registre des Voyageurs en ligne obligatoire (incluant l'Autorisation de Données Personnelles Loi 1581 et l'Attestation de Représentant de Mineur Loi 679 en présence de mineurs). La validation débloque immédiatement le Guide du Voyageur numérique, l'accès à la Baie 87 et votre code PIN temporaire aléatoire 0XXXXXX#.",
+			"Avant d'arriver à la Propriété 1606 (RNT #270413), le Voyageur Principal complète le Registre des Voyageurs en ligne pour chaque occupant des 2 chambres et 3 lits (avec Autorisation de Données Loi 1581 et Attestation de Mineur Loi 679 en présence d'enfants). L'envoi débloque immédiatement votre Guide du Voyageur du 16e étage—comprenant l'autorisation de Place de stationnement attribuée couverte et les consignes d'arrivée—ainsi que votre code PIN temporaire 0XXXXXX#.",
 		faq1606Q6:
-			"Y a-t-il des frais d'immeuble ou des jours de fermeture de la piscine à l'Edificio Salguero Sunset ?",
+			"Y a-t-il des frais condominiaux ou un jour de fermeture de la piscine pour la Propriété 1606 ?",
 		faq1606A6:
-			"Oui. La réception de l'Edificio Salguero Sunset perçoit des frais uniques d'enregistrement de l'immeuble de 20 000 COP par personne payables à l'arrivée pour les bracelets de sécurité et les espaces communs. Les piscines ferment tous les mardis pour entretien programmé.",
+			"Oui. À votre arrivée pour un séjour au 16e étage de l'Edificio Salguero Sunset, la réception encaisse des frais uniques d'enregistrement de l'immeuble de 20 000 COP par Voyageur pour les bracelets et espaces communs. Comme les piscines ferment tous les mardis pour entretien, les couples et familles séjournant à la Propriété 1606 profitent généralement de la plage calme de Playa Salguero à un pâté de maisons ou de la terrasse privée au coucher du soleil.",
 		// #300 semantic breadcrumbs & localized image alts
 		navPrimaryLabel: "Navigation principale",
 		breadcrumbLabel: "Fil d'Ariane",
@@ -2531,8 +2587,8 @@ export const dict = {
 		schemaMasterBedroom: "Chambre Principale",
 		schemaGuestBedroom: "Chambre d'Invités",
 		schemaLivingRoom: "Salon",
-		schemaAmenityParking1707: "Place de Stationnement Attribuée — Baie 95",
-		schemaAmenityParking1606: "Place de Stationnement Attribuée — Baie 87",
+		schemaAmenityParking:
+			"Place de Stationnement Attribuée Privée et Couverte (Incluse)",
 		schemaAmenityLaundry: "Buanderie Privée (Lave-linge et Sèche-linge)",
 		schemaAmenityWorkspace: "Espace de Travail Dédié pour Ordinateur Portable",
 		// #311 Destination Guides navigation, footer & contextual links
@@ -2594,6 +2650,34 @@ export const dict = {
 		homeHostOwnerBadge: "Propriétaire & Hôte Local",
 		homeCompareCta1707: "Voir les Dates — Oceanview 1707",
 		homeCompareCta1606: "Voir les Dates — Oceanview 1606",
+		// #378 localized gallery, lightbox, and checkout UI strings
+		gallerySwipeHint: "Faites défiler les miniatures ou cliquez pour ouvrir",
+		galleryOpenPhotoAriaLabel: "Ouvrir la photo {index} : {alt}",
+		galleryOpenSlideshowAriaLabel: "Ouvrir le diaporama photo en plein écran",
+		lightboxDialogAriaLabel: "Visionneuse de la galerie photo",
+		dbPlaceholderName: "Jean Dupont",
+		dbPlaceholderEmail: "jean@example.com",
+		// #377 Property-specific about headings & amenity highlights
+		about1707Title: "À propos de la Propriété 1707",
+		about1606Title: "À propos de la Propriété 1606",
+		amenities1707Title: "Atouts de la Propriété 1707",
+		amenities1606Title: "Atouts de la Propriété 1606",
+		am1707Wifi: "Fibre 900 Mbps & Bureau Ergonomique",
+		am1707AC: "Climatisation (2 Chambres & Bureau)",
+		am1707Beach: "Plage de Playa Salguero (1 Pâté)",
+		am1707Kitchen: "Cuisine Complète & Buanderie Long Séjour",
+		am1707Pool: "Piscine de l'Immeuble (Fermée Mardi)",
+		am1707Parking: "Parking Couvert Privé Inclus (1707)",
+		am1707SelfCheckIn: "Accès Serrure Connectée — 17e Étage",
+		am1707Ocean: "Balcon Panoramique Caraïbes — 17e Étage",
+		am1606Wifi: "Wi-Fi Fibre Optique 900 Mbps",
+		am1606AC: "Climatisation (2 Chambres & Salon)",
+		am1606Beach: "À Deux Pas du Sable de Playa Salguero",
+		am1606Kitchen: "Cuisine Familiale Équipée & Lave-Linge",
+		am1606Pool: "Piscine Familles & Couples (Fermée Mar.)",
+		am1606Parking: "Place Couverte Attribuée Incluse (1606)",
+		am1606SelfCheckIn: "Arrivée Sans Contact — 16e Étage",
+		am1606Ocean: "Terrasse Coucher de Soleil — 16e Étage",
 	},
 	it: {
 		seoHomeTitle: "Playa Salguero, Santa Marta Fronte Mare | OceanViewFlats",
@@ -2619,7 +2703,7 @@ export const dict = {
 		aboutText1:
 			"Goditi il nostro moderno appartamento fronte mare al 17° piano dell'Edificio Salguero Sunset, con tramonti panoramici sul Mar dei Caraibi, fibra ottica 900 Mbps e postazione lavoro ergonomica, a solo 1 isolato da Playa Salguero.",
 		aboutText2:
-			"Ospita fino a 6 Ospiti in 2 camere da letto e 4 letti (Camera Principale con 1 letto Queen, Camera degli Ospiti con 2 letti singoli e Soggiorno con 1 divano letto estraibile), oltre a 2 bagni, terrazza privata vista mare, cucina attrezzata, lavanderia interna, self check-in con serratura smart e Posto auto assegnato Stallo 95.",
+			"Ospita fino a 6 Ospiti in 2 camere da letto e 4 letti (Camera Principale con 1 letto Queen, Camera degli Ospiti con 2 letti singoli e Soggiorno con 1 divano letto estraibile), oltre a 2 bagni, terrazza privata vista mare, cucina attrezzata, lavanderia interna, self check-in con serratura smart e Posto auto assegnato privato e coperto all'interno dell'Edificio Salguero Sunset (numero dello stallo comunicato nella Guida dell'Ospite dopo la registrazione).",
 		amenitiesTitle: "Servizi Principali",
 		amWifi: "Wi-Fi ad Alta Velocità",
 		amKitchen: "Cucina Attrezzata",
@@ -2671,7 +2755,7 @@ export const dict = {
 		about1606Text1:
 			"Vivi il nostro sereno rifugio fronte mare al 16° piano dell'Edificio Salguero Sunset, progettato per coppie e famiglie con tramonti sul Mar dei Caraibi, fibra ottica 900 Mbps e un'atmosfera tranquilla a pochi passi da Playa Salguero.",
 		about1606Text2:
-			"Ospita fino a 6 Ospiti in 2 camere da letto e 3 letti (Camera Principale con 1 letto Queen, Camera degli Ospiti con 1 letto matrimoniale e Soggiorno con 1 divano letto estraibile), oltre a 2 bagni, terrazza privata al tramonto, cucina attrezzata, lavanderia interna, self check-in con serratura smart e Posto auto assegnato Stallo 87.",
+			"Ospita fino a 6 Ospiti in 2 camere da letto e 3 letti (Camera Principale con 1 letto Queen, Camera degli Ospiti con 1 letto matrimoniale e Soggiorno con 1 divano letto estraibile), oltre a 2 bagni, terrazza privata al tramonto, cucina attrezzata, lavanderia interna, self check-in con serratura smart e Posto auto assegnato privato e coperto all'interno dell'Edificio Salguero Sunset (numero dello stallo comunicato nella Guida dell'Ospite dopo la registrazione).",
 		reviewsTitle: "Esperienze degli Ospiti",
 		review1Text:
 			'"Il posto è ideale per il relax e il tempo in famiglia, esattamente come mostrato nelle foto. Il servizio dell\'host è eccellente. Altamente raccomandato."',
@@ -3270,8 +3354,8 @@ export const dict = {
 		homeCompareRowWifi: "Wi-Fi Fibra Ottica",
 		homeCompareWifiValue: "Fibra fino a 900 Mbps",
 		homeCompareRowParking: "Posto Auto Assegnato",
-		homeCompare1707Parking: "Incluso — Posto 95",
-		homeCompare1606Parking: "Incluso — Posto 87",
+		homeCompareParking:
+			"Incluso — Posto privato coperto (assegnato nella Guida dell'Ospite)",
 		homeCompareRowCheckInOut: "Check-in / Check-out",
 		homeCompareCheckInOutValue:
 			"15:00 / 11:00 (Check-in autonomo con serratura smart)",
@@ -3323,23 +3407,23 @@ export const dict = {
 		faq1707Q2:
 			"Qual è la configurazione dei letti e del parcheggio per la Proprietà 1707?",
 		faq1707A2:
-			"La Proprietà 1707 dispone di 2 Camere da letto e 4 Letti per un massimo di 6 Ospiti: Camera Principale con 1 letto Queen, Camera degli Ospiti con 2 letti singoli e Soggiorno con 1 divano letto estraibile, oltre a 2 bagni completi e Posto auto assegnato Stallo 95 gratuito.",
+			"La Proprietà 1707 dispone di 2 Camere da letto e 4 Letti per un massimo di 6 Ospiti: Camera Principale con 1 letto Queen, Camera degli Ospiti con 2 letti singoli e Soggiorno con 1 divano letto estraibile, oltre a 2 bagni completi e un Posto auto assegnato privato e coperto gratuito all'interno dell'Edificio Salguero Sunset (il numero dello stallo viene comunicato nella Guida dell'Ospite dopo la compilazione del Registro degli Ospiti).",
 		faq1707Q3:
-			"Quali sono la tariffa notturna, il soggiorno minimo e la politica di cancellazione per una Prenotazione Diretta?",
+			"Quali sono la tariffa notturna, la Tariffa di Pulizia e la cancellazione per la Proprietà 1707?",
 		faq1707A3:
 			"La tariffa base è di 450.000 COP a notte (soggiorno minimo 2 notti) più una Tariffa di Pulizia fissa di 100.000 COP. Le Prenotazioni Dirette vengono regolate in COP con lo 0% di commissioni OTA tramite Carta, PSE o Voucher in contanti (Mercado Pago). Cancellazione: rimborso del 100% con ≥14 giorni, 50% tra 7 e 13 giorni, non rimborsabile entro 7 giorni.",
 		faq1707Q4:
 			"Quali sono gli orari di Check-in e Check-out nella Proprietà 1707?",
 		faq1707A4:
-			"Il Check-in inizia alle 15:00 e il Check-out è entro le 11:00. Il self check-in con serratura smart consente un ingresso comodo una volta verificato il Registro degli Ospiti pre-arrivo.",
+			"Nella Proprietà 1707 al 17° piano il Check-in inizia alle 15:00 e il Check-out è entro le 11:00. Il self check-in con serratura smart consente a chi lavora da remoto e agli Ospiti in arrivo di entrare in autonomia dopo la verifica del Registro degli Ospiti, anche con voli serali.",
 		faq1707Q5:
-			"Come funzionano il Registro degli Ospiti e la Credenziale di Accesso 0XXXXXX#?",
+			"Come funzionano il Registro degli Ospiti e il codice 0XXXXXX# per la Proprietà 1707?",
 		faq1707A5:
-			"Prima dell'arrivo, l'Ospite Principale compila il Registro degli Ospiti online obbligatorio (inclusa l'Autorizzazione al Trattamento dei Dati Legge 1581 e l'Attestazione per Minori Legge 679 in caso di minori). L'invio sblocca subito la Guida dell'Ospite digitale, l'autorizzazione dello Stallo 95 e il codice PIN temporaneo casuale 0XXXXXX#.",
+			"Prima del soggiorno nella Proprietà 1707 (RNT #268781), l'Ospite Principale compila il Registro degli Ospiti online per fino a 6 Ospiti nelle sue 2 camere e 4 letti (con Autorizzazione Dati Legge 1581 e Attestazione Minori Legge 679 se applicabile). La conferma sblocca subito la Guida dell'Ospite del 17° piano—con dettagli del Posto auto assegnato coperto e credenziali Wi-Fi—e il codice PIN temporaneo casuale 0XXXXXX#.",
 		faq1707Q6:
-			"Ci sono costi condominiali o giorni di chiusura della piscina nell'Edificio Salguero Sunset?",
+			"Quali costi condominiali o chiusure della piscina valgono per la Proprietà 1707?",
 		faq1707A6:
-			"Sì. La reception dell'Edificio Salguero Sunset applica una Tariffa di Registrazione Condominiale una tantum di 20.000 COP a persona pagabile all'arrivo per i braccialetti di sicurezza e le aree comuni. Le piscine chiudono ogni martedì per manutenzione programmata.",
+			"All'arrivo per il soggiorno al 17° piano dell'Edificio Salguero Sunset, la reception riscuote una Tariffa di Registrazione Condominiale una tantum di 20.000 COP a persona per braccialetti e aree comuni. Le piscine chiudono ogni martedì per manutenzione: una giornata ideale per lavorare dalla scrivania ergonomica della Proprietà 1707 o raggiungere Playa Salguero a un isolato.",
 		faq1606Title: "Appartamento Vista Mare 1606 — Domande Frequenti",
 		faq1606Subtitle:
 			"Tutto ciò che devi sapere sul nostro rifugio romantico e familiare al 16° piano, Prenotazioni Dirette, check-in e regole dell'edificio.",
@@ -3349,23 +3433,23 @@ export const dict = {
 		faq1606Q2:
 			"Qual è la configurazione dei letti e del parcheggio per la Proprietà 1606?",
 		faq1606A2:
-			"La Proprietà 1606 dispone di 2 Camere da letto e 3 Letti per un massimo di 6 Ospiti: Camera Principale con 1 letto Queen, Camera degli Ospiti con 1 letto matrimoniale e Soggiorno con 1 divano letto estraibile, oltre a 2 bagni completi e Posto auto assegnato Stallo 87 gratuito.",
+			"La Proprietà 1606 dispone di 2 Camere da letto e 3 Letti per un massimo di 6 Ospiti: Camera Principale con 1 letto Queen, Camera degli Ospiti con 1 letto matrimoniale e Soggiorno con 1 divano letto estraibile, oltre a 2 bagni completi e un Posto auto assegnato privato e coperto gratuito all'interno dell'Edificio Salguero Sunset (il numero dello stallo viene comunicato nella Guida dell'Ospite dopo la compilazione del Registro degli Ospiti).",
 		faq1606Q3:
-			"Quali sono la tariffa notturna, il soggiorno minimo e la politica di cancellazione per una Prenotazione Diretta?",
+			"Quali sono la tariffa notturna, l'alta stagione e la cancellazione per la Proprietà 1606?",
 		faq1606A3:
 			"La tariffa base è di 350.000 COP a notte (soggiorno minimo 2 notti; alta stagione 15 dic–15 gen: 550.000 COP a notte con minimo 4 notti) più una Tariffa di Pulizia fissa di 80.000 COP. Pagamento diretto in COP con lo 0% di commissioni OTA tramite Carta, PSE o Voucher in contanti (Mercado Pago). Cancellazione: 100% con ≥14 giorni, 50% tra 7–13 giorni, non rimborsabile entro 7 giorni.",
 		faq1606Q4:
 			"Quali sono gli orari di Check-in e Check-out nella Proprietà 1606?",
 		faq1606A4:
-			"Il Check-in inizia alle 15:00 e il Check-out è entro le 11:00. Il self check-in con serratura smart consente un ingresso comodo una volta verificato il Registro degli Ospiti pre-arrivo.",
+			"Nella Proprietà 1606 al 16° piano il Check-in apre alle 15:00 e il Check-out è entro le 11:00. Una volta approvato il Registro degli Ospiti pre-arrivo, la serratura smart permette a coppie e famiglie di entrare direttamente nell'appartamento con terrazza al tramonto senza attesa per le chiavi.",
 		faq1606Q5:
-			"Come funzionano il Registro degli Ospiti e la Credenziale di Accesso 0XXXXXX#?",
+			"Come sbloccano la Proprietà 1606 il Registro degli Ospiti e la Credenziale 0XXXXXX#?",
 		faq1606A5:
-			"Prima dell'arrivo, l'Ospite Principale compila il Registro degli Ospiti online obbligatorio (inclusa l'Autorizzazione al Trattamento dei Dati Legge 1581 e l'Attestazione per Minori Legge 679 in caso di minori). L'invio sblocca subito la Guida dell'Ospite digitale, l'autorizzazione dello Stallo 87 e il codice PIN temporaneo casuale 0XXXXXX#.",
+			"Prima del soggiorno nella Proprietà 1606 (RNT #270413), l'Ospite Principale invia il Registro degli Ospiti online per tutti gli occupanti delle 2 camere e 3 letti (inclusa Autorizzazione Dati Legge 1581 e Attestazione Minori Legge 679 per minorenni). Il completamento sblocca subito la Guida dell'Ospite del 16° piano—con l'autorizzazione del Posto auto assegnato coperto e le note d'arrivo—e il codice PIN temporaneo 0XXXXXX#.",
 		faq1606Q6:
-			"Ci sono costi condominiali o giorni di chiusura della piscina nell'Edificio Salguero Sunset?",
+			"Sono previste tariffe condominiali o chiusure settimanali della piscina per gli Ospiti della Proprietà 1606?",
 		faq1606A6:
-			"Sì. La reception dell'Edificio Salguero Sunset applica una Tariffa di Registrazione Condominiale una tantum di 20.000 COP a persona pagabile all'arrivo per i braccialetti di sicurezza e le aree comuni. Le piscine chiudono ogni martedì per manutenzione programmata.",
+			"Sì. All'arrivo per il soggiorno al 16° piano dell'Edificio Salguero Sunset, la reception applica una Tariffa di Registrazione Condominiale una tantum di 20.000 COP per Ospite per braccialetti di sicurezza e spazi comuni. Poiché le piscine chiudono ogni martedì per manutenzione, coppie e famiglie nella Proprietà 1606 si godono la spiaggia tranquilla di Playa Salguero a un isolato o la terrazza privata al tramonto.",
 		// #300 semantic breadcrumbs & localized image alts
 		navPrimaryLabel: "Navigazione principale",
 		breadcrumbLabel: "Percorso di navigazione",
@@ -3398,8 +3482,7 @@ export const dict = {
 		schemaMasterBedroom: "Camera Padronale",
 		schemaGuestBedroom: "Camera degli Ospiti",
 		schemaLivingRoom: "Soggiorno",
-		schemaAmenityParking1707: "Parcheggio Privato Assegnato — Stallo 95",
-		schemaAmenityParking1606: "Parcheggio Privato Assegnato — Stallo 87",
+		schemaAmenityParking: "Parcheggio Privato Assegnato Coperto (Incluso)",
 		schemaAmenityLaundry: "Lavanderia Interna (Lavatrice e Asciugatrice)",
 		schemaAmenityWorkspace: "Postazione di Lavoro Dedicata per Laptop",
 		// #311 Destination Guides navigation, footer & contextual links
@@ -3460,6 +3543,35 @@ export const dict = {
 		homeHostOwnerBadge: "Proprietario e Host Locale",
 		homeCompareCta1707: "Verifica Date — Oceanview 1707",
 		homeCompareCta1606: "Verifica Date — Oceanview 1606",
+		// #378 localized gallery, lightbox, and checkout UI strings
+		gallerySwipeHint: "Scorri le miniature o tocca per aprire",
+		galleryOpenPhotoAriaLabel: "Apri foto {index}: {alt}",
+		galleryOpenSlideshowAriaLabel:
+			"Apri la galleria fotografica a schermo intero",
+		lightboxDialogAriaLabel: "Visualizzatore galleria fotografica",
+		dbPlaceholderName: "Mario Rossi",
+		dbPlaceholderEmail: "mario@example.com",
+		// #377 Property-specific about headings & amenity highlights
+		about1707Title: "Scopri la Proprietà 1707",
+		about1606Title: "Scopri la Proprietà 1606",
+		amenities1707Title: "Punti di Forza — Proprietà 1707",
+		amenities1606Title: "Punti di Forza — Proprietà 1606",
+		am1707Wifi: "Fibra 900 Mbps e Scrivania Ergonomica",
+		am1707AC: "Aria Condizionata (2 Camere e Studio)",
+		am1707Beach: "Playa Salguero a 1 Isolato",
+		am1707Kitchen: "Cucina Completa e Lavanderia Interna",
+		am1707Pool: "Piscina Condominiale (Chiusa Martedì)",
+		am1707Parking: "Posto Auto Coperto Privato (1707)",
+		am1707SelfCheckIn: "Accesso Smart-Lock al 17° Piano",
+		am1707Ocean: "Balcone Panoramico Caraibi — 17° Piano",
+		am1606Wifi: "Wi-Fi Fibra Ottica 900 Mbps",
+		am1606AC: "Aria Condizionata (2 Camere e Salotto)",
+		am1606Beach: "A Pochi Passi dalla Spiaggia Salguero",
+		am1606Kitchen: "Cucina Familiare Attrezzata e Lavatrice",
+		am1606Pool: "Piscina per Coppie e Famiglie (Chiusa Mar.)",
+		am1606Parking: "Posto Auto Assegnato Coperto (1606)",
+		am1606SelfCheckIn: "Check-in Senza Contatto — 16° Piano",
+		am1606Ocean: "Terrazza Privata al Tramonto — 16° Piano",
 	},
 	de: {
 		seoHomeTitle: "Playa Salguero, Santa Marta am Meer | OceanViewFlats",
@@ -3485,14 +3597,14 @@ export const dict = {
 		aboutText1:
 			"Genieße unser modernes Strandapartment im 17. Stock des Edificio Salguero Sunset mit Panoramablick auf Sonnenuntergänge über der Karibik, 900-Mbit/s-Glasfaser-WLAN und ergonomischem Arbeitsplatz – nur 1 Block vom Playa Salguero entfernt.",
 		aboutText2:
-			"Bietet Platz für bis zu 6 Gäste in 2 Schlafzimmern und 4 Betten (Hauptschlafzimmer mit 1 Queen-Bett, Gästezimmer mit 2 Einzelbetten und Wohnzimmer mit 1 ausziehbaren Schlafsofa), sowie 2 Bäder, private Meerblick-Terrasse, voll ausgestattete Küche, Waschmaschine, Smart-Lock-Self-Check-in und Zugewiesener Parkplatz Stellplatz 95.",
+			"Bietet Platz für bis zu 6 Gäste in 2 Schlafzimmern und 4 Betten (Hauptschlafzimmer mit 1 Queen-Bett, Gästezimmer mit 2 Einzelbetten und Wohnzimmer mit 1 ausziehbaren Schlafsofa), sowie 2 Bäder, private Meerblick-Terrasse, voll ausgestattete Küche, Waschmaschine, Smart-Lock-Self-Check-in und einen privaten, überdachten Zugewiesenen Parkplatz im Edificio Salguero Sunset (Stellplatznummer im Gästeführer nach der Registrierung).",
 		amenitiesTitle: "Premium-Ausstattung",
 		amWifi: "High-Speed-WLAN",
 		amKitchen: "Voll ausgestattete Küche",
 		amAC: "Klimaanlage",
 		amParking: "Kostenlose Parkplätze auf dem Grundstück",
 		amPool: "Schwimmbad",
-		amBeach: "Strangzugang (1 Block)",
+		amBeach: "Strandzugang (1 Block)",
 		amSelfCheckIn: "Self-Check-in (Smartlock)",
 		amOcean: "Atemberaubender Meerblick",
 		calendarTitle: "Daten wählen & buchen",
@@ -3537,7 +3649,7 @@ export const dict = {
 		about1606Text1:
 			"Erleben Sie unseren ruhigen Strandrückzugsort im 16. Stock des Edificio Salguero Sunset – ideal für Paare und Familien mit weiten Karibik-Sonnenuntergängen, 900-Mbit/s-Glasfaser-WLAN und friedlicher Atmosphäre nur wenige Schritte vom Playa Salguero entfernt.",
 		about1606Text2:
-			"Bietet Platz für bis zu 6 Gäste in 2 Schlafzimmern und 3 Betten (Hauptschlafzimmer mit 1 Queen-Bett, Gästezimmer mit 1 Doppelbett und Wohnzimmer mit 1 ausziehbaren Schlafsofa), sowie 2 Bäder, private Sonnenuntergangsterrasse, voll ausgestattete Küche, Waschmaschine, Smart-Lock-Self-Check-in und Zugewiesener Parkplatz Stellplatz 87.",
+			"Bietet Platz für bis zu 6 Gäste in 2 Schlafzimmern und 3 Betten (Hauptschlafzimmer mit 1 Queen-Bett, Gästezimmer mit 1 Doppelbett und Wohnzimmer mit 1 ausziehbaren Schlafsofa), sowie 2 Bäder, private Sonnenuntergangsterrasse, voll ausgestattete Küche, Waschmaschine, Smart-Lock-Self-Check-in und einen privaten, überdachten Zugewiesenen Parkplatz im Edificio Salguero Sunset (Stellplatznummer im Gästeführer nach der Registrierung).",
 		reviewsTitle: "Gästeerlebnisse",
 		review1Text:
 			'"Der Ort ist ideal für Entspannung und Familienzeit, genau wie auf den Fotos gezeigt. Der Service des Gastgebers ist ausgezeichnet. Sehr zu empfehlen."',
@@ -4145,8 +4257,8 @@ export const dict = {
 		homeCompareRowWifi: "Glasfaser-WLAN",
 		homeCompareWifiValue: "Bis zu 900 Mbps Glasfaser",
 		homeCompareRowParking: "Zugewiesener Parkplatz",
-		homeCompare1707Parking: "Inklusive — Stellplatz 95",
-		homeCompare1606Parking: "Inklusive — Stellplatz 87",
+		homeCompareParking:
+			"Inklusive — Privater überdachter Stellplatz (im Gästeführer)",
 		homeCompareRowCheckInOut: "Check-in / Check-out",
 		homeCompareCheckInOutValue:
 			"15:00 / 11:00 (Selbst-Check-in mit Smart-Lock)",
@@ -4197,23 +4309,23 @@ export const dict = {
 		faq1707Q2:
 			"Wie sind die Bettenaufteilung und der Parkplatz der Unterkunft 1707?",
 		faq1707A2:
-			"Die Unterkunft 1707 verfügt über 2 Schlafzimmer und 4 Betten für bis zu 6 Gäste: Hauptschlafzimmer mit 1 Queen-Bett, Gästezimmer mit 2 Einzelbetten und Wohnzimmer mit 1 ausziehbaren Schlafsofa, plus 2 Vollbäder und den kostenlosen Zugewiesenen Parkplatz Stellplatz 95.",
+			"Die Unterkunft 1707 verfügt über 2 Schlafzimmer und 4 Betten für bis zu 6 Gäste: Hauptschlafzimmer mit 1 Queen-Bett, Gästezimmer mit 2 Einzelbetten und Wohnzimmer mit 1 ausziehbaren Schlafsofa, plus 2 Vollbäder und einen kostenlosen, privaten überdachten Zugewiesenen Parkplatz im Edificio Salguero Sunset (die genaue Stellplatznummer erhalten Sie nach dem Gästeregister im Gästeführer).",
 		faq1707Q3:
-			"Wie lauten Nachttarif, Mindestaufenthalt und Stornierungsbedingungen für Direktreservierungen?",
+			"Wie lauten Nachttarif, Reinigungsgebühr und Stornierung für die Unterkunft 1707?",
 		faq1707A3:
 			"Der Basistarif beträgt 450.000 COP pro Nacht (Mindestaufenthalt 2 Nächte) zuzüglich einer pauschalen Reinigungsgebühr von 100.000 COP. Direktreservierungen werden in COP mit 0 % OTA-Provision per Karte, PSE oder Bar-Gutschein (Mercado Pago) abgerechnet. Stornierung: 100 % Erstattung ab 14 Tagen vor Check-in, 50 % bei 7–13 Tagen, nicht erstattungsfähig unter 7 Tagen.",
 		faq1707Q4:
 			"Wie sind die Check-in- und Check-out-Zeiten in der Unterkunft 1707?",
 		faq1707A4:
-			"Der Check-in beginnt ab 15:00 Uhr und der Check-out erfolgt bis 11:00 Uhr. Smart-Lock-Self-Check-in ermöglicht eine reibungslose Ankunft nach Verifizierung des Gästeregisters.",
+			"In der Unterkunft 1707 im 17. Stock beginnt der Check-in ab 15:00 Uhr und der Check-out erfolgt bis 11:00 Uhr. Dank kontaktlosem Smart-Lock-Self-Check-in gelangen Remote-Arbeiter und anreisende Gäste nach Freigabe des Gästeregisters direkt hinein – auch nach späten Flügen.",
 		faq1707Q5:
-			"Wie funktionieren das Gästeregister und der Zugangscode 0XXXXXX#?",
+			"Wie funktionieren Gästeregister und 0XXXXXX#-Code für die Unterkunft 1707?",
 		faq1707A5:
-			"Vor Anreise füllt der Hauptgast das gesetzlich vorgeschriebene Online-Gästeregister aus (inkl. Datenschutz-Einwilligung nach Gesetz 1581 und Minderjährigen-Bestätigung nach Gesetz 679 bei Kindern). Danach werden der digitale Gästeführer, die Parkfreigabe für Stellplatz 95 und Ihr zufälliger temporärer Smart-Lock-Code 0XXXXXX# sofort freigeschaltet.",
+			"Vor Anreise in die Unterkunft 1707 (RNT #268781) füllt der Hauptgast das Online-Gästeregister für bis zu 6 Gäste in 2 Schlafzimmern und 4 Betten aus (inkl. Datenschutz-Einwilligung Gesetz 1581 und Minderjährigen-Bestätigung Gesetz 679 bei Kindern). Danach werden der digitale Gästeführer für den 17. Stock – samt Details zum privaten überdachten Zugewiesenen Parkplatz und WLAN – sowie Ihr zufälliger temporärer Smart-Lock-Code 0XXXXXX# sofort freigeschaltet.",
 		faq1707Q6:
-			"Gibt es Gebäudegebühren oder Pool-Schließtage im Edificio Salguero Sunset?",
+			"Welche Gebäudegebühr oder Pool-Schließtage gelten bei einem Aufenthalt in der Unterkunft 1707?",
 		faq1707A6:
-			"Ja. Die Rezeption des Edificio Salguero Sunset erhebt bei Ankunft eine einmalige Gebäuderegistrierungsgebühr von 20.000 COP pro Person für Sicherheitsarmbänder und Gemeinschaftsbereiche. Die Pools sind jeden Dienstag wegen planmäßiger Wartung geschlossen.",
+			"Beim Check-in für Ihren Aufenthalt im 17. Stock des Edificio Salguero Sunset erhebt die Rezeption eine einmalige Gebäuderegistrierungsgebühr von 20.000 COP pro Person für Sicherheitsarmbänder und Gemeinschaftsflächen. Die Pools sind jeden Dienstag wegen Wartung geschlossen – ideal, um am ergonomischen Arbeitsplatz der Unterkunft 1707 zu arbeiten oder einen Block bis zum Playa Salguero zu gehen.",
 		faq1606Title: "Apartment mit Meerblick 1606 — Häufige Fragen",
 		faq1606Subtitle:
 			"Alles Wissenswerte zu unserem romantischen Familien-Strandapartment im 16. Stock, Direktreservierungen, Check-in und Hausregeln.",
@@ -4223,23 +4335,23 @@ export const dict = {
 		faq1606Q2:
 			"Wie sind die Bettenaufteilung und der Parkplatz der Unterkunft 1606?",
 		faq1606A2:
-			"Die Unterkunft 1606 verfügt über 2 Schlafzimmer und 3 Betten für bis zu 6 Gäste: Hauptschlafzimmer mit 1 Queen-Bett, Gästezimmer mit 1 Doppelbett und Wohnzimmer mit 1 ausziehbaren Schlafsofa, plus 2 Vollbäder und den kostenlosen Zugewiesenen Parkplatz Stellplatz 87.",
+			"Die Unterkunft 1606 verfügt über 2 Schlafzimmer und 3 Betten für bis zu 6 Gäste: Hauptschlafzimmer mit 1 Queen-Bett, Gästezimmer mit 1 Doppelbett und Wohnzimmer mit 1 ausziehbaren Schlafsofa, plus 2 Vollbäder und einen kostenlosen, privaten überdachten Zugewiesenen Parkplatz im Edificio Salguero Sunset (die genaue Stellplatznummer erhalten Sie nach dem Gästeregister im Gästeführer).",
 		faq1606Q3:
-			"Wie lauten Nachttarif, Mindestaufenthalt und Stornierungsbedingungen für Direktreservierungen?",
+			"Wie lauten Nachttarif, Hochsaison und Stornierungsbedingungen für die Unterkunft 1606?",
 		faq1606A3:
 			"Der Basistarif beträgt 350.000 COP pro Nacht (Mindestaufenthalt 2 Nächte; Hochsaison 15. Dez.–15. Jan.: 550.000 COP pro Nacht, Mindestaufenthalt 4 Nächte) zuzüglich einer pauschalen Reinigungsgebühr von 80.000 COP. Direktreservierungen in COP mit 0 % OTA-Provision per Karte, PSE oder Bar-Gutschein (Mercado Pago). Stornierung: 100 % bei ≥14 Tagen, 50 % bei 7–13 Tagen, nicht erstattungsfähig unter 7 Tagen.",
 		faq1606Q4:
 			"Wie sind die Check-in- und Check-out-Zeiten in der Unterkunft 1606?",
 		faq1606A4:
-			"Der Check-in beginnt ab 15:00 Uhr und der Check-out erfolgt bis 11:00 Uhr. Smart-Lock-Self-Check-in ermöglicht eine reibungslose Ankunft nach Verifizierung des Gästeregisters.",
+			"In der Unterkunft 1606 im 16. Stock startet der Check-in ab 15:00 Uhr und der Check-out bis 11:00 Uhr. Sobald das Gästeregister vorab bestätigt ist, können Paare und Familien per Smart-Lock ohne Schlüsselübergabe direkt in das Apartment mit Sonnenuntergangsterrasse einziehen.",
 		faq1606Q5:
-			"Wie funktionieren das Gästeregister und der Zugangscode 0XXXXXX#?",
+			"Wie schalten Gästeregister und Zugangscode 0XXXXXX# die Unterkunft 1606 frei?",
 		faq1606A5:
-			"Vor Anreise füllt der Hauptgast das gesetzlich vorgeschriebene Online-Gästeregister aus (inkl. Datenschutz-Einwilligung nach Gesetz 1581 und Minderjährigen-Bestätigung nach Gesetz 679 bei Kindern). Danach werden der digitale Gästeführer, die Parkfreigabe für Stellplatz 87 und Ihr zufälliger temporärer Smart-Lock-Code 0XXXXXX# sofort freigeschaltet.",
+			"Vor Ihrem Aufenthalt in der Unterkunft 1606 (RNT #270413) übermittelt der Hauptgast das Online-Gästeregister für alle Mitreisenden in den 2 Schlafzimmern und 3 Betten (inkl. Datenschutz-Einwilligung Gesetz 1581 und Minderjährigen-Bestätigung Gesetz 679 bei Kindern). Sofort danach erhalten Sie den Gästeführer für den 16. Stock – samt Parkfreigabe für Ihren überdachten Zugewiesenen Parkplatz und Anreisehinweisen – plus Ihren temporären Smart-Lock-PIN 0XXXXXX#.",
 		faq1606Q6:
-			"Gibt es Gebäudegebühren oder Pool-Schließtage im Edificio Salguero Sunset?",
+			"Fallen für Gäste der Unterkunft 1606 Gebäudegebühren oder wöchentliche Pool-Schließungen an?",
 		faq1606A6:
-			"Ja. Die Rezeption des Edificio Salguero Sunset erhebt bei Ankunft eine einmalige Gebäuderegistrierungsgebühr von 20.000 COP pro Person für Sicherheitsarmbänder und Gemeinschaftsbereiche. Die Pools sind jeden Dienstag wegen planmäßiger Wartung geschlossen.",
+			"Ja. Bei Ankunft für Ihren Aufenthalt im 16. Stock des Edificio Salguero Sunset berechnet die Rezeption eine einmalige Gebäuderegistrierungsgebühr von 20.000 COP pro Gast für Sicherheitsarmbänder und Gemeinschaftsbereiche. Da die Pools jeden Dienstag planmäßig gewartet werden, genießen Paare und Familien in der Unterkunft 1606 meist den ruhigen Playa Salguero einen Block entfernt oder die private Sonnenuntergangsterrasse.",
 		// #300 semantic breadcrumbs & localized image alts
 		navPrimaryLabel: "Hauptnavigation",
 		breadcrumbLabel: "Brotkrumen-Navigation",
@@ -4272,8 +4384,8 @@ export const dict = {
 		schemaMasterBedroom: "Hauptschlafzimmer",
 		schemaGuestBedroom: "Gästezimmer",
 		schemaLivingRoom: "Wohnzimmer",
-		schemaAmenityParking1707: "Zugewiesener Parkplatz — Stellplatz 95",
-		schemaAmenityParking1606: "Zugewiesener Parkplatz — Stellplatz 87",
+		schemaAmenityParking:
+			"Privater Überdachter Zugewiesener Parkplatz (Inklusive)",
 		schemaAmenityLaundry:
 			"Waschküche in der Unterkunft (Waschmaschine & Trockner)",
 		schemaAmenityWorkspace: "Eigener Laptop-Arbeitsplatz",
@@ -4336,6 +4448,34 @@ export const dict = {
 		homeHostOwnerBadge: "Eigentümer & Lokaler Gastgeber",
 		homeCompareCta1707: "Termine prüfen — Oceanview 1707",
 		homeCompareCta1606: "Termine prüfen — Oceanview 1606",
+		// #378 localized gallery, lightbox, and checkout UI strings
+		gallerySwipeHint: "Miniaturen wischen oder zum Öffnen tippen",
+		galleryOpenPhotoAriaLabel: "Foto {index} öffnen: {alt}",
+		galleryOpenSlideshowAriaLabel: "Vollbild-Fotogalerie öffnen",
+		lightboxDialogAriaLabel: "Fotogalerie-Ansicht",
+		dbPlaceholderName: "Max Mustermann",
+		dbPlaceholderEmail: "max@example.com",
+		// #377 Property-specific about headings & amenity highlights
+		about1707Title: "Über die Unterkunft 1707",
+		about1606Title: "Über die Unterkunft 1606",
+		amenities1707Title: "Highlights der Unterkunft 1707",
+		amenities1606Title: "Highlights der Unterkunft 1606",
+		am1707Wifi: "900-Mbit/s-Glasfaser & Arbeitsplatz",
+		am1707AC: "Klimaanlage (2 Schlafzimmer & Desk)",
+		am1707Beach: "Playa Salguero Strand (1 Block)",
+		am1707Kitchen: "Vollküche & Waschmaschine für Langzeit",
+		am1707Pool: "Gebäudepool (Dienstags geschlossen)",
+		am1707Parking: "Privater Überdachter Parkplatz (1707)",
+		am1707SelfCheckIn: "Smart-Lock-Zugang im 17. Stock",
+		am1707Ocean: "Panoramabalkon im 17. Stock",
+		am1606Wifi: "900-Mbit/s-Glasfaser-WLAN im Apartment",
+		am1606AC: "Klimaanlage (2 Schlafzimmer & Wohnraum)",
+		am1606Beach: "Nur wenige Schritte zum Playa Salguero",
+		am1606Kitchen: "Familienküche & eigene Waschmaschine",
+		am1606Pool: "Familien- & Paar-Pool (Dienstags zu)",
+		am1606Parking: "Zugewiesener Parkplatz überdacht (1606)",
+		am1606SelfCheckIn: "Kontaktloser Check-in im 16. Stock",
+		am1606Ocean: "Sonnenuntergangsterrasse im 16. Stock",
 	},
 	ja: {
 		seoHomeTitle: "サンタマルタ・プラヤサルグエロ海辺滞在 | OceanViewFlats",
@@ -4361,7 +4501,7 @@ export const dict = {
 		aboutText1:
 			"プラヤ・サルグエロのビーチからわずか1ブロック、Edificio Salguero Sunsetの17階にあるモダンなビーチフロント物件です。カリブ海に沈むパノラマの夕日、900 Mbps光ファイバーWi-Fi、人間工学に基づいたワークスペースをお楽しみください。",
 		aboutText2:
-			"2ベッドルーム・4ベッド（主寝室：クイーンベッド1台、ゲスト寝室：シングル／ツインベッド2台、リビング：引き出し式ソファベッド1台）で最大6名様まで宿泊可能。バスルーム2室、海を望むプライベートテラス、設備の整ったキッチン、室内洗濯機、スマートロックによるセルフチェックイン、専用駐車スペース 95番（Bay 95）を備えています。",
+			"2ベッドルーム・4ベッド（主寝室：クイーンベッド1台、ゲスト寝室：シングル／ツインベッド2台、リビング：引き出し式ソファベッド1台）で最大6名様まで宿泊可能。バスルーム2室、海を望むプライベートテラス、設備の整ったキッチン、室内洗濯機、スマートロックによるセルフチェックイン、エディフィシオ・サルグエロ・サンセット内の屋根付き専用駐車スペース（区画番号は宿泊者登録後のゲストガイドでご案内）を備えています。",
 		amenitiesTitle: "主な設備",
 		amWifi: "高速Wi-Fi",
 		amKitchen: "設備の整ったキッチン",
@@ -4415,7 +4555,7 @@ export const dict = {
 		about1606Text1:
 			"プラヤ・サルグエロのビーチからすぐ、Edificio Salguero Sunsetの16階にある穏やかなビーチフロントの隠れ家です。カップルやご家族向けに設計され、カリブ海の美しい夕日と900 Mbps光ファイバーWi-Fiをお楽しみいただけます。",
 		about1606Text2:
-			"2ベッドルーム・3ベッド（主寝室：クイーンベッド1台、ゲスト寝室：ダブルベッド1台、リビング：引き出し式ソファベッド1台）で最大6名様まで宿泊可能。バスルーム2室、サンセットテラス、設備の整ったキッチン、室内洗濯機、スマートロックによるセルフチェックイン、専用駐車スペース 87番（Bay 87）を備えています。",
+			"2ベッドルーム・3ベッド（主寝室：クイーンベッド1台、ゲスト寝室：ダブルベッド1台、リビング：引き出し式ソファベッド1台）で最大6名様まで宿泊可能。バスルーム2室、サンセットテラス、設備の整ったキッチン、室内洗濯機、スマートロックによるセルフチェックイン、エディフィシオ・サルグエロ・サンセット内の屋根付き専用駐車スペース（区画番号は宿泊者登録後のゲストガイドでご案内）を備えています。",
 		reviewsTitle: "ゲストの体験",
 		review1Text:
 			"「リラックスや家族との時間に最適な場所で、写真の通りでした。ホストのサービスも素晴らしく、非常におすすめです。」",
@@ -5007,8 +5147,8 @@ export const dict = {
 		homeCompareRowWifi: "光ファイバーWi-Fi",
 		homeCompareWifiValue: "最大 900 Mbps 光ファイバー",
 		homeCompareRowParking: "専用駐車区画",
-		homeCompare1707Parking: "無料付属 — 駐車区画 95番",
-		homeCompare1606Parking: "無料付属 — 駐車区画 87番",
+		homeCompareParking:
+			"無料付属 — 屋根付き専用駐車スペース（ゲストガイドにてご案内）",
 		homeCompareRowCheckInOut: "チェックイン / チェックアウト",
 		homeCompareCheckInOutValue:
 			"15:00 / 11:00（スマートロックによるセルフチェックイン）",
@@ -5059,22 +5199,22 @@ export const dict = {
 		faq1707Q2:
 			"物件 1707のベッド構成と専用駐車スペースについて教えてください。",
 		faq1707A2:
-			"物件 1707は2ベッドルーム・4ベッドで最大6名様まで宿泊できます（主寝室：クイーンベッド1台、ゲスト寝室：シングル／ツインベッド2台、リビング：引き出し式ソファベッド1台）。バスルーム2室と無料の専用駐車スペース 95番（Bay 95）が含まれます。",
+			"物件 1707は2ベッドルーム・4ベッドで最大6名様まで宿泊できます（主寝室：クイーンベッド1台、ゲスト寝室：シングル／ツインベッド2台、リビング：引き出し式ソファベッド1台）。バスルーム2室とエディフィシオ・サルグエロ・サンセット内の無料・屋根付き専用駐車スペースが含まれます（区画番号は宿泊者名簿の登録完了後にゲストガイドでご案内します）。",
 		faq1707Q3:
-			"直接予約の宿泊料金、最低宿泊数、キャンセルポリシーはどうなっていますか？",
+			"物件 1707の直接予約料金・清掃料金・キャンセル規定について教えてください。",
 		faq1707A3:
 			"基本料金は1泊 450,000 COP（最低2泊）に一律 100,000 COPの清掃料金が加算されます。直接予約はOTA手数料0%のCOP建てで、カード・PSE・現金バウチャー（Mercado Pago）にて決済可能です。キャンセル規定：チェックイン14日前以上は100%返金、7〜13日前は50%返金、7日未満は返金不可です。",
 		faq1707Q4: "物件 1707のチェックイン・チェックアウト時間は何時ですか？",
 		faq1707A4:
-			"チェックインは15:00（午後3時）から、チェックアウトは11:00（午前11時）までです。事前の宿泊者名簿が確認され次第、スマートロックによるセルフチェックインが可能です。",
+			"17階の物件 1707は15:00（午後3時）からチェックイン可能で、チェックアウトは11:00（午前11時）までです。事前の宿泊者名簿が確認され次第、非接触スマートロックで直接入室できるため、夜間到着便やリモートワークの合間の移動にも安心です。",
 		faq1707Q5:
-			"宿泊者名簿とスマートロック暗証番号（0XXXXXX#）の解除手順を教えてください。",
+			"物件 1707の宿泊者名簿とスマートロック暗証番号（0XXXXXX#）の流れは？",
 		faq1707A5:
-			"ご到着前に代表宿泊者がオンライン宿泊者名簿（コロンビア法第1581号の個人情報同意および未成年同伴時の法第679号保護者宣誓を含む）を提出します。送信完了後、デジタルゲストガイド、専用駐車スペース 95番（Bay 95）の許可、暗号論的乱数による一時的な0XXXXXX#スマートロック暗証番号が即時に解除されます。",
+			"物件 1707（RNT #268781）ご到着前に、代表宿泊者が2ベッドルーム・4ベッド（最大6名様）のオンライン宿泊者名簿（コロンビア法第1581号の個人情報同意および未成年同伴時の法第679号保護者宣誓を含む）を提出します。確認完了後、17階デジタルゲストガイド（屋根付き専用駐車スペースの詳細やWi-Fi情報を含む）と暗号論的乱数による一時的な0XXXXXX#暗証番号が即時に解除されます。",
 		faq1707Q6:
-			"Edificio Salguero Sunsetの建物登録料やプールの休業日はありますか？",
+			"物件 1707滞在時に必要な建物登録料や火曜のプール休業ルールはありますか？",
 		faq1707A6:
-			"はい。ご到着時にEdificio Salguero Sunsetフロントにて、セキュリティリストバンドと共用エリア利用のための建物登録料（1名あたり20,000 COP、初回のみ）をお支払いいただきます。また、建物のプールは定期メンテナンスのため毎週火曜日が休業です。",
+			"Edificio Salguero Sunset17階でのご滞在開始時、フロントにてセキュリティリストバンドおよび共用施設利用のための建物登録料（1名あたり20,000 COP、初回のみ）をお支払いいただきます。建物のプールは毎週火曜日に定期メンテナンス休業となりますが、物件 1707の人間工学デスクでの集中作業や徒歩1ブロックのプラヤ・サルグエロ散策に最適です。",
 		faq1606Title: "オーシャンビューフラット 1606 — よくある質問",
 		faq1606Subtitle:
 			"16階のロマンチック＆ファミリー向けビーチフロント物件、直接予約、チェックイン、建物ルールについてご案内します。",
@@ -5085,22 +5225,20 @@ export const dict = {
 		faq1606Q2:
 			"物件 1606のベッド構成と専用駐車スペースについて教えてください。",
 		faq1606A2:
-			"物件 1606は2ベッドルーム・3ベッドで最大6名様まで宿泊できます（主寝室：クイーンベッド1台、ゲスト寝室：ダブルベッド1台、リビング：引き出し式ソファベッド1台）。バスルーム2室と無料の専用駐車スペース 87番（Bay 87）が含まれます。",
-		faq1606Q3:
-			"直接予約の宿泊料金、最低宿泊数、キャンセルポリシーはどうなっていますか？",
+			"物件 1606は2ベッドルーム・3ベッドで最大6名様まで宿泊できます（主寝室：クイーンベッド1台、ゲスト寝室：ダブルベッド1台、リビング：引き出し式ソファベッド1台）。バスルーム2室とエディフィシオ・サルグエロ・サンセット内の無料・屋根付き専用駐車スペースが含まれます（区画番号は宿泊者名簿の登録完了後にゲストガイドでご案内します）。",
+		faq1606Q3: "物件 1606の直接予約料金・ピーク期最低泊数・キャンセル規定は？",
 		faq1606A3:
 			"基本料金は1泊 350,000 COP（最低2泊、12月15日〜1月15日のピーク期は1泊 550,000 COP・最低4泊）に一律 80,000 COPの清掃料金が加算されます。直接予約はOTA手数料0%のCOP建てで、カード・PSE・現金バウチャー（Mercado Pago）に対応。キャンセル規定：14日前以上100%返金、7〜13日前50%返金、7日未満返金不可です。",
 		faq1606Q4: "物件 1606のチェックイン・チェックアウト時間は何時ですか？",
 		faq1606A4:
-			"チェックインは15:00（午後3時）から、チェックアウトは11:00（午前11時）までです。事前の宿泊者名簿が確認され次第、スマートロックによるセルフチェックインが可能です。",
-		faq1606Q5:
-			"宿泊者名簿とスマートロック暗証番号（0XXXXXX#）の解除手順を教えてください。",
+			"16階の物件 1606は15:00（午後3時）からチェックイン、11:00（午前11時）までチェックアウトとなります。事前の宿泊者名簿が承認されると、鍵の受け渡しを待たずにスマートロックでサンセットテラス付きの室内へスムーズにご入室いただけます。",
+		faq1606Q5: "物件 1606の宿泊者名簿提出と0XXXXXX#暗証番号の解除手順は？",
 		faq1606A5:
-			"ご到着前に代表宿泊者がオンライン宿泊者名簿（コロンビア法第1581号の個人情報同意および未成年同伴時の法第679号保護者宣誓を含む）を提出します。送信完了後、デジタルゲストガイド、専用駐車スペース 87番（Bay 87）の許可、暗号論的乱数による一時的な0XXXXXX#スマートロック暗証番号が即時に解除されます。",
+			"物件 1606（RNT #270413）ご滞在前に、代表宿泊者が2ベッドルーム・3ベッドに宿泊する全員分のオンライン宿泊者名簿（法第1581号の個人情報同意および未成年同伴時の法第679号保護者宣誓を含む）をご提出ください。提出後すぐに16階ゲストガイド（屋根付き専用駐車スペースの許可案内や到着ガイド付き）と一時的な0XXXXXX#スマートロックPINが開示されます。",
 		faq1606Q6:
-			"Edificio Salguero Sunsetの建物登録料やプールの休業日はありますか？",
+			"物件 1606の宿泊者に建物登録料や毎週のプール休業日はありますか？",
 		faq1606A6:
-			"はい。ご到着時にEdificio Salguero Sunsetフロントにて、セキュリティリストバンドと共用エリア利用のための建物登録料（1名あたり20,000 COP、初回のみ）をお支払いいただきます。また、建物のプールは定期メンテナンスのため毎週火曜日が休業です。",
+			"はい。16階ご到着時にEdificio Salguero Sunsetの受付にて、リストバンドと共用エリア利用のための建物登録料（1名あたり20,000 COP、初回のみ）が必要です。プールは毎週火曜日に定期点検で休業するため、物件 1606ご滞在のカップルやご家族は徒歩1ブロックの穏やかなプラヤ・サルグエロや夕日を望むプライベートテラスをお楽しみいただけます。",
 		// #300 semantic breadcrumbs & localized image alts
 		navPrimaryLabel: "メインナビゲーション",
 		breadcrumbLabel: "パンくずリスト",
@@ -5133,8 +5271,7 @@ export const dict = {
 		schemaMasterBedroom: "主寝室",
 		schemaGuestBedroom: "ゲスト用寝室",
 		schemaLivingRoom: "リビングルーム",
-		schemaAmenityParking1707: "専用駐車スペース — 95番（Bay 95）",
-		schemaAmenityParking1606: "専用駐車スペース — 87番（Bay 87）",
+		schemaAmenityParking: "屋根付き専用駐車スペース（無料付属）",
 		schemaAmenityLaundry: "室内ランドリー（洗濯機・乾燥機）",
 		schemaAmenityWorkspace: "専用ワークスペース（リモートワーク対応）",
 		// #311 Destination Guides navigation, footer & contextual links
@@ -5193,6 +5330,34 @@ export const dict = {
 		homeHostOwnerBadge: "オーナー兼現地ホスト",
 		homeCompareCta1707: "Oceanview 1707 の空室を確認",
 		homeCompareCta1606: "Oceanview 1606 の空室を確認",
+		// #378 localized gallery, lightbox, and checkout UI strings
+		gallerySwipeHint: "サムネイルをスワイプまたはタップして開く",
+		galleryOpenPhotoAriaLabel: "写真 {index} を開く: {alt}",
+		galleryOpenSlideshowAriaLabel: "フルスクリーン写真ギャラリーを開く",
+		lightboxDialogAriaLabel: "写真ギャラリービューアー",
+		dbPlaceholderName: "山田 太郎",
+		dbPlaceholderEmail: "taro@example.com",
+		// #377 Property-specific about headings & amenity highlights
+		about1707Title: "物件 1707 について",
+		about1606Title: "物件 1606 について",
+		amenities1707Title: "物件 1707 の主な設備・特徴",
+		amenities1606Title: "物件 1606 の主な設備・特徴",
+		am1707Wifi: "900 Mbps光回線＆人間工学デスク",
+		am1707AC: "冷房完備（2寝室・ワークエリア）",
+		am1707Beach: "プラヤ・サルグエロまで1ブロック",
+		am1707Kitchen: "フルキッチン＆長期滞在向け室内洗濯機",
+		am1707Pool: "建物プール（毎週火曜メンテ休業）",
+		am1707Parking: "屋根付き専用駐車スペース無料（1707）",
+		am1707SelfCheckIn: "17階スマートロック・セルフチェックイン",
+		am1707Ocean: "17階カリブ海パノラマ・バルコニー",
+		am1606Wifi: "900 Mbps高速光ファイバーWi-Fi",
+		am1606AC: "エアコン完備（2寝室・リビング）",
+		am1606Beach: "穏やかなサルグエロ海岸へ徒歩すぐ",
+		am1606Kitchen: "ファミリー向けキッチン＆室内洗濯機",
+		am1606Pool: "カップル・家族向けプール（火曜休業）",
+		am1606Parking: "無料・屋根付き専用駐車区画（1606）",
+		am1606SelfCheckIn: "16階非接触スマートロック入室",
+		am1606Ocean: "16階サンセット専用テラス",
 	},
 };
 
