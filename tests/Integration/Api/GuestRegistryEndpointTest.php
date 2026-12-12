@@ -362,7 +362,9 @@ final class GuestRegistryEndpointTest extends TestCase
         $guideUrl = $res['json']['guide_url'] ?? null;
         $this->assertIsString($guideUrl);
         $this->assertStringContainsString('ovf_conf_100', $guideUrl);
-        $this->assertStringContainsString('/guide/index.html?code=ovf_conf_100', $guideUrl);
+        $this->assertStringContainsString('https://www.oceanviewflats.com/guide/?code=ovf_conf_100', $guideUrl);
+        $this->assertStringNotContainsString('/index.html', $guideUrl);
+        $this->assertStringNotContainsString('https://oceanviewflats.com/', $guideUrl);
         $this->assertStringNotContainsString('lang=', $guideUrl);
 
         // Reservation code
@@ -802,7 +804,9 @@ PHP;
         $this->assertStringContainsString('Access Credentials & Arrival Guide', $guestEmail['subject']);
         $this->assertStringContainsString($doorCode, $guestEmail['htmlBody']);
         $this->assertStringContainsString('Maria Gomez', $guestEmail['htmlBody']);
-        $this->assertStringContainsString('/guide/index.html?code=ovf_conf_100', $guestEmail['htmlBody']);
+        $this->assertStringContainsString('https://www.oceanviewflats.com/guide/?code=ovf_conf_100', $guestEmail['htmlBody']);
+        $this->assertStringNotContainsString('/index.html', $guestEmail['htmlBody']);
+        $this->assertStringNotContainsString('https://oceanviewflats.com/', $guestEmail['htmlBody']);
     }
 
     public function testValidSubmissionSucceedsEvenIfEmailSendingFails(): void

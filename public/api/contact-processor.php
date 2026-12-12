@@ -61,7 +61,7 @@ if ($honeypot !== '') {
     if ($is_ajax) {
         send_json_response(true, $t['msg_success']);
     } else {
-        header('Location: contact/index.html?success=1');
+        header('Location: contact/?success=1');
         exit;
     }
 }
@@ -214,7 +214,10 @@ if ($success) {
     if ($is_ajax) {
         send_json_response(true, $t['msg_success']);
     } else {
-        $referer = $_SERVER['HTTP_REFERER'] ?? 'contact/index.html';
+        $referer = trim((string) ($_SERVER['HTTP_REFERER'] ?? ''));
+        if ($referer === '') {
+            $referer = 'contact/';
+        }
         $redirect = strtok($referer, '?') . '?success=1';
         header("Location: $redirect");
         exit;

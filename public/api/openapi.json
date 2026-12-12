@@ -5,12 +5,12 @@
         "description": "REST API documentation for OceanViewFlats beachfront vacation rentals in Playa Salguero, Santa Marta, Colombia (Properties 1606 & 1707). Provides endpoints for real-time calendar availability, authoritative quotations, direct booking requests, Mercado Pago Checkout Bricks payment processing, asynchronous webhooks, statutory Guest Registry verification, gated Guest Guide access, and iCalendar synchronization.",
         "contact": {
             "name": "OceanViewFlats Support",
-            "url": "https://oceanviewflats.com",
+            "url": "https://www.oceanviewflats.com",
             "email": "rentals@oceanviewflats.com"
         },
         "license": {
             "name": "Proprietary",
-            "url": "https://oceanviewflats.com"
+            "url": "https://www.oceanviewflats.com"
         },
         "version": "1.0.0"
     },
@@ -20,7 +20,7 @@
             "description": "Current Environment / Relative API Server"
         },
         {
-            "url": "https://oceanviewflats.com/api",
+            "url": "https://www.oceanviewflats.com/api",
             "description": "Production API Server"
         },
         {

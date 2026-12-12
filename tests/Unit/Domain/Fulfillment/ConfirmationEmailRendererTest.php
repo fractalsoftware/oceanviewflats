@@ -54,8 +54,10 @@ final class ConfirmationEmailRendererTest extends TestCase
         $this->assertStringNotContainsString('wifi', strtolower($html));
 
         // Registry link and invitations must be present
-        $expectedRegistryUrl = 'https://www.oceanviewflats.com/registry/index.html?property=1606&check_in=2026-11-20&check_out=2026-11-23&code=ovf_test_abc123';
+        $expectedRegistryUrl = 'https://www.oceanviewflats.com/registry/?property=1606&check_in=2026-11-20&check_out=2026-11-23&code=ovf_test_abc123';
         $this->assertStringContainsString($expectedRegistryUrl, $html);
+        $this->assertStringNotContainsString('/index.html', $html);
+        $this->assertStringNotContainsString('https://oceanviewflats.com/', $html);
         $this->assertStringNotContainsString('lang=', $expectedRegistryUrl);
         $this->assertStringContainsString('Complete Guest Registry', $html);
         $this->assertStringContainsString('Colombian statutory hospitality regulations', $html);

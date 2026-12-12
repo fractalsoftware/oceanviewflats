@@ -181,6 +181,6 @@ final class ReservationLifecycleEngineFactory
             return rtrim(trim($raw), '/');
         }
 
-        return 'https://oceanviewflats.com';
+        return 'https://www.oceanviewflats.com';
     }
 }

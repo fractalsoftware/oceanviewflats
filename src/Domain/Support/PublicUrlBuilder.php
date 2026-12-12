@@ -8,7 +8,7 @@ namespace OceanViewFlats\Domain\Support;
  * Authoritative URL builder for public customer-facing static pages (/registry and /guide).
  *
  * Enforces SSG static page localization routes:
- * - English: /registry/index.html and /guide/index.html
+ * - English: /registry/ and /guide/
  * - Spanish: /registry/es.html and /guide/es.html
  * - Other languages: /registry/{lang}.html and /guide/{lang}.html
  *
@@ -19,7 +19,7 @@ class PublicUrlBuilder
 {
     private readonly string $baseUrl;
 
-    public function __construct(string $publicSiteUrl = 'https://oceanviewflats.com')
+    public function __construct(string $publicSiteUrl = 'https://www.oceanviewflats.com')
     {
         $this->baseUrl = rtrim($publicSiteUrl, '/');
     }
@@ -33,7 +33,7 @@ class PublicUrlBuilder
     public function buildRegistryUrl(string $lang = 'en', array $params = []): string
     {
         $normalizedLang = strtolower(trim($lang));
-        $file = ($normalizedLang === 'en' || $normalizedLang === '') ? 'index.html' : "{$normalizedLang}.html";
+        $file = ($normalizedLang === 'en' || $normalizedLang === '') ? '' : "{$normalizedLang}.html";
 
         // Query parameters must never contain 'lang' since language is statically routed
         unset($params['lang']);
@@ -57,7 +57,7 @@ class PublicUrlBuilder
     public function buildGuideUrl(string $lang = 'en', ?string $code = null): string
     {
         $normalizedLang = strtolower(trim($lang));
-        $file = ($normalizedLang === 'en' || $normalizedLang === '') ? 'index.html' : "{$normalizedLang}.html";
+        $file = ($normalizedLang === 'en' || $normalizedLang === '') ? '' : "{$normalizedLang}.html";
 
         $url = $this->baseUrl . '/guide/' . $file;
 

@@ -83,7 +83,7 @@ final class ReservationControllerTest extends TestCase
 
         $this->lifecycleService = GuestLifecycleFulfillmentService::createDefault($this->pdo, [
             'email_sender' => $this->emailSender,
-            'public_site_url' => 'https://oceanviewflats.com',
+            'public_site_url' => 'https://www.oceanviewflats.com',
             'confirmation_email_renderer' => $this->emailRenderer,
             'reservation_repository' => $this->repository,
             'clearance_sync' => null,
@@ -120,7 +120,7 @@ final class ReservationControllerTest extends TestCase
             quoteEngine: $this->quoteEngine,
             emailSender: $this->emailSender,
             lifecycleService: $this->lifecycleService,
-            publicSiteUrl: 'https://oceanviewflats.com',
+            publicSiteUrl: 'https://www.oceanviewflats.com',
             paymentGateway: $this->paymentGateway,
             pdo: $this->pdo,
             clearanceRepo: $clearanceRepo,
@@ -273,10 +273,12 @@ final class ReservationControllerTest extends TestCase
 
         $this->assertStringContainsString('Guest Registry Pending', $html);
         $this->assertStringContainsString(
-            "https://oceanviewflats.com/registry/index.html?property=1606&amp;check_in={$this->res2CheckIn}&amp;check_out={$this->res2CheckOut}&amp;code=res-2",
+            "https://www.oceanviewflats.com/registry/?property=1606&amp;check_in={$this->res2CheckIn}&amp;check_out={$this->res2CheckOut}&amp;code=res-2",
             $html
         );
-        $this->assertStringContainsString('https://oceanviewflats.com/guide/index.html?code=res-2', $html);
+        $this->assertStringContainsString('https://www.oceanviewflats.com/guide/?code=res-2', $html);
+        $this->assertStringNotContainsString('/index.html', $html);
+        $this->assertStringNotContainsString('https://oceanviewflats.com/', $html);
         $this->assertStringContainsString('Copy Link', $html);
         $this->assertStringContainsString('Copy Guide Link', $html);
     }
@@ -1008,7 +1010,7 @@ final class ReservationControllerTest extends TestCase
             quoteEngine: $this->quoteEngine,
             emailSender: $this->emailSender,
             lifecycleService: $mockLifecycle,
-            publicSiteUrl: 'https://oceanviewflats.com',
+            publicSiteUrl: 'https://www.oceanviewflats.com',
             paymentGateway: $this->paymentGateway,
             pdo: $this->pdo
         );
@@ -1049,7 +1051,7 @@ final class ReservationControllerTest extends TestCase
 
         $lifecycleService = GuestLifecycleFulfillmentService::createDefault($this->pdo, [
             'email_sender' => $this->emailSender,
-            'public_site_url' => 'https://oceanviewflats.com',
+            'public_site_url' => 'https://www.oceanviewflats.com',
             'confirmation_email_renderer' => $this->emailRenderer,
             'reservation_repository' => $this->repository,
             'clearance_sync' => $mockSync,
@@ -1064,7 +1066,7 @@ final class ReservationControllerTest extends TestCase
             quoteEngine: $this->quoteEngine,
             emailSender: $this->emailSender,
             lifecycleService: $lifecycleService,
-            publicSiteUrl: 'https://oceanviewflats.com',
+            publicSiteUrl: 'https://www.oceanviewflats.com',
             paymentGateway: $this->paymentGateway,
             pdo: $this->pdo,
             clearanceRepo: $clearanceRepo,
@@ -1103,7 +1105,7 @@ final class ReservationControllerTest extends TestCase
 
         $lifecycleService = GuestLifecycleFulfillmentService::createDefault($this->pdo, [
             'email_sender' => $this->emailSender,
-            'public_site_url' => 'https://oceanviewflats.com',
+            'public_site_url' => 'https://www.oceanviewflats.com',
             'confirmation_email_renderer' => $this->emailRenderer,
             'reservation_repository' => $this->repository,
             'clearance_sync' => $mockSync,
@@ -1118,7 +1120,7 @@ final class ReservationControllerTest extends TestCase
             quoteEngine: $this->quoteEngine,
             emailSender: $this->emailSender,
             lifecycleService: $lifecycleService,
-            publicSiteUrl: 'https://oceanviewflats.com',
+            publicSiteUrl: 'https://www.oceanviewflats.com',
             paymentGateway: $this->paymentGateway,
             pdo: $this->pdo
         );
@@ -1589,8 +1591,10 @@ final class ReservationControllerTest extends TestCase
         $this->assertStringContainsString('Airbnb Chat Dispatch', $body);
         $this->assertStringContainsString('Stage 1: Registry Required', $body);
         $this->assertStringContainsString('ADR 0001: Door PIN and Guide are locked until registry is completed', $body);
-        $this->assertStringContainsString('/registry/es.html?code=' . $row['reservation_uid'], $body);
-        $this->assertStringContainsString('/registry/index.html?code=' . $row['reservation_uid'], $body);
+        $this->assertStringContainsString('https://www.oceanviewflats.com/registry/es.html?code=' . $row['reservation_uid'], $body);
+        $this->assertStringContainsString('https://www.oceanviewflats.com/registry/?code=' . $row['reservation_uid'], $body);
+        $this->assertStringNotContainsString('/index.html', $body);
+        $this->assertStringNotContainsString('https://oceanviewflats.com/', $body);
     }
 
     public function testAirbnbChatDispatchShowsStage2WhenRegistryCompleted(): void
@@ -1615,8 +1619,10 @@ final class ReservationControllerTest extends TestCase
         $this->assertStringContainsString('Airbnb Chat Dispatch', $body);
         $this->assertStringContainsString('Stage 2: Access Dispatched', $body);
         $this->assertStringContainsString('0987654#', $body);
-        $this->assertStringContainsString('/guide/es.html?code=res-abnb-test1234', $body);
-        $this->assertStringContainsString('/guide/index.html?code=res-abnb-test1234', $body);
+        $this->assertStringContainsString('https://www.oceanviewflats.com/guide/es.html?code=res-abnb-test1234', $body);
+        $this->assertStringContainsString('https://www.oceanviewflats.com/guide/?code=res-abnb-test1234', $body);
+        $this->assertStringNotContainsString('/index.html', $body);
+        $this->assertStringNotContainsString('https://oceanviewflats.com/', $body);
         $this->assertStringContainsString('ADR 0001: Registry complete. Door PIN and Guide are unlocked', $body);
     }
 
@@ -1783,7 +1789,7 @@ final class ReservationControllerTest extends TestCase
             quoteEngine: $this->quoteEngine,
             emailSender: $this->emailSender,
             lifecycleService: $this->lifecycleService,
-            publicSiteUrl: 'https://oceanviewflats.com',
+            publicSiteUrl: 'https://www.oceanviewflats.com',
             paymentGateway: $this->paymentGateway,
             pdo: $this->pdo,
             clearanceRepo: $clearanceRepo,
@@ -2038,7 +2044,7 @@ final class ReservationControllerTest extends TestCase
             quoteEngine: $this->quoteEngine,
             emailSender: $this->emailSender,
             lifecycleService: $this->lifecycleService,
-            publicSiteUrl: 'https://oceanviewflats.com',
+            publicSiteUrl: 'https://www.oceanviewflats.com',
             paymentGateway: $this->paymentGateway,
             pdo: $this->pdo,
             clearanceRepo: $clearanceRepo,
@@ -2108,7 +2114,7 @@ final class ReservationControllerTest extends TestCase
             quoteEngine: $this->quoteEngine,
             emailSender: $this->emailSender,
             lifecycleService: $this->lifecycleService,
-            publicSiteUrl: 'https://oceanviewflats.com',
+            publicSiteUrl: 'https://www.oceanviewflats.com',
             paymentGateway: $this->paymentGateway,
             pdo: $this->pdo,
             clearanceRepo: $clearanceRepo,
@@ -2173,7 +2179,7 @@ final class ReservationControllerTest extends TestCase
             quoteEngine: $this->quoteEngine,
             emailSender: $this->emailSender,
             lifecycleService: $this->lifecycleService,
-            publicSiteUrl: 'https://oceanviewflats.com',
+            publicSiteUrl: 'https://www.oceanviewflats.com',
             paymentGateway: $this->paymentGateway,
             pdo: $this->pdo,
             clearanceRepo: $clearanceRepo,
@@ -2225,7 +2231,7 @@ final class ReservationControllerTest extends TestCase
             quoteEngine: $this->quoteEngine,
             emailSender: $this->emailSender,
             lifecycleService: $this->lifecycleService,
-            publicSiteUrl: 'https://oceanviewflats.com',
+            publicSiteUrl: 'https://www.oceanviewflats.com',
             paymentGateway: $this->paymentGateway,
             pdo: $this->pdo,
             clearanceRepo: $clearanceRepo,
@@ -2293,7 +2299,7 @@ final class ReservationControllerTest extends TestCase
             quoteEngine: $this->quoteEngine,
             emailSender: $this->emailSender,
             lifecycleService: $this->lifecycleService,
-            publicSiteUrl: 'https://oceanviewflats.com',
+            publicSiteUrl: 'https://www.oceanviewflats.com',
             paymentGateway: $this->paymentGateway,
             pdo: null,
             clearanceRepo: null,
@@ -2347,7 +2353,7 @@ final class ReservationControllerTest extends TestCase
             quoteEngine: $this->quoteEngine,
             emailSender: $this->emailSender,
             lifecycleService: $this->lifecycleService,
-            publicSiteUrl: 'https://oceanviewflats.com',
+            publicSiteUrl: 'https://www.oceanviewflats.com',
             paymentGateway: $this->paymentGateway,
             pdo: $this->pdo
         );
@@ -2382,7 +2388,7 @@ final class ReservationControllerTest extends TestCase
             quoteEngine: $this->quoteEngine,
             emailSender: $this->emailSender,
             lifecycleService: $this->lifecycleService,
-            publicSiteUrl: 'https://oceanviewflats.com',
+            publicSiteUrl: 'https://www.oceanviewflats.com',
             paymentGateway: $this->paymentGateway,
             pdo: $this->pdo,
             bookingFulfillment: $mockFulfillment

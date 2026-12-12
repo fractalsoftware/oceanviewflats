@@ -156,7 +156,7 @@ final class AdminApp
         );
 
         // 5. Reservation Dependencies & Controller
-        $publicSiteUrl = (string) ($options['public_site_url'] ?? (getenv('PUBLIC_SITE_URL') ?: 'https://oceanviewflats.com'));
+        $publicSiteUrl = (string) ($options['public_site_url'] ?? (getenv('PUBLIC_SITE_URL') ?: 'https://www.oceanviewflats.com'));
         /** @var PropertyRatesConfig $ratesConfig */
         $ratesConfig = $options['rates_config'] ?? PropertyRatesConfig::createDefault();
         $csvPath = (string) ($options['csv_path'] ?? (PathResolver::resolveIfExists('data/prices.csv') ?? 'public/data/prices.csv'));

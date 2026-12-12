@@ -41,6 +41,9 @@ final class ReservationLifecycleEngineFactoryTest extends TestCase
 
         $this->assertInstanceOf(BookingFulfillmentInterface::class, $bookingFulfillment);
         $this->assertInstanceOf(BookingFulfillment::class, $bookingFulfillment);
+
+        $publicSiteUrlProp = $engineRef->getProperty('publicSiteUrl');
+        $this->assertSame('https://www.oceanviewflats.com', $publicSiteUrlProp->getValue($engine));
     }
 
     public function testCreateWiresExplicitBookingFulfillmentWhenProvided(): void
