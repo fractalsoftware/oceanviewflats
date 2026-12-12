@@ -53,7 +53,6 @@ interface PropertySchemaSpec {
 	titleKey: "seoTitle" | "seo1606Title";
 	descriptionKey: "seoDescription" | "seo1606Description";
 	displayNameKey: "heroTitle" | "hero1606Title";
-	parkingFeatureKey: "schemaAmenityParking1707" | "schemaAmenityParking1606";
 	signatureAmenityKey: "schemaAmenityWorkspace" | "amRomantic";
 	guestBedroomBeds: readonly {
 		"@type": "BedDetails";
@@ -71,7 +70,6 @@ const PROPERTY_SCHEMA_SPECS: Record<PropertyId, PropertySchemaSpec> = {
 		titleKey: "seoTitle",
 		descriptionKey: "seoDescription",
 		displayNameKey: "heroTitle",
-		parkingFeatureKey: "schemaAmenityParking1707",
 		signatureAmenityKey: "schemaAmenityWorkspace",
 		guestBedroomBeds: [
 			{ "@type": "BedDetails", typeOfBed: "Single", numberOfBeds: 2 },
@@ -85,7 +83,6 @@ const PROPERTY_SCHEMA_SPECS: Record<PropertyId, PropertySchemaSpec> = {
 		titleKey: "seo1606Title",
 		descriptionKey: "seo1606Description",
 		displayNameKey: "hero1606Title",
-		parkingFeatureKey: "schemaAmenityParking1606",
 		signatureAmenityKey: "amRomantic",
 		guestBedroomBeds: [
 			{ "@type": "BedDetails", typeOfBed: "Double", numberOfBeds: 1 },
@@ -433,7 +430,7 @@ export const buildPropertyStructuredData = (
 	const pageTitle = t[spec.titleKey];
 	const pageDescription = t[spec.descriptionKey];
 	const propertyDisplayName = t[spec.displayNameKey];
-	const parkingFeatureName = t[spec.parkingFeatureKey];
+	const parkingFeatureName = t.schemaAmenityParking;
 	const guestBedroomBeds = spec.guestBedroomBeds;
 
 	const containsPlace = {

@@ -4,10 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 import { LANGUAGES, pages } from "../../src/config/pages";
-import {
-	getFooterLocaleHref,
-	SITE_LOCALE_OPTIONS,
-} from "../../src/constants/config";
+import { getLocaleHref, SITE_LOCALE_OPTIONS } from "../../src/constants/config";
 import { dict } from "../../src/i18n/dict";
 
 const DIST_DIR = path.join(process.cwd(), "dist");
@@ -88,7 +85,7 @@ test("Every built page across all 6 locales renders an always-visible accessible
 				const attrs = match[1];
 				const label = match[2].trim();
 				const expected = SITE_LOCALE_OPTIONS[index];
-				const expectedHref = getFooterLocaleHref(expected.code, {
+				const expectedHref = getLocaleHref(expected.code, {
 					is404: page.id === "404",
 				});
 

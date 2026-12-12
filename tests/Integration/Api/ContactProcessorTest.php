@@ -181,7 +181,7 @@ final class ContactProcessorTest extends TestCase
 
     public function testContactProcessorNonAjaxFallbackRedirectsToCanonicalContactTrailingSlash(): void
     {
-        // 1. Valid non-AJAX submission without HTTP_REFERER falls back to contact/?success=1
+        // 1. Valid non-AJAX submission without HTTP_REFERER falls back to /contact/?success=1
         $validPost = $this->withValidCaptcha([
             'name' => 'Ana Maria Lopez',
             'email' => 'ana@example.com',
@@ -193,16 +193,16 @@ final class ContactProcessorTest extends TestCase
         ]);
         $validResponse = $this->postContactProcessorOverHttp($validPost);
         $this->assertSame(302, $validResponse['statusCode'], $validResponse['raw']);
-        $this->assertSame('contact/?success=1', $validResponse['headers']['location'] ?? null);
+        $this->assertSame('/contact/?success=1', $validResponse['headers']['location'] ?? null);
         $this->assertStringNotContainsString('index.html', $validResponse['headers']['location']);
 
-        // 2. Honeypot non-AJAX submission redirects directly to contact/?success=1
+        // 2. Honeypot non-AJAX submission redirects directly to /contact/?success=1
         $honeypotResponse = $this->postContactProcessorOverHttp([
             'website_url' => 'https://spam.example',
             'lang' => 'en',
         ]);
         $this->assertSame(302, $honeypotResponse['statusCode'], $honeypotResponse['raw']);
-        $this->assertSame('contact/?success=1', $honeypotResponse['headers']['location'] ?? null);
+        $this->assertSame('/contact/?success=1', $honeypotResponse['headers']['location'] ?? null);
         $this->assertStringNotContainsString('index.html', $honeypotResponse['headers']['location']);
     }
 

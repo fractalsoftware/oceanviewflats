@@ -12,7 +12,7 @@ export const PLAYA_SALGUERO_VS_EL_RODADERO_GUIDE: DestinationGuideDefinition = {
 		...IMAGE_DIMENSIONS["1606"].hero,
 	},
 	datePublished: "2026-11-26",
-	dateModified: "2026-11-26",
+	dateModified: "2026-12-12",
 	readingTimeMinutes: 7,
 	relatedProperties: ["1606", "1707"],
 	relatedGuideSlugs: [

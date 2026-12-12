@@ -36,7 +36,7 @@ final class GuestLifecycleFulfillmentService implements GuestLifecycleFulfillmen
         private readonly HostRegistryEmailRendererInterface $hostRegistryRenderer,
         private readonly EmailSenderInterface $emailSender,
         private readonly string $hostNotificationEmail = 'rentals@oceanviewflats.com',
-        private readonly string $publicSiteUrl = 'https://www.oceanviewflats.com',
+        private readonly string $publicSiteUrl = PublicUrlBuilder::DEFAULT_PUBLIC_SITE_URL,
         ?AccessDispatchEmailRendererInterface $accessDispatchRenderer = null,
         ?CondominiumClearanceSyncInterface $clearanceSync = null,
         ?PropertyCredentialsProviderInterface $credentialsProvider = null,
@@ -68,7 +68,7 @@ final class GuestLifecycleFulfillmentService implements GuestLifecycleFulfillmen
             ?? $_ENV['PUBLIC_SITE_URL']
             ?? $_SERVER['PUBLIC_SITE_URL']
             ?? getenv('PUBLIC_SITE_URL')
-            ?: (defined('PUBLIC_SITE_URL') ? constant('PUBLIC_SITE_URL') : 'https://www.oceanviewflats.com')
+            ?: (defined('PUBLIC_SITE_URL') ? constant('PUBLIC_SITE_URL') : PublicUrlBuilder::DEFAULT_PUBLIC_SITE_URL)
         );
 
         /** @var ReservationRepositoryInterface $reservationRepository */

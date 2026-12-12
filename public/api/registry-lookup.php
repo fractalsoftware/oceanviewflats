@@ -15,6 +15,7 @@ require_once __DIR__ . '/utils.php';
 
 use OceanViewFlats\Domain\Reservation\PdoReservationRepository;
 use OceanViewFlats\Domain\Reservation\ReservationStatus;
+use OceanViewFlats\Domain\Support\PublicUrlBuilder;
 
 // Enforce security headers & CORS policy strictly (GET and OPTIONS only)
 enforce_security_headers_and_cors(['GET', 'OPTIONS']);
@@ -105,7 +106,7 @@ if ($reservation->isConcluded()) {
 }
 
 // Build sanitized public stay payload (Principle of Least Privilege: NO credentials, NO pricing, NO notes, NO phone/email)
-$guideUrl = ($lang === 'en' ? 'guide/' : "guide/{$lang}.html") . '?code=' . rawurlencode($reservation->reservationUid);
+$guideUrl = PublicUrlBuilder::relativeGuideUrl($reservation->reservationUid, $lang);
 
 http_response_code(200);
 send_json_response(true, 'Reservation details retrieved successfully.', [

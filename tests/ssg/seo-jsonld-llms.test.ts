@@ -417,7 +417,6 @@ test("#373 Property 1707 & 1606 JSON-LD @graph comply with Google VacationRental
 		propertyId: PropertyId;
 		otherId: PropertyId;
 		descriptionKey: "seoDescription" | "seo1606Description";
-		parkingFeatureKey: "schemaAmenityParking1707" | "schemaAmenityParking1606";
 		signatureAmenityKey: "schemaAmenityWorkspace" | "amRomantic";
 		floorLevel: string;
 		rntLabel: string;
@@ -431,7 +430,6 @@ test("#373 Property 1707 & 1606 JSON-LD @graph comply with Google VacationRental
 			propertyId: "1707",
 			otherId: "1606",
 			descriptionKey: "seoDescription",
-			parkingFeatureKey: "schemaAmenityParking1707",
 			signatureAmenityKey: "schemaAmenityWorkspace",
 			floorLevel: "17",
 			rntLabel: DATA_CONTROLLER.rnt1707,
@@ -445,7 +443,6 @@ test("#373 Property 1707 & 1606 JSON-LD @graph comply with Google VacationRental
 			propertyId: "1606",
 			otherId: "1707",
 			descriptionKey: "seo1606Description",
-			parkingFeatureKey: "schemaAmenityParking1606",
 			signatureAmenityKey: "amRomantic",
 			floorLevel: "16",
 			rntLabel: DATA_CONTROLLER.rnt1606,
@@ -672,8 +669,8 @@ test("#373 Property 1707 & 1606 JSON-LD @graph comply with Google VacationRental
 				`${label} amenityFeature must include 900 Mbps Fiber Wi-Fi`,
 			);
 			assert.ok(
-				amenityNames.includes(t[spec.parkingFeatureKey]),
-				`${label} amenityFeature must include localized private covered Assigned Parking Space (${spec.parkingFeatureKey})`,
+				amenityNames.includes(t.schemaAmenityParking),
+				`${label} amenityFeature must include localized private covered Assigned Parking Space (schemaAmenityParking)`,
 			);
 			const serializedGraph = JSON.stringify(parsed);
 			for (const forbiddenBayPattern of [

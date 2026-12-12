@@ -387,26 +387,35 @@ export const getOceanview1606Path = (
 
 export interface SiteLocaleOption {
 	readonly code: Lang;
+	readonly shortCode: string;
 	readonly label: string;
 }
 
 export const SITE_LOCALE_OPTIONS: readonly SiteLocaleOption[] = [
-	{ code: "en", label: "English" },
-	{ code: "es", label: "Español" },
-	{ code: "fr", label: "Français" },
-	{ code: "it", label: "Italiano" },
-	{ code: "de", label: "Deutsch" },
-	{ code: "ja", label: "日本語" },
+	{ code: "en", shortCode: "EN", label: "English" },
+	{ code: "es", shortCode: "ES", label: "Español" },
+	{ code: "fr", shortCode: "FR", label: "Français" },
+	{ code: "it", shortCode: "IT", label: "Italiano" },
+	{ code: "de", shortCode: "DE", label: "Deutsch" },
+	{ code: "ja", shortCode: "JA", label: "日本語" },
 ] as const;
 
-export const getFooterLocaleHref = (
+export interface LocaleHrefOptions {
+	is404?: boolean;
+	englishHref?: string;
+}
+
+export const getLocaleHref = (
 	targetLang: Lang,
-	options: { is404?: boolean } = {},
+	options: LocaleHrefOptions = {},
 ): string => {
 	if (options.is404) {
 		return targetLang === "en" ? "/404.html" : `/404/${targetLang}.html`;
 	}
-	return targetLang === "en" ? "./" : `${targetLang}.html`;
+	if (targetLang === "en") {
+		return options.englishHref ?? "./";
+	}
+	return `${targetLang}.html`;
 };
 
 export interface HomeFaqItemConfig {
@@ -552,7 +561,7 @@ export interface HomeComparisonRowConfig {
 		| "homeCompare1707CleaningFee"
 		| "homeCompare1707MinStay"
 		| "homeCompare1707Beds"
-		| "homeCompare1707Parking";
+		| "homeCompareParking";
 	val1606Key:
 		| "homeCompare1606Floor"
 		| "rnt1606"
@@ -561,7 +570,7 @@ export interface HomeComparisonRowConfig {
 		| "homeCompare1606CleaningFee"
 		| "homeCompare1606MinStay"
 		| "homeCompare1606Beds"
-		| "homeCompare1606Parking";
+		| "homeCompareParking";
 	isLiveRate?: boolean;
 	note1707Key?: "homeCompare1707RateNote";
 	note1606Key?: "homeCompare1606RateNote";
@@ -617,8 +626,8 @@ export const HOME_PROPERTY_COMPARISON_ROWS: readonly HomeComparisonRowConfig[] =
 		{
 			id: "parking",
 			labelKey: "homeCompareRowParking",
-			val1707Key: "homeCompare1707Parking",
-			val1606Key: "homeCompare1606Parking",
+			val1707Key: "homeCompareParking",
+			val1606Key: "homeCompareParking",
 		},
 	];
 

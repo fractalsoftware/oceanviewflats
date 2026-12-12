@@ -112,7 +112,7 @@ export interface IndexablePageConfig extends BasePageConfig {
 
 export interface NoIndexPageConfig extends BasePageConfig {
 	noIndex: true;
-	lastmod?: string;
+	lastmod?: never;
 }
 
 export type PageConfig = IndexablePageConfig | NoIndexPageConfig;
@@ -402,7 +402,7 @@ export const pages: PageConfig[] = [
 	{
 		id: "home",
 		path: "",
-		lastmod: "2026-11-27",
+		lastmod: "2026-12-12",
 		component: Home,
 		filename: (lang: Lang) => (lang === "en" ? "index.html" : `${lang}.html`),
 		seoTitle: (t: any) => t.seoHomeTitle,
@@ -420,7 +420,7 @@ export const pages: PageConfig[] = [
 	{
 		id: "Oceanview1707",
 		path: "Oceanview1707",
-		lastmod: "2026-11-26",
+		lastmod: "2026-12-12",
 		component: Oceanview1707,
 		filename: (lang: Lang) =>
 			lang === "en" ? "Oceanview1707/index.html" : `Oceanview1707/${lang}.html`,
@@ -439,7 +439,7 @@ export const pages: PageConfig[] = [
 	{
 		id: "Oceanview1606",
 		path: "Oceanview1606",
-		lastmod: "2026-11-26",
+		lastmod: "2026-12-12",
 		component: Oceanview1606,
 		filename: (lang: Lang) =>
 			lang === "en" ? "Oceanview1606/index.html" : `Oceanview1606/${lang}.html`,

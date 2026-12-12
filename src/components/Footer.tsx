@@ -4,7 +4,7 @@ import {
 	getContactPagePath,
 	getDestinationGuidePath,
 	getDestinationGuidesHubPath,
-	getFooterLocaleHref,
+	getLocaleHref,
 	getPrivacyPolicyPath,
 	getPropertyPagePath,
 	SITE_LOCALE_OPTIONS,
@@ -154,7 +154,7 @@ export const Footer = ({
 						{SITE_LOCALE_OPTIONS.map((locale) => (
 							<li key={locale.code}>
 								<a
-									href={getFooterLocaleHref(locale.code, { is404 })}
+									href={getLocaleHref(locale.code, { is404 })}
 									hrefLang={locale.code}
 									lang={locale.code}
 									data-lang-target={locale.code}

@@ -119,4 +119,26 @@ final class PublicUrlBuilderTest extends TestCase
         $url = $custom->buildGuideUrl('es', 'test-code');
         $this->assertSame('http://localhost:8080/guide/es.html?code=test-code', $url);
     }
+
+    public function testDefaultPublicSiteUrlConstantMatchesCanonicalWwwDomain(): void
+    {
+        $this->assertSame('https://www.oceanviewflats.com', PublicUrlBuilder::DEFAULT_PUBLIC_SITE_URL);
+    }
+
+    public function testRelativeGuideUrlBuildsCanonicalPathsForAllSupportedLocales(): void
+    {
+        $this->assertSame('guide/?code=res-101', PublicUrlBuilder::relativeGuideUrl('res-101', 'en'));
+        $this->assertSame('guide/?code=res-101', PublicUrlBuilder::relativeGuideUrl('res-101'));
+        $this->assertSame('guide/?code=res-101', PublicUrlBuilder::relativeGuideUrl('res-101', ''));
+        $this->assertSame('guide/?code=res-101', PublicUrlBuilder::relativeGuideUrl('res-101', 'pt'));
+
+        foreach (['es', 'fr', 'it', 'de', 'ja'] as $lang) {
+            $url = PublicUrlBuilder::relativeGuideUrl("res-{$lang}", $lang);
+            $this->assertSame("guide/{$lang}.html?code=res-{$lang}", $url);
+        }
+
+        $this->assertSame('guide/?code=res%20with%20spaces', PublicUrlBuilder::relativeGuideUrl(' res with spaces ', 'EN'));
+        $this->assertSame('guide/', PublicUrlBuilder::relativeGuideUrl('', 'en'));
+        $this->assertSame('guide/es.html', PublicUrlBuilder::relativeGuideUrl('', 'es'));
+    }
 }
