@@ -42,13 +42,12 @@ export type {
 
 const MAP_URL = BUILDING_MAP_URL;
 const PHONE_E164 = DATA_CONTROLLER.phoneHref.replace(/^tel:/, "");
-const CHECKIN_TIME = "15:00";
-const CHECKOUT_TIME = "11:00";
+const CHECKIN_TIME = "15:00:00-05:00";
+const CHECKOUT_TIME = "11:00:00-05:00";
 
 interface PropertySchemaSpec {
 	pagePath: "Oceanview1707" | "Oceanview1606";
 	name: string;
-	rntDigits: string;
 	rntLabel: string;
 	floorLevel: string;
 	titleKey: "seoTitle" | "seo1606Title";
@@ -67,7 +66,6 @@ const PROPERTY_SCHEMA_SPECS: Record<PropertyId, PropertySchemaSpec> = {
 	"1707": {
 		pagePath: "Oceanview1707",
 		name: "OceanViewFlats 1707",
-		rntDigits: "268781",
 		rntLabel: DATA_CONTROLLER.rnt1707,
 		floorLevel: "17",
 		titleKey: "seoTitle",
@@ -82,7 +80,6 @@ const PROPERTY_SCHEMA_SPECS: Record<PropertyId, PropertySchemaSpec> = {
 	"1606": {
 		pagePath: "Oceanview1606",
 		name: "OceanViewFlats 1606",
-		rntDigits: "270413",
 		rntLabel: DATA_CONTROLLER.rnt1606,
 		floorLevel: "16",
 		titleKey: "seo1606Title",
@@ -294,6 +291,21 @@ const buildBreadcrumbList = (
 	})),
 });
 
+const buildPropertyWebPageNode = (
+	normalizedBase: string,
+	propertyId: PropertyId,
+	lang: Lang,
+) => {
+	const spec = PROPERTY_SCHEMA_SPECS[propertyId];
+	const propertyUrl = getCanonicalUrl(normalizedBase, spec.pagePath, lang);
+	return {
+		"@type": "WebPage",
+		"@id": `${propertyUrl}#webpage`,
+		name: spec.name,
+		url: propertyUrl,
+	};
+};
+
 export const buildHomeStructuredData = (
 	t: TranslationDict,
 	lang: Lang,
@@ -303,8 +315,6 @@ export const buildHomeStructuredData = (
 	const normalizedBase = normalizeBaseUrl(baseUrl);
 	const homeUrl = getCanonicalUrl(normalizedBase, "", lang);
 	const contactUrl = getCanonicalUrl(normalizedBase, "contact", lang);
-	const url1707 = getCanonicalUrl(normalizedBase, "Oceanview1707", lang);
-	const url1606 = getCanonicalUrl(normalizedBase, "Oceanview1606", lang);
 	const businessSameAsUrls = getBusinessSameAsUrls();
 
 	return JSON.stringify({
@@ -334,6 +344,26 @@ export const buildHomeStructuredData = (
 				about: {
 					"@id": `${normalizedBase}/#business`,
 				},
+				mainEntity: {
+					"@id": `${homeUrl}#properties`,
+				},
+			},
+			{
+				"@type": "ItemList",
+				"@id": `${homeUrl}#properties`,
+				numberOfItems: 2,
+				itemListElement: [
+					{
+						"@type": "ListItem",
+						position: 1,
+						item: buildPropertyWebPageNode(normalizedBase, "1707", lang),
+					},
+					{
+						"@type": "ListItem",
+						position: 2,
+						item: buildPropertyWebPageNode(normalizedBase, "1606", lang),
+					},
+				],
 			},
 			{
 				"@type": "LodgingBusiness",
@@ -362,20 +392,6 @@ export const buildHomeStructuredData = (
 					"@id": `${normalizedBase}/#host`,
 				},
 				contactPoint: buildContactPoints(contactUrl),
-				department: [
-					{
-						"@type": "VacationRental",
-						"@id": `${normalizedBase}/Oceanview1707/#rental`,
-						name: "OceanViewFlats 1707",
-						url: url1707,
-					},
-					{
-						"@type": "VacationRental",
-						"@id": `${normalizedBase}/Oceanview1606/#rental`,
-						name: "OceanViewFlats 1606",
-						url: url1606,
-					},
-				],
 			},
 			buildHostPersonNode(t, lang, normalizedBase),
 			{
@@ -420,63 +436,72 @@ export const buildPropertyStructuredData = (
 	const parkingFeatureName = t[spec.parkingFeatureKey];
 	const guestBedroomBeds = spec.guestBedroomBeds;
 
-	const containsPlace = [
-		{
-			"@type": "Room",
-			name: t.schemaMasterBedroom,
-			additionalType: "http://schema.googleapis.com/BedRoom",
-			occupancy: { "@type": "QuantitativeValue", maxValue: 2, value: 2 },
-			numberOfBedrooms: 1,
-			numberOfBathroomsTotal: 1,
-			bed: [{ "@type": "BedDetails", typeOfBed: "Queen", numberOfBeds: 1 }],
-			amenityFeature: [
-				{
-					"@type": "LocationFeatureSpecification",
-					name: t.amAC,
-					value: true,
-				},
-				{
-					"@type": "LocationFeatureSpecification",
-					name: "TV",
-					value: true,
-				},
-			],
+	const containsPlace = {
+		"@type": "Accommodation",
+		additionalType: "EntirePlace",
+		occupancy: {
+			"@type": "QuantitativeValue",
+			value: 6,
+			maxValue: 6,
 		},
-		{
-			"@type": "Room",
-			name: t.schemaGuestBedroom,
-			additionalType: "http://schema.googleapis.com/BedRoom",
-			occupancy: { "@type": "QuantitativeValue", maxValue: 2, value: 2 },
-			numberOfBedrooms: 1,
-			numberOfBathroomsTotal: 1,
-			bed: guestBedroomBeds,
-			amenityFeature: [
-				{
-					"@type": "LocationFeatureSpecification",
-					name: t.amAC,
-					value: true,
-				},
-			],
-		},
-		{
-			"@type": "Room",
-			name: t.schemaLivingRoom,
-			occupancy: { "@type": "QuantitativeValue", maxValue: 2, value: 2 },
-			bed: [{ "@type": "BedDetails", typeOfBed: "SofaBed", numberOfBeds: 1 }],
-			amenityFeature: [
-				{
-					"@type": "LocationFeatureSpecification",
-					name: t.amAC,
-					value: true,
-				},
-				{
-					"@type": "LocationFeatureSpecification",
-					name: t.amOcean,
-					value: true,
-				},
-			],
-		},
-	];
+		numberOfBedrooms: 2,
+		numberOfBathroomsTotal: 2,
+		numberOfRooms: 3,
+		petsAllowed: false,
+		bed: [
+			{ "@type": "BedDetails", typeOfBed: "Queen", numberOfBeds: 1 },
+			...guestBedroomBeds,
+			{ "@type": "BedDetails", typeOfBed: "SofaBed", numberOfBeds: 1 },
+		],
+		amenityFeature: [
+			{ "@type": "LocationFeatureSpecification", name: "wifi", value: true },
+			{ "@type": "LocationFeatureSpecification", name: "ac", value: true },
+			{ "@type": "LocationFeatureSpecification", name: "pool", value: true },
+			{ "@type": "LocationFeatureSpecification", name: "kitchen", value: true },
+			{
+				"@type": "LocationFeatureSpecification",
+				name: "beachAccess",
+				value: true,
+			},
+			{ "@type": "LocationFeatureSpecification", name: "balcony", value: true },
+			{
+				"@type": "LocationFeatureSpecification",
+				name: "washerDryer",
+				value: true,
+			},
+			{ "@type": "LocationFeatureSpecification", name: "tv", value: true },
+			{
+				"@type": "LocationFeatureSpecification",
+				name: "selfCheckinCheckout",
+				value: true,
+			},
+			{
+				"@type": "LocationFeatureSpecification",
+				name: "petsAllowed",
+				value: false,
+			},
+			{
+				"@type": "LocationFeatureSpecification",
+				name: "internetType",
+				value: "Free",
+			},
+			{
+				"@type": "LocationFeatureSpecification",
+				name: "parkingType",
+				value: "Free",
+			},
+			{
+				"@type": "LocationFeatureSpecification",
+				name: "poolType",
+				value: "Outdoor",
+			},
+			{
+				"@type": "LocationFeatureSpecification",
+				name: "licenseNum",
+				value: spec.rntLabel,
+			},
+		],
+	};
 
 	const amenityFeature = [
 		{
@@ -590,6 +615,7 @@ export const buildPropertyStructuredData = (
 			]),
 			{
 				"@type": "VacationRental",
+				additionalType: "Apartment",
 				"@id": rentalId,
 				url: pageUrl,
 				mainEntityOfPage: {
@@ -598,20 +624,7 @@ export const buildPropertyStructuredData = (
 				name: spec.name,
 				alternateName: propertyDisplayName,
 				description: pageDescription,
-				identifier: [
-					{
-						"@type": "PropertyValue",
-						name: "Registro Nacional de Turismo (RNT)",
-						propertyID: "RNT",
-						value: spec.rntDigits,
-					},
-					{
-						"@type": "PropertyValue",
-						name: "OceanViewFlats Property ID",
-						propertyID: "OVF",
-						value: propertyId,
-					},
-				],
+				identifier: `ovf-${propertyId}`,
 				license: `Registro Nacional de Turismo ${spec.rntLabel}`,
 				floorLevel: spec.floorLevel,
 				checkinTime: CHECKIN_TIME,
@@ -637,14 +650,6 @@ export const buildPropertyStructuredData = (
 				image: getPropertySchemaImages(propertyId).map(
 					(img) => `${normalizedBase}/${img}`,
 				),
-				numberOfBedrooms: 2,
-				numberOfBathroomsTotal: 2,
-				numberOfRooms: 3,
-				occupancy: {
-					"@type": "QuantitativeValue",
-					maxValue: 6,
-					value: 6,
-				},
 				containsPlace,
 				amenityFeature,
 				petsAllowed: false,
@@ -914,15 +919,16 @@ export const buildDestinationGuideStructuredData = (
 		tokens,
 	);
 
-	const relatedRentalNodes = guide.relatedProperties.map((propertyId) => {
+	const relatedPropertyAboutRefs = guide.relatedProperties.map((propertyId) => {
 		const spec = PROPERTY_SCHEMA_SPECS[propertyId];
 		return {
-			"@type": "VacationRental",
 			"@id": `${normalizedBase}/${spec.pagePath}/#rental`,
-			name: spec.name,
-			url: getCanonicalUrl(normalizedBase, spec.pagePath, lang),
 		};
 	});
+
+	const relatedPropertyWebPageNodes = guide.relatedProperties.map(
+		(propertyId) => buildPropertyWebPageNode(normalizedBase, propertyId, lang),
+	);
 
 	const graph: Record<string, unknown>[] = [
 		{
@@ -980,11 +986,9 @@ export const buildDestinationGuideStructuredData = (
 				{
 					"@id": `${normalizedBase}/#business`,
 				},
-				...relatedRentalNodes.map((rental) => ({
-					"@id": rental["@id"],
-				})),
+				...relatedPropertyAboutRefs,
 			],
-			mentions: relatedRentalNodes,
+			mentions: relatedPropertyWebPageNodes,
 		},
 		buildHostPersonNode(t, lang, normalizedBase),
 	];
