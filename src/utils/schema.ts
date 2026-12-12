@@ -930,15 +930,25 @@ export const buildDestinationGuideStructuredData = (
 		tokens,
 	);
 
-	const relatedRentalNodes = guide.relatedProperties.map((propertyId) => {
+	const relatedPropertyAboutRefs = guide.relatedProperties.map((propertyId) => {
 		const spec = PROPERTY_SCHEMA_SPECS[propertyId];
 		return {
-			"@type": "VacationRental",
 			"@id": `${normalizedBase}/${spec.pagePath}/#rental`,
-			name: spec.name,
-			url: getCanonicalUrl(normalizedBase, spec.pagePath, lang),
 		};
 	});
+
+	const relatedPropertyWebPageNodes = guide.relatedProperties.map(
+		(propertyId) => {
+			const spec = PROPERTY_SCHEMA_SPECS[propertyId];
+			const propertyUrl = getCanonicalUrl(normalizedBase, spec.pagePath, lang);
+			return {
+				"@type": "WebPage",
+				"@id": `${propertyUrl}#webpage`,
+				name: spec.name,
+				url: propertyUrl,
+			};
+		},
+	);
 
 	const graph: Record<string, unknown>[] = [
 		{
@@ -996,11 +1006,9 @@ export const buildDestinationGuideStructuredData = (
 				{
 					"@id": `${normalizedBase}/#business`,
 				},
-				...relatedRentalNodes.map((rental) => ({
-					"@id": rental["@id"],
-				})),
+				...relatedPropertyAboutRefs,
 			],
-			mentions: relatedRentalNodes,
+			mentions: relatedPropertyWebPageNodes,
 		},
 		buildHostPersonNode(t, lang, normalizedBase),
 	];
