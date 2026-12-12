@@ -204,38 +204,38 @@
 	}
 	function syncLanguageSwitcherQuery(queryString, options = {}) {
 		if (!queryString || typeof document === "undefined") return;
-		const langToggleGroup = document.getElementById("lang-toggle-group");
-		if (
-			!langToggleGroup ||
-			typeof langToggleGroup.querySelectorAll !== "function"
-		) {
-			return;
-		}
+		const switcherIds = ["lang-toggle-group", "footer-lang-switcher"];
 		const normalizedQuery = queryString.startsWith("?")
 			? queryString
 			: `?${queryString}`;
-		const langLinks = langToggleGroup.querySelectorAll("a");
-		langLinks.forEach((node) => {
-			const link = node;
-			const rawHref = link.getAttribute("href") || link.href || "";
-			if (
-				!rawHref ||
-				/^\s*(?:javascript|data|vbscript):/i.test(rawHref) ||
-				rawHref.startsWith("//")
-			) {
-				return;
+		for (const id of switcherIds) {
+			const container = document.getElementById(id);
+			if (!container || typeof container.querySelectorAll !== "function") {
+				continue;
 			}
-			if (!options.replaceExisting && rawHref.includes("?")) {
-				return;
-			}
-			const baseHref = rawHref.split("?")[0];
-			if (!baseHref) return;
-			const nextHref = `${baseHref}${normalizedQuery}`;
-			link.setAttribute("href", nextHref);
-			if ("href" in link) {
-				link.href = nextHref;
-			}
-		});
+			const langLinks = container.querySelectorAll("a");
+			langLinks.forEach((node) => {
+				const link = node;
+				const rawHref = link.getAttribute("href") || link.href || "";
+				if (
+					!rawHref ||
+					/^\s*(?:javascript|data|vbscript):/i.test(rawHref) ||
+					rawHref.startsWith("//")
+				) {
+					return;
+				}
+				if (!options.replaceExisting && rawHref.includes("?")) {
+					return;
+				}
+				const baseHref = rawHref.split("?")[0];
+				if (!baseHref) return;
+				const nextHref = `${baseHref}${normalizedQuery}`;
+				link.setAttribute("href", nextHref);
+				if ("href" in link) {
+					link.href = nextHref;
+				}
+			});
+		}
 	}
 
 	// src/client/telemetry.ts
@@ -407,59 +407,67 @@
 			localStorage.setItem("lang-pref", currentLang);
 		}
 		const langToggleGroup = document.getElementById("lang-toggle-group");
-		if (!langToggleGroup) return;
-		const langToggle = document.getElementById("lang-toggle");
-		const langLinks = langToggleGroup.querySelectorAll("a");
+		const footerLangSwitcher = document.getElementById("footer-lang-switcher");
+		if (!langToggleGroup && !footerLangSwitcher) return;
 		const searchParams = window.location?.search ? window.location.search : "";
 		if (searchParams) {
 			syncLanguageSwitcherQuery(searchParams, { replaceExisting: false });
 		}
-		langLinks.forEach((link) => {
-			link.addEventListener("click", () => {
-				const dataLangTarget =
-					typeof link.getAttribute === "function"
-						? link.getAttribute("data-lang-target") ||
-							link.getAttribute("data-lang")
-						: null;
-				const href =
-					typeof link.getAttribute === "function"
-						? link.getAttribute("href") || ""
-						: "";
-				let clickedLang = "en";
-				if (dataLangTarget) {
-					clickedLang = dataLangTarget;
-				} else if (
-					href.includes(".html") &&
-					!href.includes("index.html") &&
-					!href.includes("404.html")
-				) {
-					clickedLang =
-						href.split("?")[0].replace(".html", "").split("/").pop() || "en";
-				}
-				if (typeof localStorage !== "undefined") {
-					localStorage.setItem("lang-pref", clickedLang);
-				}
-				const analytics = getAnalyticsFacade();
-				if (analytics) {
-					const fromLang =
-						(typeof analytics.getContext === "function" &&
-							analytics.getContext().lang) ||
-						readPageConfig().lang ||
-						currentLang ||
-						"en";
-					if (typeof analytics.setLanguageAcquisition === "function") {
-						analytics.setLanguageAcquisition("manual_switched");
+		const switcherContainers = [langToggleGroup, footerLangSwitcher].filter(
+			(container) =>
+				Boolean(container && typeof container.querySelectorAll === "function"),
+		);
+		for (const container of switcherContainers) {
+			const langLinks = container.querySelectorAll("a");
+			langLinks.forEach((link) => {
+				link.addEventListener("click", () => {
+					const dataLangTarget =
+						typeof link.getAttribute === "function"
+							? link.getAttribute("data-lang-target") ||
+								link.getAttribute("data-lang")
+							: null;
+					const href =
+						typeof link.getAttribute === "function"
+							? link.getAttribute("href") || ""
+							: "";
+					let clickedLang = "en";
+					if (dataLangTarget) {
+						clickedLang = dataLangTarget;
+					} else if (
+						href.includes(".html") &&
+						!href.includes("index.html") &&
+						!href.includes("404.html")
+					) {
+						clickedLang =
+							href.split("?")[0].replace(".html", "").split("/").pop() || "en";
 					}
-					if (clickedLang && clickedLang !== fromLang) {
-						trackAnalyticsEvent(
-							"Language",
-							"Manual Switch",
-							`${fromLang}->${clickedLang}`,
-						);
+					if (typeof localStorage !== "undefined") {
+						localStorage.setItem("lang-pref", clickedLang);
 					}
-				}
+					const analytics = getAnalyticsFacade();
+					if (analytics) {
+						const fromLang =
+							(typeof analytics.getContext === "function" &&
+								analytics.getContext().lang) ||
+							readPageConfig().lang ||
+							currentLang ||
+							"en";
+						if (clickedLang && clickedLang !== fromLang) {
+							if (typeof analytics.setLanguageAcquisition === "function") {
+								analytics.setLanguageAcquisition("manual_switched");
+							}
+							trackAnalyticsEvent(
+								"Language",
+								"Manual Switch",
+								`${fromLang}->${clickedLang}`,
+							);
+						}
+					}
+				});
 			});
-		});
+		}
+		if (!langToggleGroup) return;
+		const langToggle = document.getElementById("lang-toggle");
 		const dropdownMenu =
 			document.getElementById("lang-dropdown") ||
 			(typeof langToggleGroup.querySelector === "function"

@@ -486,10 +486,26 @@ test("#336 Shared chrome across all 6 locales and depths removes public Guest Re
 			);
 
 			const footerLinks = footerHtml.match(/<a\b[^>]*>/g) || [];
+			const footerLocaleLinks = footerLinks.filter((anchor) =>
+				anchor.includes("data-lang-target="),
+			);
+			const footerNavLinks = footerLinks.filter(
+				(anchor) => !anchor.includes("data-lang-target="),
+			);
+			assert.equal(
+				footerNavLinks.length,
+				10,
+				`${page.file} 3-column footer must contain exactly 10 navigation/badge links (2 Properties + 5 Guides + Contact + Privacy + FractalSoftware badge)`,
+			);
+			assert.equal(
+				footerLocaleLinks.length,
+				6,
+				`${page.file} footer must contain all 6 locale switcher links`,
+			);
 			assert.equal(
 				footerLinks.length,
-				10,
-				`${page.file} 3-column footer must contain exactly 10 links (2 Properties + 5 Guides + Contact + Privacy + FractalSoftware badge)`,
+				16,
+				`${page.file} footer must contain exactly 16 links total (10 nav/badge + 6 locale switcher)`,
 			);
 			for (const footerAnchor of footerLinks) {
 				assert.ok(
@@ -498,15 +514,31 @@ test("#336 Shared chrome across all 6 locales and depths removes public Guest Re
 				);
 			}
 
-			// Footer aria-current="page" assertions
-			const footerCurrentLinks = footerLinks.filter((anchor) =>
+			// Footer locale switcher active aria-current="page" assertion
+			const footerLocaleCurrentLinks = footerLocaleLinks.filter((anchor) =>
+				anchor.includes('aria-current="page"'),
+			);
+			assert.equal(
+				footerLocaleCurrentLinks.length,
+				1,
+				`${page.file} footer locale switcher must emit exactly one aria-current="page" link`,
+			);
+			assert.ok(
+				footerLocaleCurrentLinks[0].includes(
+					`data-lang-target="${locale.code}"`,
+				),
+				`${page.file} footer locale switcher aria-current="page" must match active locale ${locale.code}`,
+			);
+
+			// Footer navigation aria-current="page" assertions
+			const footerCurrentLinks = footerNavLinks.filter((anchor) =>
 				anchor.includes('aria-current="page"'),
 			);
 			if (page.activeFooterId) {
 				assert.equal(
 					footerCurrentLinks.length,
 					1,
-					`${page.file} footer must emit exactly one aria-current="page" link`,
+					`${page.file} footer must emit exactly one aria-current="page" navigation link`,
 				);
 				assert.ok(
 					footerCurrentLinks[0].includes(`id="${page.activeFooterId}"`),
@@ -528,7 +560,7 @@ test("#336 Shared chrome across all 6 locales and depths removes public Guest Re
 				assert.equal(
 					footerCurrentLinks.length,
 					0,
-					`${page.file} footer should have no aria-current="page" when current page is not a footer link`,
+					`${page.file} footer should have no aria-current="page" navigation link when current page is not a footer link`,
 				);
 			}
 

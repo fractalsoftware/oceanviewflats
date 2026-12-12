@@ -233,6 +233,18 @@ footer a[aria-current="page"] {
 	padding-inline-start: 0.625rem;
 }
 
+#footer-lang-switcher a[aria-current="page"] {
+	color: var(--color-pure-white);
+	background-color: var(--color-slate-ink);
+	border-color: var(--color-coral-horizon);
+	border-inline-start-width: 1px;
+	padding-inline: 0.75rem;
+	font-weight: 700;
+	text-decoration-line: underline;
+	text-decoration-thickness: 2px;
+	text-underline-offset: 4px;
+}
+
 #mobile-nav-drawer a[aria-current="page"],
 #mobile-nav-drawer a[data-active="true"] {
 	background-color: var(--color-coral-wash);
@@ -244,6 +256,10 @@ footer a[aria-current="page"] {
 @media (forced-colors: active) {
 	footer a[aria-current="page"] {
 		border-inline-start-color: LinkText;
+	}
+
+	#footer-lang-switcher a[aria-current="page"] {
+		border-color: LinkText;
 	}
 
 	#navbar #nav-logo[aria-current="page"]::after,
