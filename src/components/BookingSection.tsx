@@ -218,7 +218,7 @@ export const BookingSection = ({
 										id="booking-guest-name"
 										required
 										className={`w-full p-3 rounded-xl border ${theme.bookingFormInput} text-sm focus:outline-none`}
-										placeholder="John Doe"
+										placeholder={t.dbPlaceholderName}
 									/>
 								</div>
 
@@ -235,7 +235,7 @@ export const BookingSection = ({
 											id="booking-guest-email"
 											required
 											className={`w-full p-3 rounded-xl border ${theme.bookingFormInput} text-sm focus:outline-none`}
-											placeholder="john@example.com"
+											placeholder={t.dbPlaceholderEmail}
 										/>
 									</div>
 									<div>
