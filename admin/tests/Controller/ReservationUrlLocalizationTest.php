@@ -46,7 +46,6 @@ final class ReservationUrlLocalizationTest extends TestCase
             quoteEngine: $quoteEngine,
             emailSender: $emailSender,
             lifecycleService: $lifecycleService,
-            publicSiteUrl: 'https://oceanviewflats.com',
             paymentGateway: null,
             cancellationEmailRenderer: null,
             pdo: $this->pdo
@@ -64,18 +63,18 @@ final class ReservationUrlLocalizationTest extends TestCase
         $htmlEn = $this->controller->showRegistry($reqEn, $session)->getBody();
 
         $this->assertStringContainsString(
-            'https://oceanviewflats.com/registry/index.html?property=1606&amp;check_in=2026-10-10&amp;check_out=2026-10-15&amp;code=res-en',
+            'https://www.oceanviewflats.com/registry/?property=1606&amp;check_in=2026-10-10&amp;check_out=2026-10-15&amp;code=res-en',
             $htmlEn,
-            'English registry URL must point to /registry/index.html with params and no lang query'
+            'English registry URL must point to canonical www /registry/ with params and no lang query'
         );
         $this->assertStringContainsString(
-            'https://oceanviewflats.com/guide/index.html?code=res-en',
+            'https://www.oceanviewflats.com/guide/?code=res-en',
             $htmlEn,
-            'English guide URL must point to /guide/index.html?code=res-en'
+            'English guide URL must point to canonical www /guide/?code=res-en'
         );
         $this->assertStringNotContainsString('lang=en', $htmlEn);
-        $this->assertStringNotContainsString('/registry/?', $htmlEn);
-        $this->assertStringNotContainsString('/guide/?', $htmlEn);
+        $this->assertStringNotContainsString('/index.html', $htmlEn);
+        $this->assertStringNotContainsString('https://oceanviewflats.com/', $htmlEn);
 
         // 2. Spanish reservation (res-es)
         $reqEs = (new Request('GET', '/reservations/res-es/registry', server: ['HTTP_HX_REQUEST' => 'true']))
@@ -83,16 +82,18 @@ final class ReservationUrlLocalizationTest extends TestCase
         $htmlEs = $this->controller->showRegistry($reqEs, $session)->getBody();
 
         $this->assertStringContainsString(
-            'https://oceanviewflats.com/registry/es.html?property=1707&amp;check_in=2026-11-01&amp;check_out=2026-11-05&amp;code=res-es',
+            'https://www.oceanviewflats.com/registry/es.html?property=1707&amp;check_in=2026-11-01&amp;check_out=2026-11-05&amp;code=res-es',
             $htmlEs,
-            'Spanish registry URL must point to /registry/es.html with params and no lang query'
+            'Spanish registry URL must point to canonical www /registry/es.html with params and no lang query'
         );
         $this->assertStringContainsString(
-            'https://oceanviewflats.com/guide/es.html?code=res-es',
+            'https://www.oceanviewflats.com/guide/es.html?code=res-es',
             $htmlEs,
-            'Spanish guide URL must point to /guide/es.html?code=res-es'
+            'Spanish guide URL must point to canonical www /guide/es.html?code=res-es'
         );
         $this->assertStringNotContainsString('lang=es', $htmlEs);
+        $this->assertStringNotContainsString('/index.html', $htmlEs);
+        $this->assertStringNotContainsString('https://oceanviewflats.com/', $htmlEs);
         $this->assertStringNotContainsString('/registry/?', $htmlEs);
         $this->assertStringNotContainsString('/guide/?', $htmlEs);
     }
@@ -105,13 +106,17 @@ final class ReservationUrlLocalizationTest extends TestCase
         $reqEn = (new Request('GET', '/reservations/res-en', server: ['HTTP_HX_REQUEST' => 'true', 'HTTP_HX_TARGET' => 'drawer-container']))
             ->withAttribute('uid', 'res-en');
         $htmlEn = $this->controller->show($reqEn, $session)->getBody();
-        $this->assertStringContainsString('https://oceanviewflats.com/guide/index.html?code=res-en', $htmlEn);
+        $this->assertStringContainsString('https://www.oceanviewflats.com/guide/?code=res-en', $htmlEn);
+        $this->assertStringNotContainsString('/index.html', $htmlEn);
+        $this->assertStringNotContainsString('https://oceanviewflats.com/', $htmlEn);
 
         // Spanish reservation drawer
         $reqEs = (new Request('GET', '/reservations/res-es', server: ['HTTP_HX_REQUEST' => 'true', 'HTTP_HX_TARGET' => 'drawer-container']))
             ->withAttribute('uid', 'res-es');
         $htmlEs = $this->controller->show($reqEs, $session)->getBody();
-        $this->assertStringContainsString('https://oceanviewflats.com/guide/es.html?code=res-es', $htmlEs);
+        $this->assertStringContainsString('https://www.oceanviewflats.com/guide/es.html?code=res-es', $htmlEs);
+        $this->assertStringNotContainsString('/index.html', $htmlEs);
+        $this->assertStringNotContainsString('https://oceanviewflats.com/', $htmlEs);
     }
 
     public function testAirbnbChatDispatchUsesStaticLocalizedPageRoutes(): void
@@ -124,10 +129,11 @@ final class ReservationUrlLocalizationTest extends TestCase
         $htmlStage1 = $this->controller->show($reqStage1, $session)->getBody();
 
         // data-text-es must contain Spanish static registry URL
-        $this->assertStringContainsString('https://oceanviewflats.com/registry/es.html?code=res-abnb-pending', $htmlStage1);
-        // data-text-en must contain English static registry URL
-        $this->assertStringContainsString('https://oceanviewflats.com/registry/index.html?code=res-abnb-pending', $htmlStage1);
-        $this->assertStringNotContainsString('/registry/?code=', $htmlStage1);
+        $this->assertStringContainsString('https://www.oceanviewflats.com/registry/es.html?code=res-abnb-pending', $htmlStage1);
+        // data-text-en must contain English canonical trailing-slash registry URL
+        $this->assertStringContainsString('https://www.oceanviewflats.com/registry/?code=res-abnb-pending', $htmlStage1);
+        $this->assertStringNotContainsString('/index.html', $htmlStage1);
+        $this->assertStringNotContainsString('https://oceanviewflats.com/', $htmlStage1);
 
         // Stage 2 (completed registry)
         $reqStage2 = (new Request('GET', '/reservations/res-abnb-complete', server: ['HTTP_HX_REQUEST' => 'true', 'HTTP_HX_TARGET' => 'drawer-container']))
@@ -135,10 +141,11 @@ final class ReservationUrlLocalizationTest extends TestCase
         $htmlStage2 = $this->controller->show($reqStage2, $session)->getBody();
 
         // data-text-es must contain Spanish static guide URL
-        $this->assertStringContainsString('https://oceanviewflats.com/guide/es.html?code=res-abnb-complete', $htmlStage2);
-        // data-text-en must contain English static guide URL
-        $this->assertStringContainsString('https://oceanviewflats.com/guide/index.html?code=res-abnb-complete', $htmlStage2);
-        $this->assertStringNotContainsString('/guide/?code=', $htmlStage2);
+        $this->assertStringContainsString('https://www.oceanviewflats.com/guide/es.html?code=res-abnb-complete', $htmlStage2);
+        // data-text-en must contain English canonical trailing-slash guide URL
+        $this->assertStringContainsString('https://www.oceanviewflats.com/guide/?code=res-abnb-complete', $htmlStage2);
+        $this->assertStringNotContainsString('/index.html', $htmlStage2);
+        $this->assertStringNotContainsString('https://oceanviewflats.com/', $htmlStage2);
     }
 
     private function seedTestData(): void

@@ -408,4 +408,32 @@ final class AdminAppTest extends TestCase
         $injectedFulfillment = $controllerRef->getProperty('bookingFulfillment')->getValue($controller);
         $this->assertSame($mockFulfillment, $injectedFulfillment);
     }
+
+    public function testKernelDefaultsPublicSiteUrlToCanonicalWwwDomain(): void
+    {
+        $prevEnv = getenv('PUBLIC_SITE_URL');
+        putenv('PUBLIC_SITE_URL');
+
+        try {
+            $app = AdminApp::createDefault($this->pdo);
+
+            $appRef = new ReflectionClass($app);
+            $router = $appRef->getProperty('router')->getValue($app);
+            $routerRef = new ReflectionClass($router);
+            /** @var array<string, array<string, array{0: object, 1: string}>> $staticRoutes */
+            $staticRoutes = $routerRef->getProperty('staticRoutes')->getValue($router);
+            $reservationController = $staticRoutes['GET']['/reservations'][0];
+            $dashboardController = $staticRoutes['GET']['/'][0];
+
+            $resRef = new ReflectionClass($reservationController);
+            $this->assertSame('https://www.oceanviewflats.com', $resRef->getProperty('publicSiteUrl')->getValue($reservationController));
+
+            $dashRef = new ReflectionClass($dashboardController);
+            $this->assertSame('https://www.oceanviewflats.com', $dashRef->getProperty('publicSiteUrl')->getValue($dashboardController));
+        } finally {
+            if ($prevEnv !== false) {
+                putenv('PUBLIC_SITE_URL=' . $prevEnv);
+            }
+        }
+    }
 }

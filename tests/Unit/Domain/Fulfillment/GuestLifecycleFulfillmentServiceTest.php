@@ -135,7 +135,6 @@ final class GuestLifecycleFulfillmentServiceTest extends TestCase
             hostRegistryRenderer: $this->hostRegistryRenderer,
             emailSender: $this->emailSender,
             hostNotificationEmail: 'rentals@oceanviewflats.com',
-            publicSiteUrl: 'https://oceanviewflats.com',
             credentialsProvider: new \OceanViewFlats\Domain\Access\ConfigPropertyCredentialsProvider([
                 '1606' => ['door_code' => '0111606#', 'wifi_password' => 'TestPass1606'],
                 '1707' => ['door_code' => '0111707#', 'wifi_password' => 'TestPass1707'],
@@ -240,7 +239,8 @@ final class GuestLifecycleFulfillmentServiceTest extends TestCase
         $this->assertNotNull($result->doorCode);
         $this->assertMatchesRegularExpression('/^0[1-9]\d{5}#$/', $result->doorCode);
         $this->assertSame($result->doorCode, $result->reservation->doorCode);
-        $this->assertSame('https://oceanviewflats.com/guide/index.html?code=ovf_sample_100', $result->guideUrl);
+        $this->assertSame('https://www.oceanviewflats.com/guide/?code=ovf_sample_100', $result->guideUrl);
+        $this->assertStringNotContainsString('/index.html', (string) $result->guideUrl);
         $this->assertTrue($result->hostReportDispatched);
         $this->assertTrue($result->accessDispatchDispatched);
 
@@ -312,7 +312,9 @@ final class GuestLifecycleFulfillmentServiceTest extends TestCase
         $this->assertSame('jane.smith@example.com', $guestEmail['to']);
         $this->assertStringContainsString('Access Credentials & Arrival Guide', $guestEmail['subject']);
         $this->assertStringContainsString((string) $result->doorCode, $guestEmail['htmlBody']);
-        $this->assertStringContainsString('/guide/index.html?code=ovf_sample_100', $guestEmail['htmlBody']);
+        $this->assertStringContainsString('https://www.oceanviewflats.com/guide/?code=ovf_sample_100', $guestEmail['htmlBody']);
+        $this->assertStringNotContainsString('/index.html', $guestEmail['htmlBody']);
+        $this->assertStringNotContainsString('https://oceanviewflats.com/', $guestEmail['htmlBody']);
         $this->assertStringContainsString('Assigned Parking', $guestEmail['htmlBody']);
         $this->assertStringContainsString('#87', $guestEmail['htmlBody']);
     }
@@ -563,7 +565,9 @@ final class GuestLifecycleFulfillmentServiceTest extends TestCase
         $this->assertSame('jane.smith@example.com', $dispatchEmail['to']);
         $this->assertStringContainsString('Access Credentials & Arrival Guide', $dispatchEmail['subject']);
         $this->assertStringContainsString((string) $result->doorCode, $dispatchEmail['htmlBody']);
-        $this->assertStringContainsString('https://oceanviewflats.com/guide/index.html?code=ovf_dispatch_test', $dispatchEmail['htmlBody']);
+        $this->assertStringContainsString('https://www.oceanviewflats.com/guide/?code=ovf_dispatch_test', $dispatchEmail['htmlBody']);
+        $this->assertStringNotContainsString('/index.html', $dispatchEmail['htmlBody']);
+        $this->assertStringNotContainsString('https://oceanviewflats.com/', $dispatchEmail['htmlBody']);
         $this->assertStringContainsString('Jane Smith', $dispatchEmail['htmlBody']);
     }
 

@@ -85,7 +85,7 @@ final class ReservationController
         private readonly QuoteEngineInterface $quoteEngine,
         private readonly EmailSenderInterface $emailSender,
         private readonly GuestLifecycleFulfillmentServiceInterface $lifecycleService,
-        private readonly string $publicSiteUrl = 'https://oceanviewflats.com',
+        private readonly string $publicSiteUrl = 'https://www.oceanviewflats.com',
         private readonly ?PaymentGatewayInterface $paymentGateway = null,
         ?CancellationEmailRendererInterface $cancellationEmailRenderer = null,
         private readonly ?PDO $pdo = null,
@@ -898,7 +898,7 @@ final class ReservationController
         array $session,
         ?CondominiumClearanceRepositoryInterface $clearanceRepo = null,
         ?OperationalAlertDismissalRepositoryInterface $alertDismissalRepo = null,
-        string $publicSiteUrl = 'https://oceanviewflats.com',
+        string $publicSiteUrl = 'https://www.oceanviewflats.com',
         ?PublicUrlBuilder $urlBuilder = null,
         ?CondominiumClearance $clearance = null
     ): string {

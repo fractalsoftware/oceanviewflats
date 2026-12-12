@@ -55,7 +55,7 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
         private readonly AuditPort $auditPort,
         ?ReservationLedgerInterface $ledger = null,
         ?QuoteEngineInterface $quoteEngine = null,
-        private readonly string $publicSiteUrl = 'https://oceanviewflats.com',
+        private readonly string $publicSiteUrl = 'https://www.oceanviewflats.com',
         ?array $translations = null
     ) {
         $this->ledger = $ledger ?? ReservationLedger::createDefault();

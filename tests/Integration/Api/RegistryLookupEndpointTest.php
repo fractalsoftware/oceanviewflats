@@ -175,7 +175,20 @@ PHP, [
         $this->assertSame('success', $res['json']['status']);
         $this->assertTrue($res['json']['reservation']['registry_completed']);
         $this->assertArrayHasKey('guide_url', $res['json']);
-        $this->assertStringContainsString('guide/es.html?code=res-man-completed1', $res['json']['guide_url']);
+        $this->assertSame('guide/es.html?code=res-man-completed1', $res['json']['guide_url']);
+    }
+
+    public function testRegistryLookupEnglishReturnsCanonicalTrailingSlashGuideUrl(): void
+    {
+        $res = $this->callEndpoint(['code' => 'res-man-completed1', 'lang' => 'en'], $this->getSqliteSetupCode());
+
+        $this->assertSame(0, $res['exitCode'], $res['stderr']);
+        $this->assertIsArray($res['json']);
+        $this->assertTrue($res['json']['success']);
+        $this->assertSame('success', $res['json']['status']);
+        $this->assertTrue($res['json']['reservation']['registry_completed']);
+        $this->assertSame('guide/?code=res-man-completed1', $res['json']['guide_url'] ?? null);
+        $this->assertStringNotContainsString('index.html', (string) $res['json']['guide_url']);
     }
 
     public function testRegistryLookupHandlesCorsPreflight(): void
