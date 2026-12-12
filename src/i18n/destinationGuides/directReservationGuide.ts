@@ -12,7 +12,7 @@ export const DIRECT_RESERVATION_GUIDE: DestinationGuideDefinition = {
 		...IMAGE_DIMENSIONS.mainEntrance,
 	},
 	datePublished: "2026-11-26",
-	dateModified: "2026-11-26",
+	dateModified: "2026-12-12",
 	readingTimeMinutes: 7,
 	relatedProperties: ["1707", "1606"],
 	relatedGuideSlugs: [

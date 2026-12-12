@@ -12,7 +12,7 @@ export const DIGITAL_NOMAD_REMOTE_WORK_GUIDE: DestinationGuideDefinition = {
 		...IMAGE_DIMENSIONS["1707"].hero,
 	},
 	datePublished: "2026-11-26",
-	dateModified: "2026-11-26",
+	dateModified: "2026-12-12",
 	readingTimeMinutes: 8,
 	relatedProperties: ["1707", "1606"],
 	relatedGuideSlugs: [

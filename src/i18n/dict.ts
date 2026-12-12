@@ -659,9 +659,7 @@ export const dict = {
 		homeCompareRowWifi: "Fiber Wi-Fi",
 		homeCompareWifiValue: "Up to 900 Mbps Fiber",
 		homeCompareRowParking: "Assigned Parking Space",
-		homeCompare1707Parking:
-			"Included — Private covered bay (assigned in Guest Guide)",
-		homeCompare1606Parking:
+		homeCompareParking:
 			"Included — Private covered bay (assigned in Guest Guide)",
 		homeCompareRowCheckInOut: "Check-in / Check-out",
 		homeCompareCheckInOutValue: "15:00 / 11:00 (Smart-lock self check-in)",
@@ -787,10 +785,7 @@ export const dict = {
 		schemaMasterBedroom: "Master Bedroom",
 		schemaGuestBedroom: "Guest Bedroom",
 		schemaLivingRoom: "Living Room",
-		schemaAmenityParking1707:
-			"Private Covered Assigned Parking Space (Included)",
-		schemaAmenityParking1606:
-			"Private Covered Assigned Parking Space (Included)",
+		schemaAmenityParking: "Private Covered Assigned Parking Space (Included)",
 		schemaAmenityLaundry: "In-Unit Laundry (Washer & Dryer)",
 		schemaAmenityWorkspace: "Dedicated Laptop-Friendly Workspace",
 		// #311 Destination Guides navigation, footer & contextual links
@@ -1557,9 +1552,7 @@ export const dict = {
 		homeCompareRowWifi: "Wi-Fi Fibra Óptica",
 		homeCompareWifiValue: "Hasta 900 Mbps Fibra Óptica",
 		homeCompareRowParking: "Parqueadero Asignado",
-		homeCompare1707Parking:
-			"Incluido — Parqueadero privado cubierto (asignado en Guía del Huésped)",
-		homeCompare1606Parking:
+		homeCompareParking:
 			"Incluido — Parqueadero privado cubierto (asignado en Guía del Huésped)",
 		homeCompareRowCheckInOut: "Check-in / Check-out",
 		homeCompareCheckInOutValue:
@@ -1687,10 +1680,7 @@ export const dict = {
 		schemaMasterBedroom: "Habitación Principal",
 		schemaGuestBedroom: "Habitación de Huéspedes",
 		schemaLivingRoom: "Sala de Estar",
-		schemaAmenityParking1707:
-			"Parqueadero Privado Asignado Cubierto (Incluido)",
-		schemaAmenityParking1606:
-			"Parqueadero Privado Asignado Cubierto (Incluido)",
+		schemaAmenityParking: "Parqueadero Privado Asignado Cubierto (Incluido)",
 		schemaAmenityLaundry: "Lavandería en la Propiedad (Lavadora y Secadora)",
 		schemaAmenityWorkspace: "Espacio de Trabajo Dedicado para Portátil",
 		// #311 Destination Guides navigation, footer & contextual links
@@ -2468,9 +2458,7 @@ export const dict = {
 		homeCompareRowWifi: "Wi-Fi Fibre Optique",
 		homeCompareWifiValue: "Fibre jusqu'à 900 Mbps",
 		homeCompareRowParking: "Place de Parking Attribuée",
-		homeCompare1707Parking:
-			"Inclus — Place privée couverte (attribuée dans le Guide du Voyageur)",
-		homeCompare1606Parking:
+		homeCompareParking:
 			"Inclus — Place privée couverte (attribuée dans le Guide du Voyageur)",
 		homeCompareRowCheckInOut: "Arrivée / Départ",
 		homeCompareCheckInOutValue:
@@ -2599,9 +2587,7 @@ export const dict = {
 		schemaMasterBedroom: "Chambre Principale",
 		schemaGuestBedroom: "Chambre d'Invités",
 		schemaLivingRoom: "Salon",
-		schemaAmenityParking1707:
-			"Place de Stationnement Attribuée Privée et Couverte (Incluse)",
-		schemaAmenityParking1606:
+		schemaAmenityParking:
 			"Place de Stationnement Attribuée Privée et Couverte (Incluse)",
 		schemaAmenityLaundry: "Buanderie Privée (Lave-linge et Sèche-linge)",
 		schemaAmenityWorkspace: "Espace de Travail Dédié pour Ordinateur Portable",
@@ -3368,9 +3354,7 @@ export const dict = {
 		homeCompareRowWifi: "Wi-Fi Fibra Ottica",
 		homeCompareWifiValue: "Fibra fino a 900 Mbps",
 		homeCompareRowParking: "Posto Auto Assegnato",
-		homeCompare1707Parking:
-			"Incluso — Posto privato coperto (assegnato nella Guida dell'Ospite)",
-		homeCompare1606Parking:
+		homeCompareParking:
 			"Incluso — Posto privato coperto (assegnato nella Guida dell'Ospite)",
 		homeCompareRowCheckInOut: "Check-in / Check-out",
 		homeCompareCheckInOutValue:
@@ -3498,8 +3482,7 @@ export const dict = {
 		schemaMasterBedroom: "Camera Padronale",
 		schemaGuestBedroom: "Camera degli Ospiti",
 		schemaLivingRoom: "Soggiorno",
-		schemaAmenityParking1707: "Parcheggio Privato Assegnato Coperto (Incluso)",
-		schemaAmenityParking1606: "Parcheggio Privato Assegnato Coperto (Incluso)",
+		schemaAmenityParking: "Parcheggio Privato Assegnato Coperto (Incluso)",
 		schemaAmenityLaundry: "Lavanderia Interna (Lavatrice e Asciugatrice)",
 		schemaAmenityWorkspace: "Postazione di Lavoro Dedicata per Laptop",
 		// #311 Destination Guides navigation, footer & contextual links
@@ -4274,9 +4257,7 @@ export const dict = {
 		homeCompareRowWifi: "Glasfaser-WLAN",
 		homeCompareWifiValue: "Bis zu 900 Mbps Glasfaser",
 		homeCompareRowParking: "Zugewiesener Parkplatz",
-		homeCompare1707Parking:
-			"Inklusive — Privater überdachter Stellplatz (im Gästeführer)",
-		homeCompare1606Parking:
+		homeCompareParking:
 			"Inklusive — Privater überdachter Stellplatz (im Gästeführer)",
 		homeCompareRowCheckInOut: "Check-in / Check-out",
 		homeCompareCheckInOutValue:
@@ -4403,9 +4384,7 @@ export const dict = {
 		schemaMasterBedroom: "Hauptschlafzimmer",
 		schemaGuestBedroom: "Gästezimmer",
 		schemaLivingRoom: "Wohnzimmer",
-		schemaAmenityParking1707:
-			"Privater Überdachter Zugewiesener Parkplatz (Inklusive)",
-		schemaAmenityParking1606:
+		schemaAmenityParking:
 			"Privater Überdachter Zugewiesener Parkplatz (Inklusive)",
 		schemaAmenityLaundry:
 			"Waschküche in der Unterkunft (Waschmaschine & Trockner)",
@@ -5168,9 +5147,7 @@ export const dict = {
 		homeCompareRowWifi: "光ファイバーWi-Fi",
 		homeCompareWifiValue: "最大 900 Mbps 光ファイバー",
 		homeCompareRowParking: "専用駐車区画",
-		homeCompare1707Parking:
-			"無料付属 — 屋根付き専用駐車スペース（ゲストガイドにてご案内）",
-		homeCompare1606Parking:
+		homeCompareParking:
 			"無料付属 — 屋根付き専用駐車スペース（ゲストガイドにてご案内）",
 		homeCompareRowCheckInOut: "チェックイン / チェックアウト",
 		homeCompareCheckInOutValue:
@@ -5294,8 +5271,7 @@ export const dict = {
 		schemaMasterBedroom: "主寝室",
 		schemaGuestBedroom: "ゲスト用寝室",
 		schemaLivingRoom: "リビングルーム",
-		schemaAmenityParking1707: "屋根付き専用駐車スペース（無料付属）",
-		schemaAmenityParking1606: "屋根付き専用駐車スペース（無料付属）",
+		schemaAmenityParking: "屋根付き専用駐車スペース（無料付属）",
 		schemaAmenityLaundry: "室内ランドリー（洗濯機・乾燥機）",
 		schemaAmenityWorkspace: "専用ワークスペース（リモートワーク対応）",
 		// #311 Destination Guides navigation, footer & contextual links

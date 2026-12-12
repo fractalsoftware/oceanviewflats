@@ -12,7 +12,7 @@ export const DAY_TRIPS_FROM_PLAYA_SALGUERO_GUIDE: DestinationGuideDefinition = {
 		...IMAGE_DIMENSIONS.homeHero,
 	},
 	datePublished: "2026-11-26",
-	dateModified: "2026-11-26",
+	dateModified: "2026-12-12",
 	readingTimeMinutes: 8,
 	relatedProperties: ["1606", "1707"],
 	relatedGuideSlugs: [

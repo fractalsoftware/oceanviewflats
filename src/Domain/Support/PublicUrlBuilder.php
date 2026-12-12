@@ -17,9 +17,14 @@ namespace OceanViewFlats\Domain\Support;
  */
 class PublicUrlBuilder
 {
+    public const DEFAULT_PUBLIC_SITE_URL = 'https://www.oceanviewflats.com';
+
+    /** @var list<string> */
+    private const SUPPORTED_NON_ENGLISH_LOCALES = ['es', 'fr', 'it', 'de', 'ja'];
+
     private readonly string $baseUrl;
 
-    public function __construct(string $publicSiteUrl = 'https://www.oceanviewflats.com')
+    public function __construct(string $publicSiteUrl = self::DEFAULT_PUBLIC_SITE_URL)
     {
         $this->baseUrl = rtrim($publicSiteUrl, '/');
     }
@@ -63,6 +68,28 @@ class PublicUrlBuilder
 
         if ($code !== null && trim($code) !== '') {
             $url .= '?code=' . urlencode(trim($code));
+        }
+
+        return $url;
+    }
+
+    /**
+     * Builds a relative localized URL for the public Guest Guide (e.g. for API payloads).
+     *
+     * @param string $reservationUid Reservation UID or access code
+     * @param string $lang Language code ('en', 'es', 'fr', 'it', 'de', 'ja')
+     */
+    public static function relativeGuideUrl(string $reservationUid, string $lang = 'en'): string
+    {
+        $normalizedLang = strtolower(trim($lang));
+        $file = in_array($normalizedLang, self::SUPPORTED_NON_ENGLISH_LOCALES, true)
+            ? "{$normalizedLang}.html"
+            : '';
+
+        $url = 'guide/' . $file;
+        $trimmedUid = trim($reservationUid);
+        if ($trimmedUid !== '') {
+            $url .= '?code=' . rawurlencode($trimmedUid);
         }
 
         return $url;

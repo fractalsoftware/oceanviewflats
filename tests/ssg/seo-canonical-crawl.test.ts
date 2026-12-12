@@ -433,6 +433,52 @@ test("Generated XML sitemap declares xhtml namespace, per-route YYYY-MM-DD lastm
 		observedLastmods.size >= 2,
 		"sitemap.xml must reflect distinct per-route lastmod values rather than a single uniform build timestamp (#380)",
 	);
+
+	// Verify unmodified routes retain older historical dates rather than being stamped with build date (#380)
+	const expectedHistoricalLastmods: Record<string, string> = {
+		contact: "2026-11-26",
+		privacy: "2026-11-28",
+	};
+	const expectedUpdatedLastmods: Record<string, string> = {
+		home: "2026-12-12",
+		Oceanview1707: "2026-12-12",
+		Oceanview1606: "2026-12-12",
+		"destination-guides": "2026-12-12",
+	};
+
+	for (const [pageId, expectedDate] of Object.entries(
+		expectedUpdatedLastmods,
+	)) {
+		const route = PUBLIC_PAGES.find((p) => p.id === pageId);
+		assert.ok(route, `Expected indexable route ${pageId} to exist`);
+		assert.equal(
+			route.lastmod,
+			expectedDate,
+			`Updated route ${pageId} must declare exact lastmod ${expectedDate} (#380)`,
+		);
+	}
+
+	for (const [pageId, expectedDate] of Object.entries(
+		expectedHistoricalLastmods,
+	)) {
+		const route = PUBLIC_PAGES.find((p) => p.id === pageId);
+		assert.ok(route, `Expected unmodified indexable route ${pageId} to exist`);
+		assert.equal(
+			route.lastmod,
+			expectedDate,
+			`Unmodified route ${pageId} must retain historical lastmod ${expectedDate} (#380)`,
+		);
+		assert.ok(
+			route.lastmod < expectedUpdatedLastmods.home,
+			`Unmodified route ${pageId} (${route.lastmod}) must remain older than updated routes (${expectedUpdatedLastmods.home}) (#380)`,
+		);
+		assert.notEqual(
+			route.lastmod,
+			todayIsoDate,
+			`Unmodified route ${pageId} must not be stamped with today's build date (${todayIsoDate}) (#380)`,
+		);
+	}
+
 	assert.ok(
 		[...observedLastmods].some((date) => date !== todayIsoDate),
 		"sitemap.xml must not blindly stamp today's build date onto unmodified routes (#380)",
