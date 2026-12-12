@@ -47,7 +47,19 @@ export interface PropertyTheme {
 	aboutBedroomAltKey: "about1707LivingAlt" | "about1606LivingAlt";
 	aboutPoolAltKey: "about1707PoolAlt" | "about1606PoolAlt";
 
-	// Property-specific description & identity keys
+	// Property-specific description, headings, amenity highlights & identity keys
+	aboutTitleKey: "about1707Title" | "about1606Title";
+	amenitiesTitleKey: "amenities1707Title" | "amenities1606Title";
+	amenityHighlightKeys: {
+		readonly wifi: "am1707Wifi" | "am1606Wifi";
+		readonly ac: "am1707AC" | "am1606AC";
+		readonly beach: "am1707Beach" | "am1606Beach";
+		readonly kitchen: "am1707Kitchen" | "am1606Kitchen";
+		readonly pool: "am1707Pool" | "am1606Pool";
+		readonly parking: "am1707Parking" | "am1606Parking";
+		readonly selfCheckIn: "am1707SelfCheckIn" | "am1606SelfCheckIn";
+		readonly ocean: "am1707Ocean" | "am1606Ocean";
+	};
 	aboutText1Key: "aboutText1" | "about1606Text1";
 	aboutText2Key: "aboutText2" | "about1606Text2";
 	rntNumber: string;
@@ -781,7 +793,19 @@ export const THEMES: Record<"1707" | "1606", PropertyTheme> = {
 		aboutBedroomAltKey: "about1707LivingAlt",
 		aboutPoolAltKey: "about1707PoolAlt",
 
-		// Property-specific description & identity keys
+		// Property-specific description, headings, amenity highlights & identity keys
+		aboutTitleKey: "about1707Title",
+		amenitiesTitleKey: "amenities1707Title",
+		amenityHighlightKeys: {
+			wifi: "am1707Wifi",
+			ac: "am1707AC",
+			beach: "am1707Beach",
+			kitchen: "am1707Kitchen",
+			pool: "am1707Pool",
+			parking: "am1707Parking",
+			selfCheckIn: "am1707SelfCheckIn",
+			ocean: "am1707Ocean",
+		},
 		aboutText1Key: "aboutText1",
 		aboutText2Key: "aboutText2",
 		rntNumber: DATA_CONTROLLER.rnt1707,
@@ -951,7 +975,19 @@ export const THEMES: Record<"1707" | "1606", PropertyTheme> = {
 		aboutBedroomAltKey: "about1606LivingAlt",
 		aboutPoolAltKey: "about1606PoolAlt",
 
-		// Property-specific description & identity keys
+		// Property-specific description, headings, amenity highlights & identity keys
+		aboutTitleKey: "about1606Title",
+		amenitiesTitleKey: "amenities1606Title",
+		amenityHighlightKeys: {
+			wifi: "am1606Wifi",
+			ac: "am1606AC",
+			beach: "am1606Beach",
+			kitchen: "am1606Kitchen",
+			pool: "am1606Pool",
+			parking: "am1606Parking",
+			selfCheckIn: "am1606SelfCheckIn",
+			ocean: "am1606Ocean",
+		},
 		aboutText1Key: "about1606Text1",
 		aboutText2Key: "about1606Text2",
 		rntNumber: DATA_CONTROLLER.rnt1606,
