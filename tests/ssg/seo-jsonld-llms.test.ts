@@ -336,14 +336,16 @@ test("#303 homepage JSON-LD @graph connects WebSite, LodgingBusiness, Person (#h
 	}
 });
 
-test("#303 Property 1707 & 1606 JSON-LD @graph enforce isolated photos, COP CSV offers, floor levels, reconciled beds, parking bays, RNT, BreadcrumbList & FAQPage across all 6 locales", () => {
+test("#373 Property 1707 & 1606 JSON-LD @graph comply with Google VacationRental requirements (identifier, additionalType, ISO-8601 times, single Accommodation containsPlace, standardized & localized amenities, >=8 isolated photos, COP offers, reviews, BreadcrumbList & FAQPage) across all 6 locales", () => {
 	const csvSummary = buildPricingSummary(readPricesCsvRows());
 	const propertySpecs: {
 		pageId: "Oceanview1707" | "Oceanview1606";
 		propertyId: PropertyId;
 		otherId: PropertyId;
+		descriptionKey: "seoDescription" | "seo1606Description";
+		signatureAmenityKey: "schemaAmenityWorkspace" | "amRomantic";
 		floorLevel: string;
-		rntDigits: string;
+		rntLabel: string;
 		otherRntDigits: string;
 		parkingBay: string;
 		expectedTotalBeds: number;
@@ -354,8 +356,10 @@ test("#303 Property 1707 & 1606 JSON-LD @graph enforce isolated photos, COP CSV 
 			pageId: "Oceanview1707",
 			propertyId: "1707",
 			otherId: "1606",
+			descriptionKey: "seoDescription",
+			signatureAmenityKey: "schemaAmenityWorkspace",
 			floorLevel: "17",
-			rntDigits: "268781",
+			rntLabel: DATA_CONTROLLER.rnt1707,
 			otherRntDigits: "270413",
 			parkingBay: "95",
 			expectedTotalBeds: 4,
@@ -366,8 +370,10 @@ test("#303 Property 1707 & 1606 JSON-LD @graph enforce isolated photos, COP CSV 
 			pageId: "Oceanview1606",
 			propertyId: "1606",
 			otherId: "1707",
+			descriptionKey: "seo1606Description",
+			signatureAmenityKey: "amRomantic",
 			floorLevel: "16",
-			rntDigits: "270413",
+			rntLabel: DATA_CONTROLLER.rnt1606,
 			otherRntDigits: "268781",
 			parkingBay: "87",
 			expectedTotalBeds: 3,
@@ -407,31 +413,63 @@ test("#303 Property 1707 & 1606 JSON-LD @graph enforce isolated photos, COP CSV 
 				assert.ok(breadcrumb.itemListElement[1].item.endsWith("/"));
 			}
 
-			// VacationRental
+			// VacationRental core identity, ISO-8601 times & Geo/Description
 			const rental = findNodeByType(graph, "VacationRental", label);
 			assert.equal(rental["@id"], `${BASE_URL}/${page.path}/#rental`);
 			assert.equal(rental.url, pageUrl);
+			assert.equal(rental.additionalType, "Apartment");
+			assert.equal(typeof rental.identifier, "string");
+			assert.equal(rental.identifier, `ovf-${spec.propertyId}`);
+			assert.equal(
+				rental.license,
+				`Registro Nacional de Turismo ${spec.rntLabel}`,
+			);
+			assert.equal(rental.description, t[spec.descriptionKey]);
 			assert.equal(rental.floorLevel, spec.floorLevel);
-			assert.equal(rental.checkinTime, "15:00");
-			assert.equal(rental.checkoutTime, "11:00");
+			assert.equal(rental.checkinTime, "15:00:00-05:00");
+			assert.equal(rental.checkoutTime, "11:00:00-05:00");
 			assert.equal(rental.sameAs, AIRBNB_URLS[spec.propertyId]);
 			assert.equal(rental.provider?.["@id"], `${BASE_URL}/#business`);
 			assert.equal(rental.containedInPlace?.name, BUILDING_LOCATION.name);
-			assert.equal(rental.occupancy?.maxValue, 6);
+			assert.equal(rental.petsAllowed, false);
+			assert.deepEqual(rental.geo, {
+				"@type": "GeoCoordinates",
+				latitude: BUILDING_LOCATION.latitude,
+				longitude: BUILDING_LOCATION.longitude,
+			});
 
-			// RNT identifier without cross-property RNT leakage
-			const identifiers: JsonLdNode[] = rental.identifier ?? [];
-			const rntEntry = identifiers.find((id) => id.propertyID === "RNT");
-			assert.equal(rntEntry?.value, spec.rntDigits);
+			// Accommodation-only properties must live strictly inside containsPlace
+			assert.equal(
+				"numberOfBedrooms" in rental,
+				false,
+				`${label} VacationRental must not declare top-level numberOfBedrooms`,
+			);
+			assert.equal(
+				"numberOfBathroomsTotal" in rental,
+				false,
+				`${label} VacationRental must not declare top-level numberOfBathroomsTotal`,
+			);
+			assert.equal(
+				"numberOfRooms" in rental,
+				false,
+				`${label} VacationRental must not declare top-level numberOfRooms`,
+			);
+			assert.equal(
+				"occupancy" in rental,
+				false,
+				`${label} VacationRental must not declare top-level occupancy`,
+			);
+
+			// Zero cross-Property RNT leakage anywhere in VacationRental
 			assert.ok(
 				!JSON.stringify(rental).includes(spec.otherRntDigits),
 				`${label} VacationRental must not reference other Property's RNT`,
 			);
 
-			// Strict Property-isolated image URLs (zero cross-property leakage + on-disk check)
+			// Strict Property-isolated image URLs (>= 8 required by Google + on-disk check)
 			assert.ok(
-				Array.isArray(rental.image) && rental.image.length >= 4,
-				`${label} VacationRental must include Property images`,
+				Array.isArray(rental.image) && rental.image.length >= 8,
+				`${label} VacationRental must include at least 8 Property images`,
 			);
 			for (const imgUrl of rental.image as string[]) {
 				assert.ok(
@@ -453,30 +491,106 @@ test("#303 Property 1707 & 1606 JSON-LD @graph enforce isolated photos, COP CSV 
 				);
 			}
 
-			// Reconciled bedroom/bed containsPlace matching #301/#302
-			const rooms: JsonLdNode[] = rental.containsPlace ?? [];
-			assert.equal(
-				rooms.length,
-				3,
-				`${label} must model Master, Guest & Living Room`,
+			// Single non-array Accommodation containsPlace
+			const containsPlace = rental.containsPlace as JsonLdNode;
+			assert.ok(
+				containsPlace &&
+					typeof containsPlace === "object" &&
+					!Array.isArray(containsPlace),
+				`${label} containsPlace must be a single Accommodation object (never an array)`,
 			);
-			const totalBeds = rooms.reduce((sum, room) => {
-				const beds: JsonLdNode[] = room.bed ?? [];
-				return sum + beds.reduce((s, b) => s + Number(b.numberOfBeds || 0), 0);
-			}, 0);
+			assert.equal(containsPlace["@type"], "Accommodation");
+			assert.equal(containsPlace.additionalType, "EntirePlace");
+			assert.deepEqual(containsPlace.occupancy, {
+				"@type": "QuantitativeValue",
+				value: 6,
+				maxValue: 6,
+			});
+			assert.equal(containsPlace.numberOfBedrooms, 2);
+			assert.equal(containsPlace.numberOfBathroomsTotal, 2);
+			assert.equal(containsPlace.numberOfRooms, 3);
+			assert.equal(containsPlace.petsAllowed, false);
+
+			// Aggregated BedDetails matching visible Property layout
+			const beds: JsonLdNode[] = containsPlace.bed ?? [];
+			const totalBeds = beds.reduce(
+				(sum, bed) => sum + Number(bed.numberOfBeds || 0),
+				0,
+			);
 			assert.equal(
 				totalBeds,
 				spec.expectedTotalBeds,
 				`${label} total bed count must be ${spec.expectedTotalBeds}`,
 			);
-			assert.equal(rooms[0].bed[0].typeOfBed, "Queen");
-			assert.equal(rooms[0].bed[0].numberOfBeds, 1);
-			assert.equal(rooms[1].bed[0].typeOfBed, spec.guestBedType);
-			assert.equal(rooms[1].bed[0].numberOfBeds, spec.guestBedCount);
-			assert.equal(rooms[2].bed[0].typeOfBed, "SofaBed");
-			assert.equal(rooms[2].bed[0].numberOfBeds, 1);
+			assert.deepEqual(beds, [
+				{ "@type": "BedDetails", typeOfBed: "Queen", numberOfBeds: 1 },
+				{
+					"@type": "BedDetails",
+					typeOfBed: spec.guestBedType,
+					numberOfBeds: spec.guestBedCount,
+				},
+				{ "@type": "BedDetails", typeOfBed: "SofaBed", numberOfBeds: 1 },
+			]);
 
-			// Comprehensive amenityFeature (900 Mbps Wi-Fi, Assigned Parking Bay, Tuesday pool note)
+			// Standardized English Google amenityFeature tokens inside containsPlace (locale-independent)
+			assert.deepEqual(containsPlace.amenityFeature, [
+				{ "@type": "LocationFeatureSpecification", name: "wifi", value: true },
+				{ "@type": "LocationFeatureSpecification", name: "ac", value: true },
+				{ "@type": "LocationFeatureSpecification", name: "pool", value: true },
+				{
+					"@type": "LocationFeatureSpecification",
+					name: "kitchen",
+					value: true,
+				},
+				{
+					"@type": "LocationFeatureSpecification",
+					name: "beachAccess",
+					value: true,
+				},
+				{
+					"@type": "LocationFeatureSpecification",
+					name: "balcony",
+					value: true,
+				},
+				{
+					"@type": "LocationFeatureSpecification",
+					name: "washerDryer",
+					value: true,
+				},
+				{ "@type": "LocationFeatureSpecification", name: "tv", value: true },
+				{
+					"@type": "LocationFeatureSpecification",
+					name: "selfCheckinCheckout",
+					value: true,
+				},
+				{
+					"@type": "LocationFeatureSpecification",
+					name: "petsAllowed",
+					value: false,
+				},
+				{
+					"@type": "LocationFeatureSpecification",
+					name: "internetType",
+					value: "Free",
+				},
+				{
+					"@type": "LocationFeatureSpecification",
+					name: "parkingType",
+					value: "Free",
+				},
+				{
+					"@type": "LocationFeatureSpecification",
+					name: "poolType",
+					value: "Outdoor",
+				},
+				{
+					"@type": "LocationFeatureSpecification",
+					name: "licenseNum",
+					value: spec.rntLabel,
+				},
+			]);
+
+			// Localized descriptive amenityFeature retained on parent VacationRental
 			const amenities: JsonLdNode[] = rental.amenityFeature ?? [];
 			const amenityNames = amenities.map((a) => String(a.name));
 			assert.ok(
@@ -486,6 +600,10 @@ test("#303 Property 1707 & 1606 JSON-LD @graph enforce isolated photos, COP CSV 
 			assert.ok(
 				amenityNames.some((n) => n.includes(spec.parkingBay)),
 				`${label} amenityFeature must include Assigned Parking Space Bay ${spec.parkingBay}`,
+			);
+			assert.ok(
+				amenityNames.includes(t[spec.signatureAmenityKey]),
+				`${label} amenityFeature must include localized Property highlight`,
 			);
 			const poolAmenity = amenities.find((a) => a.name === t.amPool);
 			assert.ok(
