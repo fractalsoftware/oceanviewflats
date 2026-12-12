@@ -291,6 +291,21 @@ const buildBreadcrumbList = (
 	})),
 });
 
+const buildPropertyWebPageNode = (
+	normalizedBase: string,
+	propertyId: PropertyId,
+	lang: Lang,
+) => {
+	const spec = PROPERTY_SCHEMA_SPECS[propertyId];
+	const propertyUrl = getCanonicalUrl(normalizedBase, spec.pagePath, lang);
+	return {
+		"@type": "WebPage",
+		"@id": `${propertyUrl}#webpage`,
+		name: spec.name,
+		url: propertyUrl,
+	};
+};
+
 export const buildHomeStructuredData = (
 	t: TranslationDict,
 	lang: Lang,
@@ -300,8 +315,6 @@ export const buildHomeStructuredData = (
 	const normalizedBase = normalizeBaseUrl(baseUrl);
 	const homeUrl = getCanonicalUrl(normalizedBase, "", lang);
 	const contactUrl = getCanonicalUrl(normalizedBase, "contact", lang);
-	const url1707 = getCanonicalUrl(normalizedBase, "Oceanview1707", lang);
-	const url1606 = getCanonicalUrl(normalizedBase, "Oceanview1606", lang);
 	const businessSameAsUrls = getBusinessSameAsUrls();
 
 	return JSON.stringify({
@@ -343,22 +356,12 @@ export const buildHomeStructuredData = (
 					{
 						"@type": "ListItem",
 						position: 1,
-						item: {
-							"@type": "WebPage",
-							"@id": `${url1707}#webpage`,
-							url: url1707,
-							name: PROPERTY_SCHEMA_SPECS["1707"].name,
-						},
+						item: buildPropertyWebPageNode(normalizedBase, "1707", lang),
 					},
 					{
 						"@type": "ListItem",
 						position: 2,
-						item: {
-							"@type": "WebPage",
-							"@id": `${url1606}#webpage`,
-							url: url1606,
-							name: PROPERTY_SCHEMA_SPECS["1606"].name,
-						},
+						item: buildPropertyWebPageNode(normalizedBase, "1606", lang),
 					},
 				],
 			},
@@ -924,16 +927,7 @@ export const buildDestinationGuideStructuredData = (
 	});
 
 	const relatedPropertyWebPageNodes = guide.relatedProperties.map(
-		(propertyId) => {
-			const spec = PROPERTY_SCHEMA_SPECS[propertyId];
-			const propertyUrl = getCanonicalUrl(normalizedBase, spec.pagePath, lang);
-			return {
-				"@type": "WebPage",
-				"@id": `${propertyUrl}#webpage`,
-				name: spec.name,
-				url: propertyUrl,
-			};
-		},
+		(propertyId) => buildPropertyWebPageNode(normalizedBase, propertyId, lang),
 	);
 
 	const graph: Record<string, unknown>[] = [

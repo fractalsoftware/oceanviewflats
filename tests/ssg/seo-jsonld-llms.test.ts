@@ -37,6 +37,7 @@ import {
 	buildPricingSummary,
 	type SeasonalRateTierRow,
 } from "../../src/utils/schema";
+import { collectNodesByType } from "./helpers/jsonld";
 
 const DIST_DIR = path.join(process.cwd(), "dist");
 const PUBLIC_DIR = path.join(process.cwd(), "public");
@@ -91,33 +92,6 @@ const findNodeByType = (
 	const node = graph.find((item) => item["@type"] === type);
 	assert.ok(node, `${label} @graph must include an @type="${type}" node`);
 	return node;
-};
-
-const collectNodesByType = (root: unknown, type: string): JsonLdNode[] => {
-	const found: JsonLdNode[] = [];
-	const visit = (value: unknown): void => {
-		if (Array.isArray(value)) {
-			for (const entry of value) {
-				visit(entry);
-			}
-			return;
-		}
-		if (value !== null && typeof value === "object") {
-			const record = value as JsonLdNode;
-			const nodeType = record["@type"];
-			if (
-				nodeType === type ||
-				(Array.isArray(nodeType) && nodeType.includes(type))
-			) {
-				found.push(record);
-			}
-			for (const child of Object.values(record)) {
-				visit(child);
-			}
-		}
-	};
-	visit(root);
-	return found;
 };
 
 const HTML_ENTITY_MAP: Record<string, string> = {

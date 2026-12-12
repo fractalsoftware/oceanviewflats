@@ -15,6 +15,7 @@ import {
 	getHomePagePath,
 	getPropertyPagePath,
 	PROPERTY_CONTEXTUAL_GUIDE_LINKS,
+	type PropertyId,
 } from "../../src/constants/config";
 import {
 	buildGuidePricingTokens,
@@ -26,6 +27,7 @@ import {
 import { dict } from "../../src/i18n/dict";
 import type { Lang, SeasonalRateTierRow } from "../../src/types";
 import { buildPricingSummary } from "../../src/utils/schema";
+import { collectNodesByType } from "./helpers/jsonld";
 
 const DIST_DIR = path.join(process.cwd(), "dist");
 const PUBLIC_DIR = path.join(process.cwd(), "public");
@@ -42,6 +44,11 @@ const EXPECTED_PILLAR_SLUGS = [
 	"day-trips-from-playa-salguero",
 	"direct-reservation-guide",
 ] as const;
+
+const PROPERTY_PAGE_PATHS: Record<PropertyId, string> = {
+	"1707": "Oceanview1707",
+	"1606": "Oceanview1606",
+};
 
 const LOCATION_KEYWORDS: Record<Lang, RegExp> = {
 	en: /Santa Marta|Playa Salguero/i,
@@ -152,36 +159,6 @@ const extractVisibleBreadcrumbLabels = (
 	return anchorMatches.map((m) =>
 		decodeHtmlEntities(extractTextContent(m[1])).trim(),
 	);
-};
-
-const collectNodesByType = (
-	root: unknown,
-	type: string,
-): Record<string, unknown>[] => {
-	const found: Record<string, unknown>[] = [];
-	const visit = (value: unknown): void => {
-		if (Array.isArray(value)) {
-			for (const entry of value) {
-				visit(entry);
-			}
-			return;
-		}
-		if (value !== null && typeof value === "object") {
-			const record = value as Record<string, unknown>;
-			const nodeType = record["@type"];
-			if (
-				nodeType === type ||
-				(Array.isArray(nodeType) && nodeType.includes(type))
-			) {
-				found.push(record);
-			}
-			for (const child of Object.values(record)) {
-				visit(child);
-			}
-		}
-	};
-	visit(root);
-	return found;
 };
 
 const resolveRelativeTarget = (
@@ -558,11 +535,9 @@ test("#312 all 30 /santa-marta/ pages (hub + 4 pillars × 6 locales) compile wit
 
 				const expectedAbout = [
 					{ "@id": `${BASE_URL}/#business` },
-					...guide.relatedProperties.map((propId) => {
-						const pagePath =
-							propId === "1707" ? "Oceanview1707" : "Oceanview1606";
-						return { "@id": `${BASE_URL}/${pagePath}/#rental` };
-					}),
+					...guide.relatedProperties.map((propId) => ({
+						"@id": `${BASE_URL}/${PROPERTY_PAGE_PATHS[propId]}/#rental`,
+					})),
 				];
 				assert.deepEqual(
 					articleNode.about,
@@ -571,9 +546,11 @@ test("#312 all 30 /santa-marta/ pages (hub + 4 pillars × 6 locales) compile wit
 				);
 
 				const expectedMentions = guide.relatedProperties.map((propId) => {
-					const pagePath =
-						propId === "1707" ? "Oceanview1707" : "Oceanview1606";
-					const propertyUrl = getCanonicalUrl(BASE_URL, pagePath, lang);
+					const propertyUrl = getCanonicalUrl(
+						BASE_URL,
+						PROPERTY_PAGE_PATHS[propId],
+						lang,
+					);
 					return {
 						"@type": "WebPage",
 						"@id": `${propertyUrl}#webpage`,
@@ -757,7 +734,7 @@ test("#312 enforces CONTEXT.md ubiquitous language, reconciled Property facts, a
 		}
 
 		for (const propId of ["1707", "1606"] as const) {
-			const propDir = propId === "1707" ? "Oceanview1707" : "Oceanview1606";
+			const propDir = PROPERTY_PAGE_PATHS[propId];
 			const propFile = lang === "en" ? "index.html" : `${lang}.html`;
 			const propHtml = fs.readFileSync(
 				path.join(DIST_DIR, propDir, propFile),
