@@ -334,6 +334,36 @@ export const buildHomeStructuredData = (
 				about: {
 					"@id": `${normalizedBase}/#business`,
 				},
+				mainEntity: {
+					"@id": `${homeUrl}#properties`,
+				},
+			},
+			{
+				"@type": "ItemList",
+				"@id": `${homeUrl}#properties`,
+				numberOfItems: 2,
+				itemListElement: [
+					{
+						"@type": "ListItem",
+						position: 1,
+						item: {
+							"@type": "WebPage",
+							"@id": `${url1707}#webpage`,
+							url: url1707,
+							name: PROPERTY_SCHEMA_SPECS["1707"].name,
+						},
+					},
+					{
+						"@type": "ListItem",
+						position: 2,
+						item: {
+							"@type": "WebPage",
+							"@id": `${url1606}#webpage`,
+							url: url1606,
+							name: PROPERTY_SCHEMA_SPECS["1606"].name,
+						},
+					},
+				],
 			},
 			{
 				"@type": "LodgingBusiness",
@@ -362,20 +392,6 @@ export const buildHomeStructuredData = (
 					"@id": `${normalizedBase}/#host`,
 				},
 				contactPoint: buildContactPoints(contactUrl),
-				department: [
-					{
-						"@type": "VacationRental",
-						"@id": `${normalizedBase}/Oceanview1707/#rental`,
-						name: "OceanViewFlats 1707",
-						url: url1707,
-					},
-					{
-						"@type": "VacationRental",
-						"@id": `${normalizedBase}/Oceanview1606/#rental`,
-						name: "OceanViewFlats 1606",
-						url: url1606,
-					},
-				],
 			},
 			buildHostPersonNode(t, lang, normalizedBase),
 			{
