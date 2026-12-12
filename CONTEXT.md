@@ -11,7 +11,7 @@ A specific physical residential apartment managed by OceanViewFlats and offered 
 _Avoid_: Flat, Apartment, Unit, Condo, Listing
 
 **Assigned Parking Space**:
-A designated, numbered vehicular bay within Edificio Salguero Sunset deeded and allocated to a specific Property (Bay 87 for Property 1606, Bay 95 for Property 1707).
+A private, covered, numbered vehicular bay within Edificio Salguero Sunset deeded and allocated to a specific Property at no extra nightly surcharge. Exact bay numbers are private operational fulfillment data disclosed exclusively post-registration inside the private **Guest Guide** (and authenticated Admin Console) and are never published on public pages, structured data, Destination Guides, or LLM discovery files.
 _Avoid_: Parking Spot, Garage, Car Stall, Driveway
 
 ### Stay Duration

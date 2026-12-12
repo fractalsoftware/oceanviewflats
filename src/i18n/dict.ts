@@ -23,7 +23,7 @@ export const dict = {
 		aboutText1:
 			"Enjoy our modern 17th-floor beachfront apartment in Edificio Salguero Sunset with panoramic Caribbean Sea sunsets, 900 Mbps fiber Wi-Fi, and a dedicated workspace—just 1 block from Playa Salguero beach.",
 		aboutText2:
-			"Sleeps up to 6 Guests across 2 bedrooms and 4 beds (Master Bedroom with 1 Queen bed, Guest Bedroom with 2 Twin beds, and Living Room with 1 Pull-out Sofa Bed), plus 2 bathrooms, private ocean-view terrace, fully equipped kitchen, in-unit laundry, smart-lock self check-in, and Assigned Parking Space Bay 95.",
+			"Sleeps up to 6 Guests across 2 bedrooms and 4 beds (Master Bedroom with 1 Queen bed, Guest Bedroom with 2 Twin beds, and Living Room with 1 Pull-out Sofa Bed), plus 2 bathrooms, private ocean-view terrace, fully equipped kitchen, in-unit laundry, smart-lock self check-in, and a private covered Assigned Parking Space inside Edificio Salguero Sunset (bay assignment provided in the Guest Guide after registration).",
 		amenitiesTitle: "Premium Amenities",
 		amWifi: "High-Speed Wi-Fi",
 		amKitchen: "Fully Equipped Kitchen",
@@ -75,7 +75,7 @@ export const dict = {
 		about1606Text1:
 			"Experience our serene 16th-floor beachfront retreat in Edificio Salguero Sunset, designed for couples and families with sweeping Caribbean Sea sunsets, 900 Mbps fiber Wi-Fi, and a peaceful atmosphere just steps from Playa Salguero beach.",
 		about1606Text2:
-			"Sleeps up to 6 Guests across 2 bedrooms and 3 beds (Master Bedroom with 1 Queen bed, Guest Bedroom with 1 Double bed, and Living Room with 1 Pull-out Sofa Bed), plus 2 bathrooms, private sunset terrace, fully equipped kitchen, in-unit laundry, smart-lock self check-in, and Assigned Parking Space Bay 87.",
+			"Sleeps up to 6 Guests across 2 bedrooms and 3 beds (Master Bedroom with 1 Queen bed, Guest Bedroom with 1 Double bed, and Living Room with 1 Pull-out Sofa Bed), plus 2 bathrooms, private sunset terrace, fully equipped kitchen, in-unit laundry, smart-lock self check-in, and a private covered Assigned Parking Space inside Edificio Salguero Sunset (bay assignment provided in the Guest Guide after registration).",
 		reviewsTitle: "Guest Experiences",
 		review1Text:
 			'"The place is ideal for relaxation and family time, exactly as shown in the photos. The host\'s service is excellent. Highly recommended."',
@@ -659,8 +659,10 @@ export const dict = {
 		homeCompareRowWifi: "Fiber Wi-Fi",
 		homeCompareWifiValue: "Up to 900 Mbps Fiber",
 		homeCompareRowParking: "Assigned Parking Space",
-		homeCompare1707Parking: "Included — Bay 95",
-		homeCompare1606Parking: "Included — Bay 87",
+		homeCompare1707Parking:
+			"Included — Private covered bay (assigned in Guest Guide)",
+		homeCompare1606Parking:
+			"Included — Private covered bay (assigned in Guest Guide)",
 		homeCompareRowCheckInOut: "Check-in / Check-out",
 		homeCompareCheckInOutValue: "15:00 / 11:00 (Smart-lock self check-in)",
 		homeCompareRowBuildingRegistrationFee: "Building Registration Fee",
@@ -711,7 +713,7 @@ export const dict = {
 		faq1707Q2:
 			"What are the sleeping arrangements, bed count, and parking for Property 1707?",
 		faq1707A2:
-			"Property 1707 has 2 Bedrooms and 4 Beds sleeping up to 6 Guests: a Master Bedroom with 1 Queen bed, a Guest Bedroom with 2 Twin/Single beds, and a Living Room with 1 Pull-out Sofa Bed, plus 2 full bathrooms and complimentary Assigned Parking Space Bay 95 inside the building.",
+			"Property 1707 has 2 Bedrooms and 4 Beds sleeping up to 6 Guests: a Master Bedroom with 1 Queen bed, a Guest Bedroom with 2 Twin/Single beds, and a Living Room with 1 Pull-out Sofa Bed, plus 2 full bathrooms and a complimentary private covered Assigned Parking Space inside Edificio Salguero Sunset (your bay number is shared in the Guest Guide after completing the Guest Registry).",
 		faq1707Q3:
 			"What are the Nightly Rate, minimum stay, and cancellation policy for a Direct Reservation?",
 		faq1707A3:
@@ -722,7 +724,7 @@ export const dict = {
 		faq1707Q5:
 			"How do the Guest Registry and 0XXXXXX# Access Credential unlock work?",
 		faq1707A5:
-			"Before arrival, the Primary Guest submits the mandatory online Guest Registry (including Colombian Law 1581 Personal Data Authorization and Law 679 Minor Guardian Attestation when traveling with minors). Submission immediately unlocks your digital Guest Guide, Assigned Parking Space Bay 95 clearance, and your temporary cryptographically random 0XXXXXX# smart-lock Access Credential.",
+			"Before arrival, the Primary Guest submits the mandatory online Guest Registry (including Colombian Law 1581 Personal Data Authorization and Law 679 Minor Guardian Attestation when traveling with minors). Submission immediately unlocks your digital Guest Guide (including your Assigned Parking Space bay assignment and clearance) and your temporary cryptographically random 0XXXXXX# smart-lock Access Credential.",
 		faq1707Q6:
 			"Is there a Building Registration Fee or pool closure days at Edificio Salguero Sunset?",
 		faq1707A6:
@@ -737,7 +739,7 @@ export const dict = {
 		faq1606Q2:
 			"What are the sleeping arrangements, bed count, and parking for Property 1606?",
 		faq1606A2:
-			"Property 1606 has 2 Bedrooms and 3 Beds sleeping up to 6 Guests: a Master Bedroom with 1 Queen bed, a Guest Bedroom with 1 Double bed, and a Living Room with 1 Pull-out Sofa Bed, plus 2 full bathrooms and complimentary Assigned Parking Space Bay 87 inside the building.",
+			"Property 1606 has 2 Bedrooms and 3 Beds sleeping up to 6 Guests: a Master Bedroom with 1 Queen bed, a Guest Bedroom with 1 Double bed, and a Living Room with 1 Pull-out Sofa Bed, plus 2 full bathrooms and a complimentary private covered Assigned Parking Space inside Edificio Salguero Sunset (your bay number is shared in the Guest Guide after completing the Guest Registry).",
 		faq1606Q3:
 			"What are the Nightly Rate, minimum stay, and cancellation policy for a Direct Reservation?",
 		faq1606A3:
@@ -748,7 +750,7 @@ export const dict = {
 		faq1606Q5:
 			"How do the Guest Registry and 0XXXXXX# Access Credential unlock work?",
 		faq1606A5:
-			"Before arrival, the Primary Guest submits the mandatory online Guest Registry (including Colombian Law 1581 Personal Data Authorization and Law 679 Minor Guardian Attestation when traveling with minors). Submission immediately unlocks your digital Guest Guide, Assigned Parking Space Bay 87 clearance, and your temporary cryptographically random 0XXXXXX# smart-lock Access Credential.",
+			"Before arrival, the Primary Guest submits the mandatory online Guest Registry (including Colombian Law 1581 Personal Data Authorization and Law 679 Minor Guardian Attestation when traveling with minors). Submission immediately unlocks your digital Guest Guide (including your Assigned Parking Space bay assignment and clearance) and your temporary cryptographically random 0XXXXXX# smart-lock Access Credential.",
 		faq1606Q6:
 			"Is there a Building Registration Fee or pool closure days at Edificio Salguero Sunset?",
 		faq1606A6:
@@ -785,8 +787,10 @@ export const dict = {
 		schemaMasterBedroom: "Master Bedroom",
 		schemaGuestBedroom: "Guest Bedroom",
 		schemaLivingRoom: "Living Room",
-		schemaAmenityParking1707: "Assigned Parking Space — Bay 95",
-		schemaAmenityParking1606: "Assigned Parking Space — Bay 87",
+		schemaAmenityParking1707:
+			"Private Covered Assigned Parking Space (Included)",
+		schemaAmenityParking1606:
+			"Private Covered Assigned Parking Space (Included)",
 		schemaAmenityLaundry: "In-Unit Laundry (Washer & Dryer)",
 		schemaAmenityWorkspace: "Dedicated Laptop-Friendly Workspace",
 		// #311 Destination Guides navigation, footer & contextual links
@@ -879,7 +883,7 @@ export const dict = {
 		aboutText1:
 			"Disfruta de nuestro moderno apartamento frente al mar en el piso 17 del Edificio Salguero Sunset, con vistas panorámicas al mar Caribe, fibra óptica de 900 Mbps y espacio de trabajo ergonómico a solo 1 cuadra de Playa Salguero.",
 		aboutText2:
-			"Capacidad para hasta 6 Huéspedes en 2 habitaciones y 4 camas (Habitación Principal con 1 cama Queen, Habitación de Huéspedes con 2 camas sencillas y Sala con 1 sofá cama extraíble), además de 2 baños, terraza privada con vista al mar, cocina totalmente equipada, lavandería interna, llegada autónoma con cerradura inteligente y Espacio de Parqueadero Asignado Bahía 95.",
+			"Capacidad para hasta 6 Huéspedes en 2 habitaciones y 4 camas (Habitación Principal con 1 cama Queen, Habitación de Huéspedes con 2 camas sencillas y Sala con 1 sofá cama extraíble), además de 2 baños, terraza privada con vista al mar, cocina totalmente equipada, lavandería interna, llegada autónoma con cerradura inteligente y un Espacio de Parqueadero Asignado privado y cubierto dentro del Edificio Salguero Sunset (número de bahía incluido en la Guía del Huésped tras el registro).",
 		amenitiesTitle: "Comodidades Principales",
 		amWifi: "Wi-Fi Alta Velocidad",
 		amKitchen: "Cocina Equipada",
@@ -931,7 +935,7 @@ export const dict = {
 		about1606Text1:
 			"Vive la experiencia de nuestro sereno refugio frente al mar en el piso 16 del Edificio Salguero Sunset, diseñado para parejas y familias con atardeceres sobre el mar Caribe, fibra óptica de 900 Mbps y un ambiente tranquilo a pocos pasos de Playa Salguero.",
 		about1606Text2:
-			"Capacidad para hasta 6 Huéspedes en 2 habitaciones y 3 camas (Habitación Principal con 1 cama Queen, Habitación de Huéspedes con 1 cama doble y Sala con 1 sofá cama extraíble), además de 2 baños, terraza privada al atardecer, cocina totalmente equipada, lavandería interna, llegada autónoma con cerradura inteligente y Espacio de Parqueadero Asignado Bahía 87.",
+			"Capacidad para hasta 6 Huéspedes en 2 habitaciones y 3 camas (Habitación Principal con 1 cama Queen, Habitación de Huéspedes con 1 cama doble y Sala con 1 sofá cama extraíble), además de 2 baños, terraza privada al atardecer, cocina totalmente equipada, lavandería interna, llegada autónoma con cerradura inteligente y un Espacio de Parqueadero Asignado privado y cubierto dentro del Edificio Salguero Sunset (número de bahía incluido en la Guía del Huésped tras el registro).",
 		reviewsTitle: "Experiencias de los Huéspedes",
 		review1Text:
 			'"El lugar es ideal para el descanso y compartir en familia, tal cual como se ve en las fotos. La atención del anfitrión es excelente. Súper recomendado."',
@@ -1532,8 +1536,10 @@ export const dict = {
 		homeCompareRowWifi: "Wi-Fi Fibra Óptica",
 		homeCompareWifiValue: "Hasta 900 Mbps Fibra Óptica",
 		homeCompareRowParking: "Parqueadero Asignado",
-		homeCompare1707Parking: "Incluido — Bahía 95",
-		homeCompare1606Parking: "Incluido — Bahía 87",
+		homeCompare1707Parking:
+			"Incluido — Parqueadero privado cubierto (asignado en Guía del Huésped)",
+		homeCompare1606Parking:
+			"Incluido — Parqueadero privado cubierto (asignado en Guía del Huésped)",
 		homeCompareRowCheckInOut: "Check-in / Check-out",
 		homeCompareCheckInOutValue:
 			"15:00 / 11:00 (Ingreso autónomo con cerradura inteligente)",
@@ -1584,7 +1590,7 @@ export const dict = {
 		faq1707Q2:
 			"¿Cuál es la distribución de camas y el parqueadero asignado en la Propiedad 1707?",
 		faq1707A2:
-			"La Propiedad 1707 tiene 2 Habitaciones y 4 Camas con capacidad hasta para 6 Huéspedes: Habitación Principal con 1 cama Queen, Habitación de Huéspedes con 2 camas sencillas y Sala con 1 sofá cama extraíble, además de 2 baños completos y Espacio de Parqueadero Asignado Bahía 95 sin costo adicional.",
+			"La Propiedad 1707 tiene 2 Habitaciones y 4 Camas con capacidad hasta para 6 Huéspedes: Habitación Principal con 1 cama Queen, Habitación de Huéspedes con 2 camas sencillas y Sala con 1 sofá cama extraíble, además de 2 baños completos y un Espacio de Parqueadero Asignado privado y cubierto dentro del Edificio Salguero Sunset sin costo adicional (el número de bahía se entrega en la Guía del Huésped tras completar el Registro de Huéspedes).",
 		faq1707Q3:
 			"¿Cuál es la tarifa por noche, estancia mínima y política de cancelación para Reserva Directa?",
 		faq1707A3:
@@ -1596,7 +1602,7 @@ export const dict = {
 		faq1707Q5:
 			"¿Cómo funcionan el Registro de Huéspedes y la Credencial de Acceso 0XXXXXX#?",
 		faq1707A5:
-			"Antes de llegar, el Huésped Principal completa en línea el Registro de Huéspedes obligatorio (incluyendo la Autorización de Datos Personales Ley 1581 y la Declaración de Representante de Menores Ley 679 cuando viajan menores). Al enviarlo se desbloquean de inmediato la Guía del Huésped digital, la autorización del Parqueadero Bahía 95 y tu Credencial de Acceso temporal 0XXXXXX# generada aleatoriamente.",
+			"Antes de llegar, el Huésped Principal completa en línea el Registro de Huéspedes obligatorio (incluyendo la Autorización de Datos Personales Ley 1581 y la Declaración de Representante de Menores Ley 679 cuando viajan menores). Al enviarlo se desbloquean de inmediato la Guía del Huésped digital (con el número y autorización de tu Parqueadero Asignado) y tu Credencial de Acceso temporal 0XXXXXX# generada aleatoriamente.",
 		faq1707Q6:
 			"¿Existen tarifas del edificio o días de cierre de piscina en el Edificio Salguero Sunset?",
 		faq1707A6:
@@ -1611,7 +1617,7 @@ export const dict = {
 		faq1606Q2:
 			"¿Cuál es la distribución de camas y el parqueadero asignado en la Propiedad 1606?",
 		faq1606A2:
-			"La Propiedad 1606 tiene 2 Habitaciones y 3 Camas con capacidad hasta para 6 Huéspedes: Habitación Principal con 1 cama Queen, Habitación de Huéspedes con 1 cama doble y Sala con 1 sofá cama extraíble, además de 2 baños completos y Espacio de Parqueadero Asignado Bahía 87 sin costo adicional.",
+			"La Propiedad 1606 tiene 2 Habitaciones y 3 Camas con capacidad hasta para 6 Huéspedes: Habitación Principal con 1 cama Queen, Habitación de Huéspedes con 1 cama doble y Sala con 1 sofá cama extraíble, además de 2 baños completos y un Espacio de Parqueadero Asignado privado y cubierto dentro del Edificio Salguero Sunset sin costo adicional (el número de bahía se entrega en la Guía del Huésped tras completar el Registro de Huéspedes).",
 		faq1606Q3:
 			"¿Cuál es la tarifa por noche, estancia mínima y política de cancelación para Reserva Directa?",
 		faq1606A3:
@@ -1623,7 +1629,7 @@ export const dict = {
 		faq1606Q5:
 			"¿Cómo funcionan el Registro de Huéspedes y la Credencial de Acceso 0XXXXXX#?",
 		faq1606A5:
-			"Antes de llegar, el Huésped Principal completa en línea el Registro de Huéspedes obligatorio (incluyendo la Autorización de Datos Personales Ley 1581 y la Declaración de Representante de Menores Ley 679 cuando viajan menores). Al enviarlo se desbloquean de inmediato la Guía del Huésped digital, la autorización del Parqueadero Bahía 87 y tu Credencial de Acceso temporal 0XXXXXX# generada aleatoriamente.",
+			"Antes de llegar, el Huésped Principal completa en línea el Registro de Huéspedes obligatorio (incluyendo la Autorización de Datos Personales Ley 1581 y la Declaración de Representante de Menores Ley 679 cuando viajan menores). Al enviarlo se desbloquean de inmediato la Guía del Huésped digital (con el número y autorización de tu Parqueadero Asignado) y tu Credencial de Acceso temporal 0XXXXXX# generada aleatoriamente.",
 		faq1606Q6:
 			"¿Existen tarifas del edificio o días de cierre de piscina en el Edificio Salguero Sunset?",
 		faq1606A6:
@@ -1660,8 +1666,10 @@ export const dict = {
 		schemaMasterBedroom: "Habitación Principal",
 		schemaGuestBedroom: "Habitación de Huéspedes",
 		schemaLivingRoom: "Sala de Estar",
-		schemaAmenityParking1707: "Parqueadero Privado Asignado — Bahía 95",
-		schemaAmenityParking1606: "Parqueadero Privado Asignado — Bahía 87",
+		schemaAmenityParking1707:
+			"Parqueadero Privado Asignado Cubierto (Incluido)",
+		schemaAmenityParking1606:
+			"Parqueadero Privado Asignado Cubierto (Incluido)",
 		schemaAmenityLaundry: "Lavandería en la Propiedad (Lavadora y Secadora)",
 		schemaAmenityWorkspace: "Espacio de Trabajo Dedicado para Portátil",
 		// #311 Destination Guides navigation, footer & contextual links
@@ -1755,7 +1763,7 @@ export const dict = {
 		aboutText1:
 			"Profitez de notre appartement moderne en bord de mer au 17e étage de l'Edificio Salguero Sunset, avec couchers de soleil panoramiques sur la mer des Caraïbes, fibre optique 900 Mbps et espace de travail ergonomique, à 1 pâté de maisons de Playa Salguero.",
 		aboutText2:
-			"Accueille jusqu'à 6 Voyageurs dans 2 chambres et 4 lits (Chambre Principale avec 1 lit Queen, Chambre d'Invités avec 2 lits simples et Salon avec 1 canapé-lit convertible), plus 2 salles de bain, terrasse privée vue mer, cuisine équipée, buanderie intégrée, arrivée autonome par serrure connectée et Place de stationnement attribuée Baie 95.",
+			"Accueille jusqu'à 6 Voyageurs dans 2 chambres et 4 lits (Chambre Principale avec 1 lit Queen, Chambre d'Invités avec 2 lits simples et Salon avec 1 canapé-lit convertible), plus 2 salles de bain, terrasse privée vue mer, cuisine équipée, buanderie intégrée, arrivée autonome par serrure connectée et Place de stationnement attribuée privée et couverte dans l'Edificio Salguero Sunset (numéro de place communiqué dans le Guide du Voyageur après l'enregistrement).",
 		amenitiesTitle: "Équipements Principaux",
 		amWifi: "Wi-Fi Haut Débit",
 		amKitchen: "Cuisine Équipée",
@@ -1807,7 +1815,7 @@ export const dict = {
 		about1606Text1:
 			"Découvrez notre refuge serein en bord de mer au 16e étage de l'Edificio Salguero Sunset, pensé pour les couples et les familles avec des couchers de soleil sur la mer des Caraïbes, la fibre optique 900 Mbps et une atmosphère paisible à deux pas de Playa Salguero.",
 		about1606Text2:
-			"Accueille jusqu'à 6 Voyageurs dans 2 chambres et 3 lits (Chambre Principale avec 1 lit Queen, Chambre d'Invités avec 1 lit double et Salon avec 1 canapé-lit convertible), plus 2 salles de bain, terrasse privée au coucher du soleil, cuisine équipée, buanderie intégrée, arrivée autonome par serrure connectée et Place de stationnement attribuée Baie 87.",
+			"Accueille jusqu'à 6 Voyageurs dans 2 chambres et 3 lits (Chambre Principale avec 1 lit Queen, Chambre d'Invités avec 1 lit double et Salon avec 1 canapé-lit convertible), plus 2 salles de bain, terrasse privée au coucher du soleil, cuisine équipée, buanderie intégrée, arrivée autonome par serrure connectée et Place de stationnement attribuée privée et couverte dans l'Edificio Salguero Sunset (numéro de place communiqué dans le Guide du Voyageur après l'enregistrement).",
 		reviewsTitle: "Expériences des Voyageurs",
 		review1Text:
 			"\"L'endroit est idéal pour la détente et les moments en famille, exactement comme sur les photos. Le service de l'hôte est excellent. Hautement recommandé.\"",
@@ -2418,8 +2426,10 @@ export const dict = {
 		homeCompareRowWifi: "Wi-Fi Fibre Optique",
 		homeCompareWifiValue: "Fibre jusqu'à 900 Mbps",
 		homeCompareRowParking: "Place de Parking Attribuée",
-		homeCompare1707Parking: "Inclus — Place 95",
-		homeCompare1606Parking: "Inclus — Place 87",
+		homeCompare1707Parking:
+			"Inclus — Place privée couverte (attribuée dans le Guide du Voyageur)",
+		homeCompare1606Parking:
+			"Inclus — Place privée couverte (attribuée dans le Guide du Voyageur)",
 		homeCompareRowCheckInOut: "Arrivée / Départ",
 		homeCompareCheckInOutValue:
 			"15:00 / 11:00 (Arrivée autonome par serrure connectée)",
@@ -2471,7 +2481,7 @@ export const dict = {
 		faq1707Q2:
 			"Quelle est la configuration des lits et du parking pour la Propriété 1707 ?",
 		faq1707A2:
-			"La Propriété 1707 compte 2 Chambres et 4 Lits pouvant accueillir jusqu'à 6 Voyageurs : Chambre Principale avec 1 lit Queen, Chambre d'Invités avec 2 lits simples et Salon avec 1 canapé-lit convertible, ainsi que 2 salles de bain complètes et la Place de stationnement attribuée Baie 95 incluse.",
+			"La Propriété 1707 compte 2 Chambres et 4 Lits pouvant accueillir jusqu'à 6 Voyageurs : Chambre Principale avec 1 lit Queen, Chambre d'Invités avec 2 lits simples et Salon avec 1 canapé-lit convertible, ainsi que 2 salles de bain complètes et une Place de stationnement attribuée privée et couverte incluse dans l'Edificio Salguero Sunset (le numéro de place figure dans le Guide du Voyageur après validation du Registre des Voyageurs).",
 		faq1707Q3:
 			"Quels sont le tarif par nuit, le séjour minimum et la politique d'annulation en Réservation Directe ?",
 		faq1707A3:
@@ -2483,7 +2493,7 @@ export const dict = {
 		faq1707Q5:
 			"Comment fonctionnent le Registre des Voyageurs et le code d'accès 0XXXXXX# ?",
 		faq1707A5:
-			"Avant votre arrivée, le Voyageur Principal remplit le Registre des Voyageurs en ligne obligatoire (incluant l'Autorisation de Données Personnelles Loi 1581 et l'Attestation de Représentant de Mineur Loi 679 en présence de mineurs). La validation débloque immédiatement le Guide du Voyageur numérique, l'accès à la Baie 95 et votre code PIN temporaire aléatoire 0XXXXXX#.",
+			"Avant votre arrivée, le Voyageur Principal remplit le Registre des Voyageurs en ligne obligatoire (incluant l'Autorisation de Données Personnelles Loi 1581 et l'Attestation de Représentant de Mineur Loi 679 en présence de mineurs). La validation débloque immédiatement le Guide du Voyageur numérique (incluant le numéro et l'autorisation de votre Place de stationnement attribuée) et votre code PIN temporaire aléatoire 0XXXXXX#.",
 		faq1707Q6:
 			"Y a-t-il des frais d'immeuble ou des jours de fermeture de la piscine à l'Edificio Salguero Sunset ?",
 		faq1707A6:
@@ -2498,7 +2508,7 @@ export const dict = {
 		faq1606Q2:
 			"Quelle est la configuration des lits et du parking pour la Propriété 1606 ?",
 		faq1606A2:
-			"La Propriété 1606 compte 2 Chambres et 3 Lits pouvant accueillir jusqu'à 6 Voyageurs : Chambre Principale avec 1 lit Queen, Chambre d'Invités avec 1 lit double et Salon avec 1 canapé-lit convertible, ainsi que 2 salles de bain complètes et la Place de stationnement attribuée Baie 87 incluse.",
+			"La Propriété 1606 compte 2 Chambres et 3 Lits pouvant accueillir jusqu'à 6 Voyageurs : Chambre Principale avec 1 lit Queen, Chambre d'Invités avec 1 lit double et Salon avec 1 canapé-lit convertible, ainsi que 2 salles de bain complètes et une Place de stationnement attribuée privée et couverte incluse dans l'Edificio Salguero Sunset (le numéro de place figure dans le Guide du Voyageur après validation du Registre des Voyageurs).",
 		faq1606Q3:
 			"Quels sont le tarif par nuit, le séjour minimum et la politique d'annulation en Réservation Directe ?",
 		faq1606A3:
@@ -2510,7 +2520,7 @@ export const dict = {
 		faq1606Q5:
 			"Comment fonctionnent le Registre des Voyageurs et le code d'accès 0XXXXXX# ?",
 		faq1606A5:
-			"Avant votre arrivée, le Voyageur Principal remplit le Registre des Voyageurs en ligne obligatoire (incluant l'Autorisation de Données Personnelles Loi 1581 et l'Attestation de Représentant de Mineur Loi 679 en présence de mineurs). La validation débloque immédiatement le Guide du Voyageur numérique, l'accès à la Baie 87 et votre code PIN temporaire aléatoire 0XXXXXX#.",
+			"Avant votre arrivée, le Voyageur Principal remplit le Registre des Voyageurs en ligne obligatoire (incluant l'Autorisation de Données Personnelles Loi 1581 et l'Attestation de Représentant de Mineur Loi 679 en présence de mineurs). La validation débloque immédiatement le Guide du Voyageur numérique (incluant le numéro et l'autorisation de votre Place de stationnement attribuée) et votre code PIN temporaire aléatoire 0XXXXXX#.",
 		faq1606Q6:
 			"Y a-t-il des frais d'immeuble ou des jours de fermeture de la piscine à l'Edificio Salguero Sunset ?",
 		faq1606A6:
@@ -2547,8 +2557,10 @@ export const dict = {
 		schemaMasterBedroom: "Chambre Principale",
 		schemaGuestBedroom: "Chambre d'Invités",
 		schemaLivingRoom: "Salon",
-		schemaAmenityParking1707: "Place de Stationnement Attribuée — Baie 95",
-		schemaAmenityParking1606: "Place de Stationnement Attribuée — Baie 87",
+		schemaAmenityParking1707:
+			"Place de Stationnement Attribuée Privée et Couverte (Incluse)",
+		schemaAmenityParking1606:
+			"Place de Stationnement Attribuée Privée et Couverte (Incluse)",
 		schemaAmenityLaundry: "Buanderie Privée (Lave-linge et Sèche-linge)",
 		schemaAmenityWorkspace: "Espace de Travail Dédié pour Ordinateur Portable",
 		// #311 Destination Guides navigation, footer & contextual links
@@ -2642,7 +2654,7 @@ export const dict = {
 		aboutText1:
 			"Goditi il nostro moderno appartamento fronte mare al 17° piano dell'Edificio Salguero Sunset, con tramonti panoramici sul Mar dei Caraibi, fibra ottica 900 Mbps e postazione lavoro ergonomica, a solo 1 isolato da Playa Salguero.",
 		aboutText2:
-			"Ospita fino a 6 Ospiti in 2 camere da letto e 4 letti (Camera Principale con 1 letto Queen, Camera degli Ospiti con 2 letti singoli e Soggiorno con 1 divano letto estraibile), oltre a 2 bagni, terrazza privata vista mare, cucina attrezzata, lavanderia interna, self check-in con serratura smart e Posto auto assegnato Stallo 95.",
+			"Ospita fino a 6 Ospiti in 2 camere da letto e 4 letti (Camera Principale con 1 letto Queen, Camera degli Ospiti con 2 letti singoli e Soggiorno con 1 divano letto estraibile), oltre a 2 bagni, terrazza privata vista mare, cucina attrezzata, lavanderia interna, self check-in con serratura smart e Posto auto assegnato privato e coperto all'interno dell'Edificio Salguero Sunset (numero dello stallo comunicato nella Guida dell'Ospite dopo la registrazione).",
 		amenitiesTitle: "Servizi Principali",
 		amWifi: "Wi-Fi ad Alta Velocità",
 		amKitchen: "Cucina Attrezzata",
@@ -2694,7 +2706,7 @@ export const dict = {
 		about1606Text1:
 			"Vivi il nostro sereno rifugio fronte mare al 16° piano dell'Edificio Salguero Sunset, progettato per coppie e famiglie con tramonti sul Mar dei Caraibi, fibra ottica 900 Mbps e un'atmosfera tranquilla a pochi passi da Playa Salguero.",
 		about1606Text2:
-			"Ospita fino a 6 Ospiti in 2 camere da letto e 3 letti (Camera Principale con 1 letto Queen, Camera degli Ospiti con 1 letto matrimoniale e Soggiorno con 1 divano letto estraibile), oltre a 2 bagni, terrazza privata al tramonto, cucina attrezzata, lavanderia interna, self check-in con serratura smart e Posto auto assegnato Stallo 87.",
+			"Ospita fino a 6 Ospiti in 2 camere da letto e 3 letti (Camera Principale con 1 letto Queen, Camera degli Ospiti con 1 letto matrimoniale e Soggiorno con 1 divano letto estraibile), oltre a 2 bagni, terrazza privata al tramonto, cucina attrezzata, lavanderia interna, self check-in con serratura smart e Posto auto assegnato privato e coperto all'interno dell'Edificio Salguero Sunset (numero dello stallo comunicato nella Guida dell'Ospite dopo la registrazione).",
 		reviewsTitle: "Esperienze degli Ospiti",
 		review1Text:
 			'"Il posto è ideale per il relax e il tempo in famiglia, esattamente come mostrato nelle foto. Il servizio dell\'host è eccellente. Altamente raccomandato."',
@@ -3293,8 +3305,10 @@ export const dict = {
 		homeCompareRowWifi: "Wi-Fi Fibra Ottica",
 		homeCompareWifiValue: "Fibra fino a 900 Mbps",
 		homeCompareRowParking: "Posto Auto Assegnato",
-		homeCompare1707Parking: "Incluso — Posto 95",
-		homeCompare1606Parking: "Incluso — Posto 87",
+		homeCompare1707Parking:
+			"Incluso — Posto privato coperto (assegnato nella Guida dell'Ospite)",
+		homeCompare1606Parking:
+			"Incluso — Posto privato coperto (assegnato nella Guida dell'Ospite)",
 		homeCompareRowCheckInOut: "Check-in / Check-out",
 		homeCompareCheckInOutValue:
 			"15:00 / 11:00 (Check-in autonomo con serratura smart)",
@@ -3346,7 +3360,7 @@ export const dict = {
 		faq1707Q2:
 			"Qual è la configurazione dei letti e del parcheggio per la Proprietà 1707?",
 		faq1707A2:
-			"La Proprietà 1707 dispone di 2 Camere da letto e 4 Letti per un massimo di 6 Ospiti: Camera Principale con 1 letto Queen, Camera degli Ospiti con 2 letti singoli e Soggiorno con 1 divano letto estraibile, oltre a 2 bagni completi e Posto auto assegnato Stallo 95 gratuito.",
+			"La Proprietà 1707 dispone di 2 Camere da letto e 4 Letti per un massimo di 6 Ospiti: Camera Principale con 1 letto Queen, Camera degli Ospiti con 2 letti singoli e Soggiorno con 1 divano letto estraibile, oltre a 2 bagni completi e un Posto auto assegnato privato e coperto gratuito all'interno dell'Edificio Salguero Sunset (il numero dello stallo viene comunicato nella Guida dell'Ospite dopo la compilazione del Registro degli Ospiti).",
 		faq1707Q3:
 			"Quali sono la tariffa notturna, il soggiorno minimo e la politica di cancellazione per una Prenotazione Diretta?",
 		faq1707A3:
@@ -3358,7 +3372,7 @@ export const dict = {
 		faq1707Q5:
 			"Come funzionano il Registro degli Ospiti e la Credenziale di Accesso 0XXXXXX#?",
 		faq1707A5:
-			"Prima dell'arrivo, l'Ospite Principale compila il Registro degli Ospiti online obbligatorio (inclusa l'Autorizzazione al Trattamento dei Dati Legge 1581 e l'Attestazione per Minori Legge 679 in caso di minori). L'invio sblocca subito la Guida dell'Ospite digitale, l'autorizzazione dello Stallo 95 e il codice PIN temporaneo casuale 0XXXXXX#.",
+			"Prima dell'arrivo, l'Ospite Principale compila il Registro degli Ospiti online obbligatorio (inclusa l'Autorizzazione al Trattamento dei Dati Legge 1581 e l'Attestazione per Minori Legge 679 in caso di minori). L'invio sblocca subito la Guida dell'Ospite digitale (con il numero e l'autorizzazione del Posto auto assegnato) e il codice PIN temporaneo casuale 0XXXXXX#.",
 		faq1707Q6:
 			"Ci sono costi condominiali o giorni di chiusura della piscina nell'Edificio Salguero Sunset?",
 		faq1707A6:
@@ -3372,7 +3386,7 @@ export const dict = {
 		faq1606Q2:
 			"Qual è la configurazione dei letti e del parcheggio per la Proprietà 1606?",
 		faq1606A2:
-			"La Proprietà 1606 dispone di 2 Camere da letto e 3 Letti per un massimo di 6 Ospiti: Camera Principale con 1 letto Queen, Camera degli Ospiti con 1 letto matrimoniale e Soggiorno con 1 divano letto estraibile, oltre a 2 bagni completi e Posto auto assegnato Stallo 87 gratuito.",
+			"La Proprietà 1606 dispone di 2 Camere da letto e 3 Letti per un massimo di 6 Ospiti: Camera Principale con 1 letto Queen, Camera degli Ospiti con 1 letto matrimoniale e Soggiorno con 1 divano letto estraibile, oltre a 2 bagni completi e un Posto auto assegnato privato e coperto gratuito all'interno dell'Edificio Salguero Sunset (il numero dello stallo viene comunicato nella Guida dell'Ospite dopo la compilazione del Registro degli Ospiti).",
 		faq1606Q3:
 			"Quali sono la tariffa notturna, il soggiorno minimo e la politica di cancellazione per una Prenotazione Diretta?",
 		faq1606A3:
@@ -3384,7 +3398,7 @@ export const dict = {
 		faq1606Q5:
 			"Come funzionano il Registro degli Ospiti e la Credenziale di Accesso 0XXXXXX#?",
 		faq1606A5:
-			"Prima dell'arrivo, l'Ospite Principale compila il Registro degli Ospiti online obbligatorio (inclusa l'Autorizzazione al Trattamento dei Dati Legge 1581 e l'Attestazione per Minori Legge 679 in caso di minori). L'invio sblocca subito la Guida dell'Ospite digitale, l'autorizzazione dello Stallo 87 e il codice PIN temporaneo casuale 0XXXXXX#.",
+			"Prima dell'arrivo, l'Ospite Principale compila il Registro degli Ospiti online obbligatorio (inclusa l'Autorizzazione al Trattamento dei Dati Legge 1581 e l'Attestazione per Minori Legge 679 in caso di minori). L'invio sblocca subito la Guida dell'Ospite digitale (con il numero e l'autorizzazione del Posto auto assegnato) e il codice PIN temporaneo casuale 0XXXXXX#.",
 		faq1606Q6:
 			"Ci sono costi condominiali o giorni di chiusura della piscina nell'Edificio Salguero Sunset?",
 		faq1606A6:
@@ -3421,8 +3435,8 @@ export const dict = {
 		schemaMasterBedroom: "Camera Padronale",
 		schemaGuestBedroom: "Camera degli Ospiti",
 		schemaLivingRoom: "Soggiorno",
-		schemaAmenityParking1707: "Parcheggio Privato Assegnato — Stallo 95",
-		schemaAmenityParking1606: "Parcheggio Privato Assegnato — Stallo 87",
+		schemaAmenityParking1707: "Parcheggio Privato Assegnato Coperto (Incluso)",
+		schemaAmenityParking1606: "Parcheggio Privato Assegnato Coperto (Incluso)",
 		schemaAmenityLaundry: "Lavanderia Interna (Lavatrice e Asciugatrice)",
 		schemaAmenityWorkspace: "Postazione di Lavoro Dedicata per Laptop",
 		// #311 Destination Guides navigation, footer & contextual links
@@ -3516,7 +3530,7 @@ export const dict = {
 		aboutText1:
 			"Genieße unser modernes Strandapartment im 17. Stock des Edificio Salguero Sunset mit Panoramablick auf Sonnenuntergänge über der Karibik, 900-Mbit/s-Glasfaser-WLAN und ergonomischem Arbeitsplatz – nur 1 Block vom Playa Salguero entfernt.",
 		aboutText2:
-			"Bietet Platz für bis zu 6 Gäste in 2 Schlafzimmern und 4 Betten (Hauptschlafzimmer mit 1 Queen-Bett, Gästezimmer mit 2 Einzelbetten und Wohnzimmer mit 1 ausziehbaren Schlafsofa), sowie 2 Bäder, private Meerblick-Terrasse, voll ausgestattete Küche, Waschmaschine, Smart-Lock-Self-Check-in und Zugewiesener Parkplatz Stellplatz 95.",
+			"Bietet Platz für bis zu 6 Gäste in 2 Schlafzimmern und 4 Betten (Hauptschlafzimmer mit 1 Queen-Bett, Gästezimmer mit 2 Einzelbetten und Wohnzimmer mit 1 ausziehbaren Schlafsofa), sowie 2 Bäder, private Meerblick-Terrasse, voll ausgestattete Küche, Waschmaschine, Smart-Lock-Self-Check-in und einen privaten, überdachten Zugewiesenen Parkplatz im Edificio Salguero Sunset (Stellplatznummer im Gästeführer nach der Registrierung).",
 		amenitiesTitle: "Premium-Ausstattung",
 		amWifi: "High-Speed-WLAN",
 		amKitchen: "Voll ausgestattete Küche",
@@ -3568,7 +3582,7 @@ export const dict = {
 		about1606Text1:
 			"Erleben Sie unseren ruhigen Strandrückzugsort im 16. Stock des Edificio Salguero Sunset – ideal für Paare und Familien mit weiten Karibik-Sonnenuntergängen, 900-Mbit/s-Glasfaser-WLAN und friedlicher Atmosphäre nur wenige Schritte vom Playa Salguero entfernt.",
 		about1606Text2:
-			"Bietet Platz für bis zu 6 Gäste in 2 Schlafzimmern und 3 Betten (Hauptschlafzimmer mit 1 Queen-Bett, Gästezimmer mit 1 Doppelbett und Wohnzimmer mit 1 ausziehbaren Schlafsofa), sowie 2 Bäder, private Sonnenuntergangsterrasse, voll ausgestattete Küche, Waschmaschine, Smart-Lock-Self-Check-in und Zugewiesener Parkplatz Stellplatz 87.",
+			"Bietet Platz für bis zu 6 Gäste in 2 Schlafzimmern und 3 Betten (Hauptschlafzimmer mit 1 Queen-Bett, Gästezimmer mit 1 Doppelbett und Wohnzimmer mit 1 ausziehbaren Schlafsofa), sowie 2 Bäder, private Sonnenuntergangsterrasse, voll ausgestattete Küche, Waschmaschine, Smart-Lock-Self-Check-in und einen privaten, überdachten Zugewiesenen Parkplatz im Edificio Salguero Sunset (Stellplatznummer im Gästeführer nach der Registrierung).",
 		reviewsTitle: "Gästeerlebnisse",
 		review1Text:
 			'"Der Ort ist ideal für Entspannung und Familienzeit, genau wie auf den Fotos gezeigt. Der Service des Gastgebers ist ausgezeichnet. Sehr zu empfehlen."',
@@ -4176,8 +4190,10 @@ export const dict = {
 		homeCompareRowWifi: "Glasfaser-WLAN",
 		homeCompareWifiValue: "Bis zu 900 Mbps Glasfaser",
 		homeCompareRowParking: "Zugewiesener Parkplatz",
-		homeCompare1707Parking: "Inklusive — Stellplatz 95",
-		homeCompare1606Parking: "Inklusive — Stellplatz 87",
+		homeCompare1707Parking:
+			"Inklusive — Privater überdachter Stellplatz (im Gästeführer)",
+		homeCompare1606Parking:
+			"Inklusive — Privater überdachter Stellplatz (im Gästeführer)",
 		homeCompareRowCheckInOut: "Check-in / Check-out",
 		homeCompareCheckInOutValue:
 			"15:00 / 11:00 (Selbst-Check-in mit Smart-Lock)",
@@ -4228,7 +4244,7 @@ export const dict = {
 		faq1707Q2:
 			"Wie sind die Bettenaufteilung und der Parkplatz der Unterkunft 1707?",
 		faq1707A2:
-			"Die Unterkunft 1707 verfügt über 2 Schlafzimmer und 4 Betten für bis zu 6 Gäste: Hauptschlafzimmer mit 1 Queen-Bett, Gästezimmer mit 2 Einzelbetten und Wohnzimmer mit 1 ausziehbaren Schlafsofa, plus 2 Vollbäder und den kostenlosen Zugewiesenen Parkplatz Stellplatz 95.",
+			"Die Unterkunft 1707 verfügt über 2 Schlafzimmer und 4 Betten für bis zu 6 Gäste: Hauptschlafzimmer mit 1 Queen-Bett, Gästezimmer mit 2 Einzelbetten und Wohnzimmer mit 1 ausziehbaren Schlafsofa, plus 2 Vollbäder und einen kostenlosen, privaten überdachten Zugewiesenen Parkplatz im Edificio Salguero Sunset (die genaue Stellplatznummer erhalten Sie nach dem Gästeregister im Gästeführer).",
 		faq1707Q3:
 			"Wie lauten Nachttarif, Mindestaufenthalt und Stornierungsbedingungen für Direktreservierungen?",
 		faq1707A3:
@@ -4240,7 +4256,7 @@ export const dict = {
 		faq1707Q5:
 			"Wie funktionieren das Gästeregister und der Zugangscode 0XXXXXX#?",
 		faq1707A5:
-			"Vor Anreise füllt der Hauptgast das gesetzlich vorgeschriebene Online-Gästeregister aus (inkl. Datenschutz-Einwilligung nach Gesetz 1581 und Minderjährigen-Bestätigung nach Gesetz 679 bei Kindern). Danach werden der digitale Gästeführer, die Parkfreigabe für Stellplatz 95 und Ihr zufälliger temporärer Smart-Lock-Code 0XXXXXX# sofort freigeschaltet.",
+			"Vor Anreise füllt der Hauptgast das gesetzlich vorgeschriebene Online-Gästeregister aus (inkl. Datenschutz-Einwilligung nach Gesetz 1581 und Minderjährigen-Bestätigung nach Gesetz 679 bei Kindern). Danach werden der digitale Gästeführer (inkl. Zuweisung und Parkfreigabe für Ihren Zugewiesenen Parkplatz) und Ihr zufälliger temporärer Smart-Lock-Code 0XXXXXX# sofort freigeschaltet.",
 		faq1707Q6:
 			"Gibt es Gebäudegebühren oder Pool-Schließtage im Edificio Salguero Sunset?",
 		faq1707A6:
@@ -4254,7 +4270,7 @@ export const dict = {
 		faq1606Q2:
 			"Wie sind die Bettenaufteilung und der Parkplatz der Unterkunft 1606?",
 		faq1606A2:
-			"Die Unterkunft 1606 verfügt über 2 Schlafzimmer und 3 Betten für bis zu 6 Gäste: Hauptschlafzimmer mit 1 Queen-Bett, Gästezimmer mit 1 Doppelbett und Wohnzimmer mit 1 ausziehbaren Schlafsofa, plus 2 Vollbäder und den kostenlosen Zugewiesenen Parkplatz Stellplatz 87.",
+			"Die Unterkunft 1606 verfügt über 2 Schlafzimmer und 3 Betten für bis zu 6 Gäste: Hauptschlafzimmer mit 1 Queen-Bett, Gästezimmer mit 1 Doppelbett und Wohnzimmer mit 1 ausziehbaren Schlafsofa, plus 2 Vollbäder und einen kostenlosen, privaten überdachten Zugewiesenen Parkplatz im Edificio Salguero Sunset (die genaue Stellplatznummer erhalten Sie nach dem Gästeregister im Gästeführer).",
 		faq1606Q3:
 			"Wie lauten Nachttarif, Mindestaufenthalt und Stornierungsbedingungen für Direktreservierungen?",
 		faq1606A3:
@@ -4266,7 +4282,7 @@ export const dict = {
 		faq1606Q5:
 			"Wie funktionieren das Gästeregister und der Zugangscode 0XXXXXX#?",
 		faq1606A5:
-			"Vor Anreise füllt der Hauptgast das gesetzlich vorgeschriebene Online-Gästeregister aus (inkl. Datenschutz-Einwilligung nach Gesetz 1581 und Minderjährigen-Bestätigung nach Gesetz 679 bei Kindern). Danach werden der digitale Gästeführer, die Parkfreigabe für Stellplatz 87 und Ihr zufälliger temporärer Smart-Lock-Code 0XXXXXX# sofort freigeschaltet.",
+			"Vor Anreise füllt der Hauptgast das gesetzlich vorgeschriebene Online-Gästeregister aus (inkl. Datenschutz-Einwilligung nach Gesetz 1581 und Minderjährigen-Bestätigung nach Gesetz 679 bei Kindern). Danach werden der digitale Gästeführer (inkl. Zuweisung und Parkfreigabe für Ihren Zugewiesenen Parkplatz) und Ihr zufälliger temporärer Smart-Lock-Code 0XXXXXX# sofort freigeschaltet.",
 		faq1606Q6:
 			"Gibt es Gebäudegebühren oder Pool-Schließtage im Edificio Salguero Sunset?",
 		faq1606A6:
@@ -4303,8 +4319,10 @@ export const dict = {
 		schemaMasterBedroom: "Hauptschlafzimmer",
 		schemaGuestBedroom: "Gästezimmer",
 		schemaLivingRoom: "Wohnzimmer",
-		schemaAmenityParking1707: "Zugewiesener Parkplatz — Stellplatz 95",
-		schemaAmenityParking1606: "Zugewiesener Parkplatz — Stellplatz 87",
+		schemaAmenityParking1707:
+			"Privater Überdachter Zugewiesener Parkplatz (Inklusive)",
+		schemaAmenityParking1606:
+			"Privater Überdachter Zugewiesener Parkplatz (Inklusive)",
 		schemaAmenityLaundry:
 			"Waschküche in der Unterkunft (Waschmaschine & Trockner)",
 		schemaAmenityWorkspace: "Eigener Laptop-Arbeitsplatz",
@@ -4399,7 +4417,7 @@ export const dict = {
 		aboutText1:
 			"プラヤ・サルグエロのビーチからわずか1ブロック、Edificio Salguero Sunsetの17階にあるモダンなビーチフロント物件です。カリブ海に沈むパノラマの夕日、900 Mbps光ファイバーWi-Fi、人間工学に基づいたワークスペースをお楽しみください。",
 		aboutText2:
-			"2ベッドルーム・4ベッド（主寝室：クイーンベッド1台、ゲスト寝室：シングル／ツインベッド2台、リビング：引き出し式ソファベッド1台）で最大6名様まで宿泊可能。バスルーム2室、海を望むプライベートテラス、設備の整ったキッチン、室内洗濯機、スマートロックによるセルフチェックイン、専用駐車スペース 95番（Bay 95）を備えています。",
+			"2ベッドルーム・4ベッド（主寝室：クイーンベッド1台、ゲスト寝室：シングル／ツインベッド2台、リビング：引き出し式ソファベッド1台）で最大6名様まで宿泊可能。バスルーム2室、海を望むプライベートテラス、設備の整ったキッチン、室内洗濯機、スマートロックによるセルフチェックイン、エディフィシオ・サルグエロ・サンセット内の屋根付き専用駐車スペース（区画番号は宿泊者登録後のゲストガイドでご案内）を備えています。",
 		amenitiesTitle: "主な設備",
 		amWifi: "高速Wi-Fi",
 		amKitchen: "設備の整ったキッチン",
@@ -4453,7 +4471,7 @@ export const dict = {
 		about1606Text1:
 			"プラヤ・サルグエロのビーチからすぐ、Edificio Salguero Sunsetの16階にある穏やかなビーチフロントの隠れ家です。カップルやご家族向けに設計され、カリブ海の美しい夕日と900 Mbps光ファイバーWi-Fiをお楽しみいただけます。",
 		about1606Text2:
-			"2ベッドルーム・3ベッド（主寝室：クイーンベッド1台、ゲスト寝室：ダブルベッド1台、リビング：引き出し式ソファベッド1台）で最大6名様まで宿泊可能。バスルーム2室、サンセットテラス、設備の整ったキッチン、室内洗濯機、スマートロックによるセルフチェックイン、専用駐車スペース 87番（Bay 87）を備えています。",
+			"2ベッドルーム・3ベッド（主寝室：クイーンベッド1台、ゲスト寝室：ダブルベッド1台、リビング：引き出し式ソファベッド1台）で最大6名様まで宿泊可能。バスルーム2室、サンセットテラス、設備の整ったキッチン、室内洗濯機、スマートロックによるセルフチェックイン、エディフィシオ・サルグエロ・サンセット内の屋根付き専用駐車スペース（区画番号は宿泊者登録後のゲストガイドでご案内）を備えています。",
 		reviewsTitle: "ゲストの体験",
 		review1Text:
 			"「リラックスや家族との時間に最適な場所で、写真の通りでした。ホストのサービスも素晴らしく、非常におすすめです。」",
@@ -5045,8 +5063,10 @@ export const dict = {
 		homeCompareRowWifi: "光ファイバーWi-Fi",
 		homeCompareWifiValue: "最大 900 Mbps 光ファイバー",
 		homeCompareRowParking: "専用駐車区画",
-		homeCompare1707Parking: "無料付属 — 駐車区画 95番",
-		homeCompare1606Parking: "無料付属 — 駐車区画 87番",
+		homeCompare1707Parking:
+			"無料付属 — 屋根付き専用駐車スペース（ゲストガイドにてご案内）",
+		homeCompare1606Parking:
+			"無料付属 — 屋根付き専用駐車スペース（ゲストガイドにてご案内）",
 		homeCompareRowCheckInOut: "チェックイン / チェックアウト",
 		homeCompareCheckInOutValue:
 			"15:00 / 11:00（スマートロックによるセルフチェックイン）",
@@ -5097,7 +5117,7 @@ export const dict = {
 		faq1707Q2:
 			"物件 1707のベッド構成と専用駐車スペースについて教えてください。",
 		faq1707A2:
-			"物件 1707は2ベッドルーム・4ベッドで最大6名様まで宿泊できます（主寝室：クイーンベッド1台、ゲスト寝室：シングル／ツインベッド2台、リビング：引き出し式ソファベッド1台）。バスルーム2室と無料の専用駐車スペース 95番（Bay 95）が含まれます。",
+			"物件 1707は2ベッドルーム・4ベッドで最大6名様まで宿泊できます（主寝室：クイーンベッド1台、ゲスト寝室：シングル／ツインベッド2台、リビング：引き出し式ソファベッド1台）。バスルーム2室とエディフィシオ・サルグエロ・サンセット内の無料・屋根付き専用駐車スペースが含まれます（区画番号は宿泊者名簿の登録完了後にゲストガイドでご案内します）。",
 		faq1707Q3:
 			"直接予約の宿泊料金、最低宿泊数、キャンセルポリシーはどうなっていますか？",
 		faq1707A3:
@@ -5108,7 +5128,7 @@ export const dict = {
 		faq1707Q5:
 			"宿泊者名簿とスマートロック暗証番号（0XXXXXX#）の解除手順を教えてください。",
 		faq1707A5:
-			"ご到着前に代表宿泊者がオンライン宿泊者名簿（コロンビア法第1581号の個人情報同意および未成年同伴時の法第679号保護者宣誓を含む）を提出します。送信完了後、デジタルゲストガイド、専用駐車スペース 95番（Bay 95）の許可、暗号論的乱数による一時的な0XXXXXX#スマートロック暗証番号が即時に解除されます。",
+			"ご到着前に代表宿泊者がオンライン宿泊者名簿（コロンビア法第1581号の個人情報同意および未成年同伴時の法第679号保護者宣誓を含む）を提出します。送信完了後、デジタルゲストガイド（専用駐車スペースの区画番号および駐車許可を含む）と、暗号論的乱数による一時的な0XXXXXX#スマートロック暗証番号が即時に解除されます。",
 		faq1707Q6:
 			"Edificio Salguero Sunsetの建物登録料やプールの休業日はありますか？",
 		faq1707A6:
@@ -5123,7 +5143,7 @@ export const dict = {
 		faq1606Q2:
 			"物件 1606のベッド構成と専用駐車スペースについて教えてください。",
 		faq1606A2:
-			"物件 1606は2ベッドルーム・3ベッドで最大6名様まで宿泊できます（主寝室：クイーンベッド1台、ゲスト寝室：ダブルベッド1台、リビング：引き出し式ソファベッド1台）。バスルーム2室と無料の専用駐車スペース 87番（Bay 87）が含まれます。",
+			"物件 1606は2ベッドルーム・3ベッドで最大6名様まで宿泊できます（主寝室：クイーンベッド1台、ゲスト寝室：ダブルベッド1台、リビング：引き出し式ソファベッド1台）。バスルーム2室とエディフィシオ・サルグエロ・サンセット内の無料・屋根付き専用駐車スペースが含まれます（区画番号は宿泊者名簿の登録完了後にゲストガイドでご案内します）。",
 		faq1606Q3:
 			"直接予約の宿泊料金、最低宿泊数、キャンセルポリシーはどうなっていますか？",
 		faq1606A3:
@@ -5134,7 +5154,7 @@ export const dict = {
 		faq1606Q5:
 			"宿泊者名簿とスマートロック暗証番号（0XXXXXX#）の解除手順を教えてください。",
 		faq1606A5:
-			"ご到着前に代表宿泊者がオンライン宿泊者名簿（コロンビア法第1581号の個人情報同意および未成年同伴時の法第679号保護者宣誓を含む）を提出します。送信完了後、デジタルゲストガイド、専用駐車スペース 87番（Bay 87）の許可、暗号論的乱数による一時的な0XXXXXX#スマートロック暗証番号が即時に解除されます。",
+			"ご到着前に代表宿泊者がオンライン宿泊者名簿（コロンビア法第1581号の個人情報同意および未成年同伴時の法第679号保護者宣誓を含む）を提出します。送信完了後、デジタルゲストガイド（専用駐車スペースの区画番号および駐車許可を含む）と、暗号論的乱数による一時的な0XXXXXX#スマートロック暗証番号が即時に解除されます。",
 		faq1606Q6:
 			"Edificio Salguero Sunsetの建物登録料やプールの休業日はありますか？",
 		faq1606A6:
@@ -5171,8 +5191,8 @@ export const dict = {
 		schemaMasterBedroom: "主寝室",
 		schemaGuestBedroom: "ゲスト用寝室",
 		schemaLivingRoom: "リビングルーム",
-		schemaAmenityParking1707: "専用駐車スペース — 95番（Bay 95）",
-		schemaAmenityParking1606: "専用駐車スペース — 87番（Bay 87）",
+		schemaAmenityParking1707: "屋根付き専用駐車スペース（無料付属）",
+		schemaAmenityParking1606: "屋根付き専用駐車スペース（無料付属）",
 		schemaAmenityLaundry: "室内ランドリー（洗濯機・乾燥機）",
 		schemaAmenityWorkspace: "専用ワークスペース（リモートワーク対応）",
 		// #311 Destination Guides navigation, footer & contextual links

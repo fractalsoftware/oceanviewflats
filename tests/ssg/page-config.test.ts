@@ -1486,7 +1486,7 @@ test("Homepage Hero and Property 1707 / 1606 showcase cards render localized val
 			`${locale.file} must render canonical titles "${locale.expected1707Title}" and "${locale.expected1606Title}"`,
 		);
 
-		// 6. Floor + RNT badges, bath counts, assigned parking bays (Bay 95 & Bay 87), and 7–12 multi-property disclosure
+		// 6. Floor + RNT badges, bath counts, private covered Assigned Parking Space (without exposing bay numbers), and 7–12 multi-property disclosure
 		assert.ok(
 			propSectionHtml.includes(locale.expected1707Badge) &&
 				propSectionHtml.includes(locale.expected1606Badge),
@@ -1495,7 +1495,7 @@ test("Homepage Hero and Property 1707 / 1606 showcase cards render localized val
 		assert.ok(
 			propSectionHtml.includes(locale.expected1707Parking) &&
 				propSectionHtml.includes(locale.expected1606Parking),
-			`${locale.file} must display assigned parking bays (95 and 87) on the property cards`,
+			`${locale.file} must display private covered Assigned Parking Space availability on the property cards`,
 		);
 		assert.ok(
 			propSectionHtml.includes(locale.expectedBaths),

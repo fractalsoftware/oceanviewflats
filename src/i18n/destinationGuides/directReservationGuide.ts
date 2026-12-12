@@ -88,8 +88,8 @@ export const DIRECT_RESERVATION_GUIDE: DestinationGuideDefinition = {
 							],
 							[
 								"Assigned Parking Space",
-								"Included (Bay 95 for 1707, Bay 87 for 1606)",
-								"Same building bay upon vehicle registration",
+								"Included (private covered bay; assigned in Guest Guide)",
+								"Same private covered bay upon vehicle registration",
 							],
 						],
 					},
@@ -110,12 +110,12 @@ export const DIRECT_RESERVATION_GUIDE: DestinationGuideDefinition = {
 						{
 							label: "Property 1707 RNT",
 							value: "RNT #268781",
-							detail: "17th floor • 2 BR / 4 Beds • Bay 95",
+							detail: "17th floor • 2 BR / 4 Beds • Assigned Parking Space",
 						},
 						{
 							label: "Property 1606 RNT",
 							value: "RNT #270413",
-							detail: "16th floor • 2 BR / 3 Beds • Bay 87",
+							detail: "16th floor • 2 BR / 3 Beds • Assigned Parking Space",
 						},
 						{
 							label: "Building Registration Fee",
@@ -243,8 +243,8 @@ export const DIRECT_RESERVATION_GUIDE: DestinationGuideDefinition = {
 							],
 							[
 								"Parqueadero Asignado",
-								"Incluido (Bahía 95 en 1707, Bahía 87 en 1606)",
-								"Misma bahía al registrar la placa",
+								"Incluido (privado cubierto; asignado en Guía del Huésped)",
+								"Mismo parqueadero privado cubierto al registrar la placa",
 							],
 						],
 					},
@@ -265,12 +265,12 @@ export const DIRECT_RESERVATION_GUIDE: DestinationGuideDefinition = {
 						{
 							label: "RNT Propiedad 1707",
 							value: "RNT #268781",
-							detail: "Piso 17 • 2 Hab. / 4 Camas • Bahía 95",
+							detail: "Piso 17 • 2 Hab. / 4 Camas • Parqueadero Privado",
 						},
 						{
 							label: "RNT Propiedad 1606",
 							value: "RNT #270413",
-							detail: "Piso 16 • 2 Hab. / 3 Camas • Bahía 87",
+							detail: "Piso 16 • 2 Hab. / 3 Camas • Parqueadero Privado",
 						},
 						{
 							label: "Registro del Edificio",
@@ -397,8 +397,8 @@ export const DIRECT_RESERVATION_GUIDE: DestinationGuideDefinition = {
 							],
 							[
 								"Place de Parking Attribuée",
-								"Incluse (Place 95 pour 1707, Place 87 pour 1606)",
-								"Même place après déclaration du véhicule",
+								"Incluse (place privée couverte ; Guide du Voyageur)",
+								"Même place couverte après déclaration du véhicule",
 							],
 						],
 					},
@@ -419,12 +419,12 @@ export const DIRECT_RESERVATION_GUIDE: DestinationGuideDefinition = {
 						{
 							label: "RNT Propriété 1707",
 							value: "RNT #268781",
-							detail: "17e étage • 2 Ch. / 4 Lits • Place 95",
+							detail: "17e étage • 2 Ch. / 4 Lits • Parking Privé Couvert",
 						},
 						{
 							label: "RNT Propriété 1606",
 							value: "RNT #270413",
-							detail: "16e étage • 2 Ch. / 3 Lits • Place 87",
+							detail: "16e étage • 2 Ch. / 3 Lits • Parking Privé Couvert",
 						},
 						{
 							label: "Frais d'Immeuble",
@@ -552,8 +552,8 @@ export const DIRECT_RESERVATION_GUIDE: DestinationGuideDefinition = {
 							],
 							[
 								"Posto Auto Assegnato",
-								"Incluso (Posto 95 per 1707, Posto 87 per 1606)",
-								"Stesso posto previa registrazione targa",
+								"Incluso (posto privato coperto; Guida dell'Ospite)",
+								"Stesso posto coperto previa registrazione targa",
 							],
 						],
 					},
@@ -574,12 +574,12 @@ export const DIRECT_RESERVATION_GUIDE: DestinationGuideDefinition = {
 						{
 							label: "RNT Proprietà 1707",
 							value: "RNT #268781",
-							detail: "17° piano • 2 Camere / 4 Letti • Posto 95",
+							detail: "17° piano • 2 Camere / 4 Letti • Posto Coperto",
 						},
 						{
 							label: "RNT Proprietà 1606",
 							value: "RNT #270413",
-							detail: "16° piano • 2 Camere / 3 Letti • Posto 87",
+							detail: "16° piano • 2 Camere / 3 Letti • Posto Coperto",
 						},
 						{
 							label: "Tassa Edificio",
@@ -706,8 +706,8 @@ export const DIRECT_RESERVATION_GUIDE: DestinationGuideDefinition = {
 							],
 							[
 								"Fester Stellplatz",
-								"Inklusive (Platz 95 für 1707, Platz 87 für 1606)",
-								"Gleicher Platz nach Kennzeichen-Registrierung",
+								"Inklusive (privater überdachter Stellplatz; Gästeführer)",
+								"Gleicher überdachter Platz nach Kennzeichen-Registrierung",
 							],
 						],
 					},
@@ -728,12 +728,12 @@ export const DIRECT_RESERVATION_GUIDE: DestinationGuideDefinition = {
 						{
 							label: "RNT Unterkunft 1707",
 							value: "RNT #268781",
-							detail: "17. Stock • 2 SZ / 4 Betten • Platz 95",
+							detail: "17. Stock • 2 SZ / 4 Betten • Privater Stellplatz",
 						},
 						{
 							label: "RNT Unterkunft 1606",
 							value: "RNT #270413",
-							detail: "16. Stock • 2 SZ / 3 Betten • Platz 87",
+							detail: "16. Stock • 2 SZ / 3 Betten • Privater Stellplatz",
 						},
 						{
 							label: "Gebäudegebühr",
@@ -855,8 +855,8 @@ export const DIRECT_RESERVATION_GUIDE: DestinationGuideDefinition = {
 							],
 							[
 								"専用駐車スペース",
-								"無料付属（1707は95番・1606は87番）",
-								"車両登録により同一区画を利用",
+								"無料付属（屋根付き専用区画・ゲストガイド案内）",
+								"車両登録により同一の専用区画を利用",
 							],
 						],
 					},
@@ -877,12 +877,12 @@ export const DIRECT_RESERVATION_GUIDE: DestinationGuideDefinition = {
 						{
 							label: "物件1707 RNT",
 							value: "RNT #268781",
-							detail: "17階・2BR/4ベッド・駐車95番",
+							detail: "17階・2BR/4ベッド・屋内専用駐車付き",
 						},
 						{
 							label: "物件1606 RNT",
 							value: "RNT #270413",
-							detail: "16階・2BR/3ベッド・駐車87番",
+							detail: "16階・2BR/3ベッド・屋内専用駐車付き",
 						},
 						{
 							label: "建物登録料",
