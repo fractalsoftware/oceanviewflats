@@ -9,8 +9,8 @@ import {
 	getClientDictionaryForPage,
 	getClientExtraConfigForPage,
 	getHrefLangTags,
+	type IndexablePageConfig,
 	LANGUAGES,
-	type PageConfig,
 	pages,
 } from "./src/config/pages";
 import { getHeroImageSrcSet, HERO_IMAGE_SIZES } from "./src/constants/config";
@@ -131,15 +131,38 @@ const parsePricesCsv = (): SeasonalRateTierRow[] => {
 const parsedSeasonalRateTiers = parsePricesCsv();
 const pricingSummary = buildPricingSummary(parsedSeasonalRateTiers);
 
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+const assertValidLastmod = (page: IndexablePageConfig): string => {
+	const value = page.lastmod;
+	if (!ISO_DATE_PATTERN.test(value)) {
+		throw new Error(
+			`Indexable route "${page.id}" must declare a valid YYYY-MM-DD lastmod (got ${JSON.stringify(value)})`,
+		);
+	}
+	const [year, month, day] = value.split("-").map(Number);
+	const parsed = new Date(Date.UTC(year, month - 1, day));
+	if (
+		parsed.getUTCFullYear() !== year ||
+		parsed.getUTCMonth() !== month - 1 ||
+		parsed.getUTCDate() !== day
+	) {
+		throw new Error(
+			`Indexable route "${page.id}" declares an invalid calendar date for lastmod: ${value}`,
+		);
+	}
+	return value;
+};
+
 const generateSitemap = (
-	pages: PageConfig[],
+	indexablePages: IndexablePageConfig[],
 	baseUrl: string,
 	languages: readonly Lang[],
 ) => {
 	const urls: string[] = [];
-	const now = new Date().toISOString().split("T")[0];
 
-	pages.forEach((page) => {
+	indexablePages.forEach((page) => {
+		const lastmod = assertValidLastmod(page);
 		const defaultUrl = getCanonicalUrl(baseUrl, page.path, "en");
 		const alternateLinks = [
 			...languages.map(
@@ -154,9 +177,7 @@ const generateSitemap = (
 			urls.push(`  <url>
     <loc>${url}</loc>
 ${alternateLinks}
-    <lastmod>${now}</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>${page.path === "" ? "1.0" : "0.8"}</priority>
+    <lastmod>${lastmod}</lastmod>
   </url>`);
 		});
 	});
@@ -266,7 +287,7 @@ pages.forEach((page) => {
 
 // Generate and save sitemap
 const sitemap = generateSitemap(
-	pages.filter((p) => !p.noIndex),
+	pages.filter((p): p is IndexablePageConfig => !p.noIndex),
 	BASE_URL,
 	LANGUAGES,
 );

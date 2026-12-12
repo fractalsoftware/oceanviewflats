@@ -247,7 +247,12 @@ note "  - https://www.oceanviewflats.com/"
 note "  - https://www.oceanviewflats.com/Oceanview1707/"
 note "  - https://www.oceanviewflats.com/Oceanview1606/"
 note "  - https://www.oceanviewflats.com/contact/"
+note "  - https://www.oceanviewflats.com/privacy/"
 note "  - https://www.oceanviewflats.com/es.html"
+note "  - https://www.oceanviewflats.com/Oceanview1707/es.html"
+note "  - https://www.oceanviewflats.com/Oceanview1606/it.html"
+note "  - https://www.oceanviewflats.com/Oceanview1606/fr.html"
+note "  - https://www.oceanviewflats.com/Oceanview1707/ja.html"
 if confirm "Open Google Rich Results Test now to validate Property 1707 JSON-LD?"; then
   open_url "https://search.google.com/test/rich-results?url=https%3A%2F%2Fwww.oceanviewflats.com%2FOceanview1707%2F"
 fi

@@ -3,7 +3,7 @@
 	const userAgent = nav?.userAgent || "";
 	const isAutomatedCrawler =
 		Boolean(nav?.webdriver) ||
-		/bot|crawl|spider|slurp|googlebot|bingbot|yandex|baiduspider|duckduckbot|applebot|facebookexternalhit|twitterbot|whatsapp|linkedinbot|slackbot|discordbot|telegrambot|gptbot|oai-searchbot|chatgpt-user|claudebot|claude-searchbot|claude-web|anthropic-ai|perplexitybot|ccbot|headlesschrome|lighthouse|pagespeed|gtmetrix/i.test(
+		/bot|crawl|spider|slurp|googlebot|google-inspectiontool|googleother|storebot-google|bingbot|yandex|baiduspider|duckduckbot|applebot|facebookexternalhit|twitterbot|whatsapp|linkedinbot|slackbot|discordbot|telegrambot|gptbot|oai-searchbot|chatgpt-user|claudebot|claude-searchbot|claude-web|anthropic-ai|perplexitybot|ccbot|headlesschrome|lighthouse|pagespeed|gtmetrix/i.test(
 			userAgent,
 		);
 	if (isAutomatedCrawler) return;
