@@ -8,10 +8,15 @@ use OceanViewFlats\Admin\AdminApp;
 use OceanViewFlats\Admin\Auth\AuthService;
 use OceanViewFlats\Admin\Auth\InMemoryIpRateLimiter;
 use OceanViewFlats\Admin\Http\Request;
+use OceanViewFlats\Admin\Http\Response;
+use OceanViewFlats\Admin\Http\ServerErrorHandler;
 use OceanViewFlats\Admin\Tests\Support\AdminDatabaseTestHelper;
+use OceanViewFlats\Admin\Tests\Support\ErrorHandlingTestHelper;
 use OceanViewFlats\Domain\Reservation\InboundChannelSyncService;
+use OceanViewFlats\Tests\Support\BuiltInHttpServer;
 use PDO;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 final class AdminFrontControllerTest extends TestCase
 {
@@ -23,12 +28,7 @@ final class AdminFrontControllerTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->pdo = new PDO('sqlite::memory:', null, null, [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        ]);
-
-        AdminDatabaseTestHelper::initializeSchema($this->pdo);
+        $this->pdo = AdminDatabaseTestHelper::createDatabase();
 
         $this->rateLimiter = new InMemoryIpRateLimiter(maxAttempts: 10, windowSeconds: 900);
         $this->authService = new AuthService($this->pdo, $this->rateLimiter);
@@ -590,6 +590,154 @@ final class AdminFrontControllerTest extends TestCase
         $this->assertSame(200, $calendarResp->getStatusCode());
         $this->assertStringContainsString('id="channel-sync-panel"', $calendarResp->getBody());
         $this->assertStringContainsString('Inbound Channel Sync', $calendarResp->getBody());
+    }
+
+    public function testFrontControllerBootstrapFallbackUsesSharedStandalone500RendererWithErrorRef(): void
+    {
+        $indexPhp = (string) file_get_contents(dirname(__DIR__, 2) . '/public/index.php');
+        $this->assertStringContainsString('ServerErrorHandler::handleBootstrapException', $indexPhp);
+
+        $bootstrapException = new RuntimeException('SQLSTATE[HY000] [2002] Connection refused to secret-db.internal');
+
+        // 1. Browser bootstrap failure -> styled standalone HTML5 500 document with redacted message + X-Error-Ref
+        $htmlCaptured = ErrorHandlingTestHelper::withAppEnvAndCapturedErrorLog(
+            null,
+            static fn (): Response => ServerErrorHandler::handleBootstrapException($bootstrapException, new Request('GET', '/'))
+        );
+
+        $htmlResp = $htmlCaptured['result'];
+        $errorRef = $htmlResp->getHeader('X-Error-Ref');
+        $this->assertSame(500, $htmlResp->getStatusCode());
+        $this->assertSame('text/html; charset=UTF-8', $htmlResp->getHeader('Content-Type'));
+        $this->assertNotNull($errorRef);
+        $this->assertMatchesRegularExpression('/^ERR-[0-9A-F]{8}$/', $errorRef);
+        $this->assertStringContainsString('<!DOCTYPE html>', $htmlResp->getBody());
+        $this->assertStringContainsString('<style>', $htmlResp->getBody());
+        $this->assertStringContainsString('500 - Server Error', $htmlResp->getBody());
+        $this->assertStringContainsString(ServerErrorHandler::SAFE_PRODUCTION_MESSAGE, $htmlResp->getBody());
+        $this->assertStringContainsString($errorRef, $htmlResp->getBody());
+        $this->assertStringContainsString('href="/"', $htmlResp->getBody());
+        $this->assertStringNotContainsString('secret-db.internal', $htmlResp->getBody());
+        $this->assertStringNotContainsString('<script', $htmlResp->getBody());
+
+        $this->assertStringContainsString('[Admin Front-Controller 500]', $htmlCaptured['log']);
+        $this->assertStringContainsString($errorRef, $htmlCaptured['log']);
+        $this->assertStringContainsString('secret-db.internal', $htmlCaptured['log']);
+
+        // 2. HTMX bootstrap failure -> minimal HTTP 500 alert fragment with X-Error-Ref + log correlation
+        $htmxCaptured = ErrorHandlingTestHelper::withAppEnvAndCapturedErrorLog(
+            'production',
+            static fn (): Response => ServerErrorHandler::handleBootstrapException(
+                $bootstrapException,
+                new Request('GET', '/reservations', server: ['HTTP_HX_REQUEST' => 'true'])
+            )
+        );
+
+        $htmxResp = $htmxCaptured['result'];
+        $htmxRef = $htmxResp->getHeader('X-Error-Ref');
+        $this->assertSame(500, $htmxResp->getStatusCode());
+        $this->assertSame('text/html; charset=UTF-8', $htmxResp->getHeader('Content-Type'));
+        $this->assertNotNull($htmxRef);
+        $this->assertMatchesRegularExpression('/^ERR-[0-9A-F]{8}$/', $htmxRef);
+        $this->assertStringNotContainsString('<!DOCTYPE html>', $htmxResp->getBody());
+        $this->assertStringContainsString('role="alert"', $htmxResp->getBody());
+        $this->assertStringContainsString(ServerErrorHandler::SAFE_PRODUCTION_MESSAGE, $htmxResp->getBody());
+        $this->assertStringContainsString($htmxRef, $htmxResp->getBody());
+        $this->assertStringNotContainsString('secret-db.internal', $htmxResp->getBody());
+
+        $this->assertStringContainsString('[Admin Front-Controller 500]', $htmxCaptured['log']);
+        $this->assertStringContainsString($htmxRef, $htmxCaptured['log']);
+        $this->assertStringContainsString('secret-db.internal', $htmxCaptured['log']);
+
+        // 3. JSON bootstrap failure in non-production -> structured JSON with diagnostic detail + X-Error-Ref
+        $jsonCaptured = ErrorHandlingTestHelper::withAppEnvAndCapturedErrorLog(
+            'development',
+            static fn (): Response => ServerErrorHandler::handleBootstrapException(
+                $bootstrapException,
+                new Request('GET', '/reservations', server: ['HTTP_ACCEPT' => 'application/json'])
+            )
+        );
+
+        $jsonResp = $jsonCaptured['result'];
+        $jsonRef = $jsonResp->getHeader('X-Error-Ref');
+        $this->assertSame(500, $jsonResp->getStatusCode());
+        $this->assertSame('application/json; charset=UTF-8', $jsonResp->getHeader('Content-Type'));
+        $this->assertNotNull($jsonRef);
+        $this->assertMatchesRegularExpression('/^ERR-[0-9A-F]{8}$/', $jsonRef);
+
+        $decoded = json_decode($jsonResp->getBody(), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertIsArray($decoded);
+        $this->assertSame('SQLSTATE[HY000] [2002] Connection refused to secret-db.internal', $decoded['error'] ?? null);
+        $this->assertSame($jsonRef, $decoded['reference'] ?? null);
+        $this->assertStringContainsString($jsonRef, $jsonCaptured['log']);
+    }
+
+    public function testFrontControllerSubprocessBootstrapFailureRendersStandalone500AndLogsMatchingErrorRef(): void
+    {
+        $repoRoot = dirname(__DIR__, 3);
+        $indexFile = $repoRoot . '/admin/public/index.php';
+        $tempLog = tempnam(sys_get_temp_dir(), 'ovf_fc_e2e_err_');
+        $this->assertIsString($tempLog);
+
+        $routerCode = sprintf(
+            <<<'PHP'
+<?php
+declare(strict_types=1);
+$env = [
+    'APP_ENV' => 'production',
+    'DB_HOST' => '127.0.0.1;port=1',
+    'DB_NAME' => 'invalid_bootstrap_db',
+    'DB_USER' => 'invalid_bootstrap_user',
+    'DB_PASS' => 'secret_bootstrap_pass_999',
+];
+foreach ($env as $key => $value) {
+    $_ENV[$key] = $value;
+    $_SERVER[$key] = $value;
+    putenv($key . '=' . $value);
+}
+require %s;
+PHP,
+            var_export($indexFile, true)
+        );
+
+        $server = null;
+        try {
+            $server = BuiltInHttpServer::start(
+                $routerCode,
+                $repoRoot,
+                ['display_errors=0', 'log_errors=1', 'error_log=' . $tempLog]
+            );
+
+            $httpResp = $server->get('/');
+
+            $this->assertSame(500, $httpResp['status']);
+            $this->assertSame('text/html; charset=UTF-8', $httpResp['headers']['content-type'] ?? null);
+            $this->assertSame(Response::CONTENT_SECURITY_POLICY, $httpResp['headers']['content-security-policy'] ?? null);
+
+            $errorRef = $httpResp['headers']['x-error-ref'] ?? null;
+            $this->assertIsString($errorRef);
+            $this->assertMatchesRegularExpression('/^ERR-[0-9A-F]{8}$/', $errorRef);
+
+            $body = $httpResp['body'];
+            $this->assertStringContainsString('<!DOCTYPE html>', $body);
+            $this->assertStringContainsString('<style>', $body);
+            $this->assertStringContainsString('500 - Server Error', $body);
+            $this->assertStringContainsString(ServerErrorHandler::SAFE_PRODUCTION_MESSAGE, $body);
+            $this->assertStringContainsString($errorRef, $body);
+            $this->assertStringContainsString('href="/"', $body);
+            $this->assertStringContainsString('Return to Dashboard', $body);
+            $this->assertStringNotContainsString('<script', $body);
+            $this->assertStringNotContainsString('secret_bootstrap_pass_999', $body);
+            $this->assertStringNotContainsString('SQLSTATE', $body);
+
+            $log = (string) file_get_contents($tempLog);
+            $this->assertStringContainsString('[Admin Front-Controller 500]', $log);
+            $this->assertStringContainsString($errorRef, $log);
+            $this->assertStringContainsString('PDOException', $log);
+        } finally {
+            $server?->stop();
+            @unlink($tempLog);
+        }
     }
 }
 

@@ -350,13 +350,19 @@
 			}, 1200);
 		}
 
-		function showFloatingAlert(customMessage) {
+		function showFloatingAlert(customMessage, errorRef) {
 			const container = getAlertContainer();
 			if (!container) return;
 
 			const defaultMsg = container.getAttribute("data-msg-error") || "";
 			const dismissMsg = container.getAttribute("data-msg-dismiss") || "";
-			const messageText = customMessage || defaultMsg;
+			const baseMessage = customMessage || defaultMsg;
+			const trimmedRef = typeof errorRef === "string" ? errorRef.trim() : "";
+			const messageText = trimmedRef
+				? baseMessage
+					? `${baseMessage} (Ref: ${trimmedRef})`
+					: `(Ref: ${trimmedRef})`
+				: baseMessage;
 
 			const toast = document.createElement("div");
 			toast.className =
@@ -580,9 +586,9 @@
 			return true;
 		}
 
-		function handleAsyncError() {
+		function handleAsyncError(errorRef) {
 			flashErrorProgressBar();
-			showFloatingAlert();
+			showFloatingAlert(undefined, errorRef);
 			unlockAllButtons();
 		}
 
@@ -661,9 +667,14 @@
 
 		document.body.addEventListener("htmx:responseError", (evt) => {
 			decrementActiveRequests(evt);
-			const status = evt.detail?.xhr ? evt.detail.xhr.status : 0;
+			const xhr = evt.detail?.xhr;
+			const status = xhr ? xhr.status : 0;
 			if (status >= 500 || status === 0 || (status >= 400 && status !== 422)) {
-				handleAsyncError();
+				const errorRef =
+					typeof xhr?.getResponseHeader === "function"
+						? xhr.getResponseHeader("X-Error-Ref")
+						: null;
+				handleAsyncError(errorRef);
 			} else {
 				unlockAllButtons();
 			}

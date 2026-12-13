@@ -10,6 +10,7 @@ use OceanViewFlats\Domain\Reservation\ChannelBlock;
 use OceanViewFlats\Domain\Reservation\Dashboard\AlertSeverity;
 use OceanViewFlats\Domain\Reservation\Dashboard\AlertType;
 use OceanViewFlats\Domain\Reservation\Dashboard\MovementType;
+use OceanViewFlats\Tests\Support\StrictMysqlPdo;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -20,10 +21,7 @@ final class AdminReservationRepositoryTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->pdo = new PDO('sqlite::memory:', null, null, [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        ]);
+        $this->pdo = StrictMysqlPdo::sqliteMemory();
 
         $this->pdo->exec('
             CREATE TABLE reservations (

@@ -7,7 +7,9 @@ namespace OceanViewFlats\Admin\Tests\Controller;
 use DateTimeImmutable;
 use OceanViewFlats\Admin\AdminApp;
 use OceanViewFlats\Admin\Http\Request;
+use OceanViewFlats\Admin\Http\Response;
 use OceanViewFlats\Admin\Tests\Support\AdminDatabaseTestHelper;
+use OceanViewFlats\Admin\Tests\Support\ErrorHandlingTestHelper;
 use OceanViewFlats\Domain\Finance\ExpenseCategory;
 use OceanViewFlats\Domain\Finance\PdoOperationalExpenseRepository;
 use PDO;
@@ -1678,8 +1680,8 @@ final class FinancialReportControllerTest extends TestCase
             'parafiscal_settlement_repository' => $failingPfsRepo,
         ]);
 
-        try {
-            $appWithFailingPfs->handle(
+        $captured = ErrorHandlingTestHelper::withCapturedErrorLog(
+            fn (): Response => $appWithFailingPfs->handle(
                 new Request(
                     method: 'POST',
                     uri: '/financial-report/parafiscal/2026-Q3/1606/settle',
@@ -1692,11 +1694,17 @@ final class FinancialReportControllerTest extends TestCase
                     server: ['HTTP_HX_REQUEST' => 'true']
                 ),
                 $this->adminSession
-            );
-            $this->fail('Expected RuntimeException to bubble up after transaction rollback.');
-        } catch (\RuntimeException $e) {
-            $this->assertSame('Simulated DB failure on parafiscal_settlements', $e->getMessage());
-        }
+            )
+        );
+
+        $response = $captured['result'];
+        $this->assertSame(500, $response->getStatusCode());
+        $errorRef = $response->getHeader('X-Error-Ref');
+        $this->assertNotNull($errorRef);
+        $this->assertMatchesRegularExpression('/^ERR-[0-9A-F]{8}$/', $errorRef);
+
+        $this->assertStringContainsString($errorRef, $captured['log']);
+        $this->assertStringContainsString('Simulated DB failure on parafiscal_settlements', $captured['log']);
 
         // Because the transaction rolled back, the operational_expenses insert must NOT have persisted
         $this->assertFalse($this->pdo->inTransaction());

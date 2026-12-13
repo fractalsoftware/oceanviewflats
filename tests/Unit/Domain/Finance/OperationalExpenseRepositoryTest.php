@@ -13,7 +13,7 @@ use OceanViewFlats\Domain\Finance\InMemoryOperationalExpenseRepository;
 use OceanViewFlats\Domain\Finance\OperationalExpense;
 use OceanViewFlats\Domain\Finance\OperationalExpenseRepositoryInterface;
 use OceanViewFlats\Domain\Finance\PdoOperationalExpenseRepository;
-use PDO;
+use OceanViewFlats\Tests\Support\StrictMysqlPdo;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -142,10 +142,7 @@ final class OperationalExpenseRepositoryTest extends TestCase
             ],
             'PDO SQLite adapter' => [
                 static function (): OperationalExpenseRepositoryInterface {
-                    $pdo = new PDO('sqlite::memory:', null, null, [
-                        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-                    ]);
+                    $pdo = StrictMysqlPdo::sqliteMemory();
                     MigrationRunner::run($pdo, 'memory_db');
                     $pdo->exec("INSERT INTO admin_users (id, email, password_hash, name, role) VALUES (1, 'admin@test.com', 'hash', 'Manuel Admin', 'admin')");
                     return new PdoOperationalExpenseRepository($pdo);
@@ -258,5 +255,60 @@ final class OperationalExpenseRepositoryTest extends TestCase
         $this->assertTrue($repo->delete((int) $expSept->id));
         $this->assertNull($repo->findById((int) $expSept->id));
         $this->assertFalse($repo->delete(999999));
+    }
+
+    /**
+     * @param callable(): OperationalExpenseRepositoryInterface $factory
+     */
+    #[DataProvider('repositoryProvider')]
+    public function testSearchMatchesAllSixOperationalExpenseFieldsUnderStrictMysqlPdo(callable $factory): void
+    {
+        $repo = $factory();
+
+        $target = $repo->save(new OperationalExpense(
+            propertyId: '1606',
+            category: ExpenseCategory::MAINTENANCE,
+            title: 'Balcony Glass Sealant Repair',
+            amount: 425000.0,
+            expenseDate: '2026-10-14',
+            expenseUid: 'exp_strict_1606_01',
+            vendorName: 'Vidrios Caribe SAS',
+            referenceCode: 'VCS-2026-778',
+            reservationUid: 'res-man-linked-99',
+            notes: 'Urgent sea-breeze weatherproofing before check-in',
+            createdBy: 1
+        ));
+
+        $repo->save(new OperationalExpense(
+            propertyId: '1707',
+            category: ExpenseCategory::CLEANING,
+            title: 'Standard Turnover Cleaning',
+            amount: 180000.0,
+            expenseDate: '2026-10-15',
+            expenseUid: 'exp_other_1707_02',
+            vendorName: 'Marta Ospina',
+            referenceCode: 'CLN-2026-102',
+            reservationUid: 'ovf_other_stay_02',
+            notes: 'Routine linens refresh',
+            createdBy: 1
+        ));
+
+        $queries = [
+            'expense_uid' => 'exp_strict_1606_01',
+            'title' => 'Glass Sealant',
+            'vendor_name' => 'Vidrios Caribe',
+            'reference_code' => 'VCS-2026-778',
+            'reservation_uid' => 'res-man-linked-99',
+            'notes' => 'weatherproofing',
+        ];
+
+        foreach ($queries as $field => $term) {
+            $matches = $repo->listForPeriod('2026-10-01', '2026-11-01', '1606', 'maintenance', $term);
+            $this->assertCount(1, $matches, "Expected search by {$field} ('{$term}') to match 1 expense.");
+            $this->assertSame($target->expenseUid, $matches[0]->expenseUid);
+        }
+
+        $empty = $repo->listForPeriod('2026-10-01', '2026-11-01', 'all', 'all', 'nonexistent-expense-term');
+        $this->assertSame([], $empty);
     }
 }

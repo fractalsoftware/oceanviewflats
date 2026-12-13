@@ -8,15 +8,24 @@ use OceanViewFlats\Admin\AdminApp;
 use OceanViewFlats\Admin\Audit\AuditLogger;
 use OceanViewFlats\Admin\Auth\AuthService;
 use OceanViewFlats\Admin\Auth\InMemoryIpRateLimiter;
+use OceanViewFlats\Admin\Auth\IpRateLimiterInterface;
 use OceanViewFlats\Admin\Http\Request;
+use OceanViewFlats\Admin\Http\Response;
+use OceanViewFlats\Admin\Http\ServerErrorHandler;
 use OceanViewFlats\Admin\Tests\Support\AdminDatabaseTestHelper;
+use OceanViewFlats\Admin\Tests\Support\ErrorHandlingTestHelper;
 use OceanViewFlats\Admin\Views\ViewRenderer;
 use OceanViewFlats\Domain\Fulfillment\BookingFulfillment;
 use OceanViewFlats\Domain\Fulfillment\BookingFulfillmentInterface;
+use OceanViewFlats\Domain\Fulfillment\CondominiumClearanceSyncInterface;
+use OceanViewFlats\Domain\Reservation\Search\ReservationSearchInterface;
 use OceanViewFlats\Infrastructure\Reservation\TransactionalLifecycleEventPublisherAdapter;
+use OceanViewFlats\Tests\Support\StrictMysqlPdo;
 use PDO;
+use PDOException;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
+use RuntimeException;
 
 final class AdminAppTest extends TestCase
 {
@@ -54,10 +63,7 @@ final class AdminAppTest extends TestCase
         $rateLimiter->recordFailure('127.0.0.1');
 
         // 2. Custom audit logger override with dedicated separate PDO database
-        $auditPdo = new PDO('sqlite::memory:', null, null, [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        ]);
+        $auditPdo = StrictMysqlPdo::sqliteMemory();
         $auditPdo->exec('
             CREATE TABLE admin_audit_logs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -435,5 +441,381 @@ final class AdminAppTest extends TestCase
                 putenv('PUBLIC_SITE_URL=' . $prevEnv);
             }
         }
+    }
+
+    public function testKernel500BoundaryRendersAuthenticatedLayoutInProductionAndLogsCorrelationRef(): void
+    {
+        $throwingSearch = $this->createMock(ReservationSearchInterface::class);
+        $throwingSearch->method('search')->willThrowException(
+            new PDOException('SQLSTATE[HY093]: Invalid parameter number: SELECT * FROM reservations WHERE secret_col = :search')
+        );
+
+        $app = AdminApp::createDefault($this->pdo, [
+            'reservation_search' => $throwingSearch,
+        ]);
+
+        // Test both unset APP_ENV and explicit APP_ENV=production
+        foreach ([null, 'production'] as $appEnv) {
+            $session = [
+                'admin_user_id' => 1,
+                'admin_user_name' => 'Manuel Admin',
+                'admin_user_email' => 'admin@oceanviewflats.com',
+                'admin_user_role' => 'admin',
+                'csrf_token' => 'err-csrf-token',
+            ];
+
+            $captured = ErrorHandlingTestHelper::withAppEnvAndCapturedErrorLog(
+                $appEnv,
+                static fn (): Response => $app->handle(new Request('GET', '/reservations', query: ['search' => 'res_123']), $session)
+            );
+
+            $response = $captured['result'];
+            $log = $captured['log'];
+            $body = $response->getBody();
+
+            $this->assertSame(500, $response->getStatusCode());
+            $this->assertSame('text/html; charset=UTF-8', $response->getHeader('Content-Type'));
+
+            $errorRef = $response->getHeader('X-Error-Ref');
+            $this->assertNotNull($errorRef);
+            $this->assertMatchesRegularExpression('/^ERR-[0-9A-F]{8}$/', $errorRef);
+
+            // Standard Admin Console layout + 500 error view
+            $this->assertStringContainsString('id="global-progress-bar"', $body);
+            $this->assertStringContainsString('id="global-alert-container"', $body);
+            $this->assertStringContainsString('Manuel Admin', $body);
+            $this->assertStringContainsString('Sign Out', $body);
+            $this->assertStringContainsString('500 - Server Error', $body);
+            $this->assertStringContainsString(ServerErrorHandler::SAFE_PRODUCTION_MESSAGE, $body);
+            $this->assertStringContainsString($errorRef, $body);
+            $this->assertStringContainsString('href="/"', $body);
+            $this->assertStringContainsString('Return to Dashboard', $body);
+
+            // Production redaction: never leak SQL, HY093, or stack trace
+            $this->assertStringNotContainsString('HY093', $body);
+            $this->assertStringNotContainsString('secret_col', $body);
+            $this->assertStringNotContainsString('SELECT * FROM reservations', $body);
+            $this->assertStringNotContainsString('#0 ', $body);
+
+            // Server error log correlation matches X-Error-Ref with real exception + trace
+            $this->assertStringContainsString($errorRef, $log);
+            $this->assertStringContainsString('HY093', $log);
+            $this->assertStringContainsString('secret_col', $log);
+            $this->assertStringContainsString('#0 ', $log);
+        }
+    }
+
+    public function testKernel500BoundaryIncludesSanitizedDiagnosticsInNonProduction(): void
+    {
+        $throwingSearch = $this->createMock(ReservationSearchInterface::class);
+        $throwingSearch->method('search')->willThrowException(
+            new RuntimeException('Broken query <script>alert(1)</script> on reservations')
+        );
+
+        $app = AdminApp::createDefault($this->pdo, [
+            'reservation_search' => $throwingSearch,
+        ]);
+
+        $session = [
+            'admin_user_id' => 1,
+            'admin_user_name' => 'Dev Admin',
+            'admin_user_role' => 'admin',
+            'csrf_token' => 'dev-csrf',
+        ];
+
+        $captured = ErrorHandlingTestHelper::withAppEnvAndCapturedErrorLog(
+            'development',
+            static fn (): Response => $app->handle(new Request('GET', '/reservations'), $session)
+        );
+
+        $response = $captured['result'];
+        $body = $response->getBody();
+        $errorRef = $response->getHeader('X-Error-Ref');
+
+        $this->assertSame(500, $response->getStatusCode());
+        $this->assertNotNull($errorRef);
+        $this->assertMatchesRegularExpression('/^ERR-[0-9A-F]{8}$/', $errorRef);
+        $this->assertStringContainsString($errorRef, $body);
+        $this->assertStringContainsString('Broken query &lt;script&gt;alert(1)&lt;/script&gt; on reservations', $body);
+        $this->assertStringNotContainsString('<script>alert(1)</script>', $body);
+        $this->assertStringNotContainsString('#0 ', $body);
+        $this->assertStringContainsString($errorRef, $captured['log']);
+    }
+
+    public function testRequestScopedAppEnvOverridesConflictingGlobalEnvInBothDirections(): void
+    {
+        $throwingSearch = $this->createMock(ReservationSearchInterface::class);
+        $throwingSearch->method('search')->willThrowException(
+            new RuntimeException('Sensitive diagnostic detail for precedence test')
+        );
+
+        $app = AdminApp::createDefault($this->pdo, [
+            'reservation_search' => $throwingSearch,
+        ]);
+
+        $session = [
+            'admin_user_id' => 1,
+            'admin_user_name' => 'Precedence Admin',
+            'admin_user_role' => 'admin',
+            'csrf_token' => 'prec-csrf',
+        ];
+
+        // Direction 1: Request APP_ENV=development overrides global $_ENV['APP_ENV']='production'
+        $devOverrideReq = new Request('GET', '/reservations', server: ['APP_ENV' => 'development']);
+        $devCaptured = ErrorHandlingTestHelper::withAppEnvAndCapturedErrorLog(
+            'production',
+            function () use ($app, $devOverrideReq, &$session): Response {
+                $this->assertFalse(ServerErrorHandler::isProduction($devOverrideReq));
+                return $app->handle($devOverrideReq, $session);
+            }
+        );
+
+        $this->assertSame(500, $devCaptured['result']->getStatusCode());
+        $this->assertStringContainsString('Sensitive diagnostic detail for precedence test', $devCaptured['result']->getBody());
+
+        // Direction 2: Request APP_ENV=production (and fail-closed unknown values like 'staging') overrides global $_ENV['APP_ENV']='development'
+        $prodOverrideReq = new Request('GET', '/reservations', server: ['APP_ENV' => 'production']);
+        $stagingOverrideReq = new Request('GET', '/reservations', server: ['APP_ENV' => 'staging']);
+        $blankOverrideReq = new Request('GET', '/reservations', server: ['APP_ENV' => '   ']);
+
+        $prodCaptured = ErrorHandlingTestHelper::withAppEnvAndCapturedErrorLog(
+            'development',
+            function () use ($app, $prodOverrideReq, $stagingOverrideReq, $blankOverrideReq, &$session): Response {
+                $this->assertTrue(ServerErrorHandler::isProduction($prodOverrideReq));
+                $this->assertTrue(ServerErrorHandler::isProduction($stagingOverrideReq));
+                $this->assertFalse(ServerErrorHandler::isProduction($blankOverrideReq));
+                return $app->handle($prodOverrideReq, $session);
+            }
+        );
+
+        $this->assertSame(500, $prodCaptured['result']->getStatusCode());
+        $this->assertStringContainsString(ServerErrorHandler::SAFE_PRODUCTION_MESSAGE, $prodCaptured['result']->getBody());
+        $this->assertStringNotContainsString('Sensitive diagnostic detail for precedence test', $prodCaptured['result']->getBody());
+    }
+
+    public function testKernel500BoundaryRendersStandaloneHtmlForUnauthenticatedRequests(): void
+    {
+        $throwingLimiter = $this->createMock(IpRateLimiterInterface::class);
+        $throwingLimiter->method('isAllowed')->willThrowException(
+            new RuntimeException('Internal Redis/filesystem socket error: /var/private/secret.sock')
+        );
+
+        $app = AdminApp::createDefault($this->pdo, [
+            'rate_limiter' => $throwingLimiter,
+        ]);
+
+        $session = ['csrf_token' => 'unauth-csrf'];
+        $request = new Request(
+            method: 'POST',
+            uri: '/login',
+            post: [
+                'email' => 'admin@oceanviewflats.com',
+                'password' => 'Secret123!',
+                'csrf_token' => 'unauth-csrf',
+            ],
+            server: ['REMOTE_ADDR' => '127.0.0.1']
+        );
+
+        $captured = ErrorHandlingTestHelper::withAppEnvAndCapturedErrorLog(
+            'production',
+            static fn (): Response => $app->handle($request, $session)
+        );
+
+        $response = $captured['result'];
+        $body = $response->getBody();
+        $errorRef = $response->getHeader('X-Error-Ref');
+
+        $this->assertSame(500, $response->getStatusCode());
+        $this->assertSame('text/html; charset=UTF-8', $response->getHeader('Content-Type'));
+        $this->assertNotNull($errorRef);
+        $this->assertMatchesRegularExpression('/^ERR-[0-9A-F]{8}$/', $errorRef);
+
+        // Complete standalone styled HTML5 document without layout or external dependencies
+        $this->assertStringContainsString('<!DOCTYPE html>', $body);
+        $this->assertStringContainsString('<style>', $body);
+        $this->assertStringContainsString('500 - Server Error', $body);
+        $this->assertStringContainsString(ServerErrorHandler::SAFE_PRODUCTION_MESSAGE, $body);
+        $this->assertStringContainsString($errorRef, $body);
+        $this->assertStringContainsString('href="/"', $body);
+        $this->assertStringContainsString('Return to Dashboard', $body);
+        $this->assertStringNotContainsString('<script', $body);
+        $this->assertStringNotContainsString('/assets/admin.css', $body);
+        $this->assertStringNotContainsString('secret.sock', $body);
+
+        $this->assertStringContainsString($errorRef, $captured['log']);
+        $this->assertStringContainsString('secret.sock', $captured['log']);
+    }
+
+    public function testKernel500BoundaryFallsBackToStandaloneHtmlAndCleansOutputBufferOnLayoutFailure(): void
+    {
+        $brokenViewsDir = sys_get_temp_dir() . '/ovf_broken_views_' . bin2hex(random_bytes(4));
+        mkdir($brokenViewsDir . '/errors', 0777, true);
+        // Simulate a partial output leak right before layout rendering throws
+        file_put_contents($brokenViewsDir . '/errors/500.php', '<?php echo "PARTIAL_LEAK_BEFORE_THROW"; throw new \RuntimeException("Layout template crashed");');
+
+        $throwingSearch = $this->createMock(ReservationSearchInterface::class);
+        $throwingSearch->method('search')->willThrowException(
+            new RuntimeException('Primary repository failure')
+        );
+
+        $app = AdminApp::createDefault($this->pdo, [
+            'reservation_search' => $throwingSearch,
+            'view_renderer' => new ViewRenderer($brokenViewsDir),
+        ]);
+
+        $session = [
+            'admin_user_id' => 1,
+            'admin_user_name' => 'Manuel Admin',
+            'admin_user_role' => 'admin',
+            'csrf_token' => 'fallback-csrf',
+        ];
+
+        $obLevelBefore = ob_get_level();
+
+        try {
+            $captured = ErrorHandlingTestHelper::withAppEnvAndCapturedErrorLog(
+                'production',
+                static fn (): Response => $app->handle(new Request('GET', '/reservations'), $session)
+            );
+
+            $response = $captured['result'];
+            $body = $response->getBody();
+            $errorRef = $response->getHeader('X-Error-Ref');
+
+            $this->assertSame($obLevelBefore, ob_get_level(), 'ViewRenderer must close its output buffer on throw.');
+            $this->assertSame(500, $response->getStatusCode());
+            $this->assertNotNull($errorRef);
+            $this->assertMatchesRegularExpression('/^ERR-[0-9A-F]{8}$/', $errorRef);
+            $this->assertStringContainsString('<!DOCTYPE html>', $body);
+            $this->assertStringContainsString('<style>', $body);
+            $this->assertStringContainsString(ServerErrorHandler::SAFE_PRODUCTION_MESSAGE, $body);
+            $this->assertStringContainsString($errorRef, $body);
+            $this->assertStringContainsString('href="/"', $body);
+            $this->assertStringNotContainsString('PARTIAL_LEAK_BEFORE_THROW', $body);
+            $this->assertStringNotContainsString('Layout template crashed', $body);
+            $this->assertStringNotContainsString('<script', $body);
+
+            // Both primary error and secondary render fallback failure are logged under the same reference ID
+            $this->assertStringContainsString('Primary repository failure', $captured['log']);
+            $this->assertStringContainsString('Layout template crashed', $captured['log']);
+            $this->assertGreaterThanOrEqual(2, substr_count($captured['log'], $errorRef));
+        } finally {
+            @unlink($brokenViewsDir . '/errors/500.php');
+            @rmdir($brokenViewsDir . '/errors');
+            @rmdir($brokenViewsDir);
+        }
+    }
+
+    public function testKernel500BoundaryReturnsMinimalNoSwapHtmxResponseWithErrorRef(): void
+    {
+        $throwingSearch = $this->createMock(ReservationSearchInterface::class);
+        $throwingSearch->method('search')->willThrowException(
+            new PDOException('SQLSTATE[HY093]: duplicate :search placeholder')
+        );
+
+        $app = AdminApp::createDefault($this->pdo, [
+            'reservation_search' => $throwingSearch,
+        ]);
+
+        $session = [
+            'admin_user_id' => 1,
+            'admin_user_name' => 'Manuel Admin',
+            'admin_user_role' => 'admin',
+            'csrf_token' => 'htmx-csrf',
+        ];
+
+        $request = new Request(
+            method: 'GET',
+            uri: '/reservations',
+            query: ['search' => 'res_manual_1'],
+            server: ['HTTP_HX_REQUEST' => 'true']
+        );
+
+        $captured = ErrorHandlingTestHelper::withAppEnvAndCapturedErrorLog(
+            'production',
+            static fn (): Response => $app->handle($request, $session)
+        );
+
+        $response = $captured['result'];
+        $body = $response->getBody();
+        $errorRef = $response->getHeader('X-Error-Ref');
+
+        $this->assertSame(500, $response->getStatusCode());
+        $this->assertNotNull($errorRef);
+        $this->assertMatchesRegularExpression('/^ERR-[0-9A-F]{8}$/', $errorRef);
+        $this->assertStringNotContainsString('<!DOCTYPE html>', $body);
+        $this->assertStringNotContainsString('<header', $body);
+        $this->assertStringContainsString(ServerErrorHandler::SAFE_PRODUCTION_MESSAGE, $body);
+        $this->assertStringContainsString($errorRef, $body);
+        $this->assertStringNotContainsString('HY093', $body);
+        $this->assertStringContainsString($errorRef, $captured['log']);
+        $this->assertStringContainsString('HY093', $captured['log']);
+    }
+
+    public function testKernel500BoundaryReturnsStructuredJsonPayloadForJsonAcceptingRequests(): void
+    {
+        $throwingClearance = $this->createMock(CondominiumClearanceSyncInterface::class);
+        $throwingClearance->method('syncForReservation')->willThrowException(
+            new RuntimeException('Upstream portal timeout: SQL SELECT * FROM clearances')
+        );
+
+        $app = AdminApp::createDefault($this->pdo, [
+            'condominium_clearance_sync' => $throwingClearance,
+        ]);
+
+        $session = [
+            'admin_user_id' => 1,
+            'admin_user_name' => 'Manuel Admin',
+            'admin_user_role' => 'admin',
+            'csrf_token' => 'json-csrf',
+        ];
+
+        $request = new Request(
+            method: 'POST',
+            uri: '/reservations/res_abc/clearance-retry',
+            post: ['csrf_token' => 'json-csrf'],
+            server: [
+                'HTTP_ACCEPT' => 'application/json',
+                'HTTP_X_CSRF_TOKEN' => 'json-csrf',
+            ]
+        );
+
+        // Production mode: redacted JSON error payload
+        $prodCaptured = ErrorHandlingTestHelper::withAppEnvAndCapturedErrorLog(
+            'production',
+            static fn (): Response => $app->handle($request, $session)
+        );
+
+        $prodResp = $prodCaptured['result'];
+        $prodRef = $prodResp->getHeader('X-Error-Ref');
+        $this->assertSame(500, $prodResp->getStatusCode());
+        $this->assertSame('application/json; charset=UTF-8', $prodResp->getHeader('Content-Type'));
+        $this->assertNotNull($prodRef);
+        $this->assertMatchesRegularExpression('/^ERR-[0-9A-F]{8}$/', $prodRef);
+
+        $prodPayload = json_decode($prodResp->getBody(), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertIsArray($prodPayload);
+        $this->assertSame(ServerErrorHandler::SAFE_PRODUCTION_MESSAGE, $prodPayload['error'] ?? null);
+        $this->assertSame($prodRef, $prodPayload['reference'] ?? null);
+        $this->assertStringNotContainsString('SELECT * FROM clearances', $prodResp->getBody());
+        $this->assertStringContainsString($prodRef, $prodCaptured['log']);
+
+        // Non-production mode: diagnostic exception message in JSON alongside reference
+        $devCaptured = ErrorHandlingTestHelper::withAppEnvAndCapturedErrorLog(
+            'local',
+            static fn (): Response => $app->handle($request, $session)
+        );
+
+        $devResp = $devCaptured['result'];
+        $devRef = $devResp->getHeader('X-Error-Ref');
+        $this->assertSame(500, $devResp->getStatusCode());
+        $this->assertSame('application/json; charset=UTF-8', $devResp->getHeader('Content-Type'));
+        $this->assertNotNull($devRef);
+
+        $devPayload = json_decode($devResp->getBody(), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertIsArray($devPayload);
+        $this->assertSame('Upstream portal timeout: SQL SELECT * FROM clearances', $devPayload['error'] ?? null);
+        $this->assertSame($devRef, $devPayload['reference'] ?? null);
+        $this->assertStringContainsString($devRef, $devCaptured['log']);
     }
 }

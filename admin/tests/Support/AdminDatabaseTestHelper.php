@@ -4,20 +4,18 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Admin\Tests\Support;
 
+use OceanViewFlats\Tests\Support\StrictMysqlPdo;
 use PDO;
 
 final class AdminDatabaseTestHelper
 {
     /**
-     * Creates an in-memory SQLite database initialized with all authoritative tables
-     * matching scripts/schema.sql.
+     * Creates an in-memory SQLite database wrapped in StrictMysqlPdo and initialized
+     * with all authoritative tables matching scripts/schema.sql.
      */
     public static function createDatabase(): PDO
     {
-        $pdo = new PDO('sqlite::memory:', null, null, [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        ]);
+        $pdo = StrictMysqlPdo::sqliteMemory();
 
         self::initializeSchema($pdo);
 
@@ -250,13 +248,15 @@ final class AdminDatabaseTestHelper
         $stmt = $pdo->prepare('
             INSERT INTO admin_users (id, email, password_hash, name, role, is_active)
             VALUES (1, :email, :hash, :name, :role, 1)
-            ON CONFLICT(id) DO UPDATE SET email = :email, name = :name
+            ON CONFLICT(id) DO UPDATE SET email = :email_update, name = :name_update
         ');
         $stmt->execute([
             ':email' => 'admin@oceanviewflats.com',
             ':hash' => password_hash('secret123', PASSWORD_DEFAULT),
             ':name' => 'Manuel Admin',
             ':role' => 'admin',
+            ':email_update' => 'admin@oceanviewflats.com',
+            ':name_update' => 'Manuel Admin',
         ]);
     }
 }

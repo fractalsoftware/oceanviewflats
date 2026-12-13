@@ -6,6 +6,7 @@ namespace OceanViewFlats\Admin\Tests\Repository;
 
 use OceanViewFlats\Admin\Repository\AdminRateRepository;
 use OceanViewFlats\Domain\Quote\PropertyRatesConfig;
+use OceanViewFlats\Tests\Support\StrictMysqlPdo;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -16,9 +17,7 @@ final class AdminRateRepositoryTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->pdo = new PDO('sqlite::memory:');
-        $this->pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-        $this->pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+        $this->pdo = StrictMysqlPdo::sqliteMemory();
 
         $this->pdo->exec('
             CREATE TABLE admin_users (

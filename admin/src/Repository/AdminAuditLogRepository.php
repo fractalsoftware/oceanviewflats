@@ -97,8 +97,12 @@ class AdminAuditLogRepository
         // 1. Search text (entity_id, ip_address, action, or admin user name)
         $search = trim((string) ($filters['search'] ?? ''));
         if ($search !== '') {
-            $conditions[] = '(l.entity_id LIKE :search OR l.ip_address LIKE :search OR l.action LIKE :search OR u.name LIKE :search)';
-            $params['search'] = '%' . $search . '%';
+            $searchPattern = '%' . $search . '%';
+            $conditions[] = '(l.entity_id LIKE :search_entity_id OR l.ip_address LIKE :search_ip OR l.action LIKE :search_action OR u.name LIKE :search_actor_name)';
+            $params['search_entity_id'] = $searchPattern;
+            $params['search_ip'] = $searchPattern;
+            $params['search_action'] = $searchPattern;
+            $params['search_actor_name'] = $searchPattern;
         }
 
         // 2. Action filter (single action or category prefix)
