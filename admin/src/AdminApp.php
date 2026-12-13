@@ -21,6 +21,7 @@ use OceanViewFlats\Admin\Http\Request;
 use OceanViewFlats\Admin\Http\Response;
 use OceanViewFlats\Admin\Http\RouteAccess;
 use OceanViewFlats\Admin\Http\Router;
+use OceanViewFlats\Admin\Http\ServerErrorHandler;
 use OceanViewFlats\Admin\Middleware\AuthMiddleware;
 use OceanViewFlats\Admin\Middleware\CsrfMiddleware;
 use OceanViewFlats\Admin\Middleware\RbacMiddleware;
@@ -90,6 +91,7 @@ use OceanViewFlats\Infrastructure\Reservation\PdoAuditAdapter;
 use OceanViewFlats\Infrastructure\Reservation\PdoReservationPersistenceAdapter;
 use OceanViewFlats\Infrastructure\Reservation\TransactionalLifecycleEventPublisherAdapter;
 use PDO;
+use Throwable;
 
 /**
  * OceanViewFlats Authoritative Admin Application Kernel.
@@ -102,7 +104,8 @@ final class AdminApp
     public const VERSION = '1.0.0';
 
     private function __construct(
-        private readonly Router $router
+        private readonly Router $router,
+        private readonly ViewRenderer $viewRenderer
     ) {
     }
 
@@ -112,13 +115,18 @@ final class AdminApp
     }
 
     /**
-     * Dispatches an incoming HTTP request through the kernel's router and middleware pipeline.
+     * Dispatches an incoming HTTP request through the kernel's router and middleware pipeline,
+     * catching any unexpected Throwable at the kernel error boundary.
      *
      * @param array<string, mixed> $session
      */
     public function handle(Request $request, array &$session): Response
     {
-        return $this->router->dispatch($request, $session);
+        try {
+            return $this->router->dispatch($request, $session);
+        } catch (Throwable $e) {
+            return ServerErrorHandler::handleKernelException($e, $request, $session, $this->viewRenderer);
+        }
     }
 
     /**
@@ -472,6 +480,6 @@ final class AdminApp
             ->get('/audit-logs', [$auditLogController, 'index'], RouteAccess::PRIVILEGED)
             ->get('/audit-logs/{id}', [$auditLogController, 'show'], RouteAccess::PRIVILEGED);
 
-        return new self($router);
+        return new self($router, $viewRenderer);
     }
 }

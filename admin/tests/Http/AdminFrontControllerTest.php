@@ -8,10 +8,12 @@ use OceanViewFlats\Admin\AdminApp;
 use OceanViewFlats\Admin\Auth\AuthService;
 use OceanViewFlats\Admin\Auth\InMemoryIpRateLimiter;
 use OceanViewFlats\Admin\Http\Request;
+use OceanViewFlats\Admin\Http\ServerErrorHandler;
 use OceanViewFlats\Admin\Tests\Support\AdminDatabaseTestHelper;
 use OceanViewFlats\Domain\Reservation\InboundChannelSyncService;
 use PDO;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 final class AdminFrontControllerTest extends TestCase
 {
@@ -590,6 +592,88 @@ final class AdminFrontControllerTest extends TestCase
         $this->assertSame(200, $calendarResp->getStatusCode());
         $this->assertStringContainsString('id="channel-sync-panel"', $calendarResp->getBody());
         $this->assertStringContainsString('Inbound Channel Sync', $calendarResp->getBody());
+    }
+
+    public function testFrontControllerBootstrapFallbackUsesSharedStandalone500RendererWithErrorRef(): void
+    {
+        $indexPhp = (string) file_get_contents(dirname(__DIR__, 2) . '/public/index.php');
+        $this->assertStringContainsString('ServerErrorHandler::handleBootstrapException', $indexPhp);
+
+        $hadEnv = array_key_exists('APP_ENV', $_ENV);
+        $prevEnv = $_ENV['APP_ENV'] ?? null;
+        $hadServer = array_key_exists('APP_ENV', $_SERVER);
+        $prevServer = $_SERVER['APP_ENV'] ?? null;
+        $prevGetenv = getenv('APP_ENV');
+        $prevErrorLog = (string) ini_get('error_log');
+
+        $tempLog = tempnam(sys_get_temp_dir(), 'ovf_fc_err_');
+        $this->assertIsString($tempLog);
+        ini_set('error_log', $tempLog);
+
+        try {
+            unset($_ENV['APP_ENV'], $_SERVER['APP_ENV']);
+            putenv('APP_ENV');
+
+            $bootstrapException = new RuntimeException('SQLSTATE[HY000] [2002] Connection refused to secret-db.internal');
+
+            // 1. Browser bootstrap failure -> styled standalone HTML5 500 document with redacted message + X-Error-Ref
+            $htmlResp = ServerErrorHandler::handleBootstrapException($bootstrapException, new Request('GET', '/'));
+            $errorRef = $htmlResp->getHeader('X-Error-Ref');
+            $this->assertSame(500, $htmlResp->getStatusCode());
+            $this->assertSame('text/html; charset=UTF-8', $htmlResp->getHeader('Content-Type'));
+            $this->assertNotNull($errorRef);
+            $this->assertMatchesRegularExpression('/^ERR-[0-9A-F]{8}$/', $errorRef);
+            $this->assertStringContainsString('<!DOCTYPE html>', $htmlResp->getBody());
+            $this->assertStringContainsString('<style>', $htmlResp->getBody());
+            $this->assertStringContainsString('500 - Server Error', $htmlResp->getBody());
+            $this->assertStringContainsString(ServerErrorHandler::SAFE_PRODUCTION_MESSAGE, $htmlResp->getBody());
+            $this->assertStringContainsString($errorRef, $htmlResp->getBody());
+            $this->assertStringContainsString('href="/"', $htmlResp->getBody());
+            $this->assertStringNotContainsString('secret-db.internal', $htmlResp->getBody());
+            $this->assertStringNotContainsString('<script', $htmlResp->getBody());
+
+            $log = (string) file_get_contents($tempLog);
+            $this->assertStringContainsString($errorRef, $log);
+            $this->assertStringContainsString('secret-db.internal', $log);
+
+            // 2. JSON bootstrap failure in non-production -> structured JSON with diagnostic detail + X-Error-Ref
+            $_ENV['APP_ENV'] = 'development';
+            $_SERVER['APP_ENV'] = 'development';
+            putenv('APP_ENV=development');
+
+            $jsonResp = ServerErrorHandler::handleBootstrapException(
+                $bootstrapException,
+                new Request('GET', '/reservations', server: ['HTTP_ACCEPT' => 'application/json'])
+            );
+            $jsonRef = $jsonResp->getHeader('X-Error-Ref');
+            $this->assertSame(500, $jsonResp->getStatusCode());
+            $this->assertSame('application/json; charset=UTF-8', $jsonResp->getHeader('Content-Type'));
+            $this->assertNotNull($jsonRef);
+
+            $decoded = json_decode($jsonResp->getBody(), true, 512, JSON_THROW_ON_ERROR);
+            $this->assertIsArray($decoded);
+            $this->assertSame('SQLSTATE[HY000] [2002] Connection refused to secret-db.internal', $decoded['error'] ?? null);
+            $this->assertSame($jsonRef, $decoded['reference'] ?? null);
+        } finally {
+            ini_set('error_log', $prevErrorLog);
+            @unlink($tempLog);
+
+            if ($hadEnv) {
+                $_ENV['APP_ENV'] = $prevEnv;
+            } else {
+                unset($_ENV['APP_ENV']);
+            }
+            if ($hadServer) {
+                $_SERVER['APP_ENV'] = $prevServer;
+            } else {
+                unset($_SERVER['APP_ENV']);
+            }
+            if ($prevGetenv !== false) {
+                putenv('APP_ENV=' . $prevGetenv);
+            } else {
+                putenv('APP_ENV');
+            }
+        }
     }
 }
 
