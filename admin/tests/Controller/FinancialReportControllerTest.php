@@ -1678,8 +1678,13 @@ final class FinancialReportControllerTest extends TestCase
             'parafiscal_settlement_repository' => $failingPfsRepo,
         ]);
 
+        $prevErrorLog = (string) ini_get('error_log');
+        $tempLog = tempnam(sys_get_temp_dir(), 'ovf_pfs_err_');
+        $this->assertIsString($tempLog);
+        ini_set('error_log', $tempLog);
+
         try {
-            $appWithFailingPfs->handle(
+            $response = $appWithFailingPfs->handle(
                 new Request(
                     method: 'POST',
                     uri: '/financial-report/parafiscal/2026-Q3/1606/settle',
@@ -1693,9 +1698,18 @@ final class FinancialReportControllerTest extends TestCase
                 ),
                 $this->adminSession
             );
-            $this->fail('Expected RuntimeException to bubble up after transaction rollback.');
-        } catch (\RuntimeException $e) {
-            $this->assertSame('Simulated DB failure on parafiscal_settlements', $e->getMessage());
+
+            $this->assertSame(500, $response->getStatusCode());
+            $errorRef = $response->getHeader('X-Error-Ref');
+            $this->assertNotNull($errorRef);
+            $this->assertMatchesRegularExpression('/^ERR-[0-9A-F]{8}$/', $errorRef);
+
+            $log = (string) file_get_contents($tempLog);
+            $this->assertStringContainsString($errorRef, $log);
+            $this->assertStringContainsString('Simulated DB failure on parafiscal_settlements', $log);
+        } finally {
+            ini_set('error_log', $prevErrorLog);
+            @unlink($tempLog);
         }
 
         // Because the transaction rolled back, the operational_expenses insert must NOT have persisted

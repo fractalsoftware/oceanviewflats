@@ -47,8 +47,16 @@ final class ViewRenderer
 
         extract($data, EXTR_SKIP);
 
+        $obLevel = ob_get_level();
         ob_start();
-        include $file;
-        return (string) ob_get_clean();
+        try {
+            include $file;
+            return (string) ob_get_clean();
+        } catch (\Throwable $e) {
+            while (ob_get_level() > $obLevel) {
+                ob_end_clean();
+            }
+            throw $e;
+        }
     }
 }

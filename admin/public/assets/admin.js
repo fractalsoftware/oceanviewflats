@@ -580,9 +580,19 @@
 			return true;
 		}
 
-		function handleAsyncError() {
+		function formatErrorMessageWithRef(errorRef) {
+			const trimmedRef = typeof errorRef === "string" ? errorRef.trim() : "";
+			if (!trimmedRef) return undefined;
+			const container = getAlertContainer();
+			const baseMsg =
+				container?.getAttribute("data-msg-error") ||
+				"Network or server error occurred. Please try again.";
+			return `${baseMsg} (Ref: ${trimmedRef})`;
+		}
+
+		function handleAsyncError(customMessage) {
 			flashErrorProgressBar();
-			showFloatingAlert();
+			showFloatingAlert(customMessage);
 			unlockAllButtons();
 		}
 
@@ -661,9 +671,14 @@
 
 		document.body.addEventListener("htmx:responseError", (evt) => {
 			decrementActiveRequests(evt);
-			const status = evt.detail?.xhr ? evt.detail.xhr.status : 0;
+			const xhr = evt.detail?.xhr;
+			const status = xhr ? xhr.status : 0;
 			if (status >= 500 || status === 0 || (status >= 400 && status !== 422)) {
-				handleAsyncError();
+				const errorRef =
+					typeof xhr?.getResponseHeader === "function"
+						? xhr.getResponseHeader("X-Error-Ref")
+						: null;
+				handleAsyncError(formatErrorMessageWithRef(errorRef));
 			} else {
 				unlockAllButtons();
 			}

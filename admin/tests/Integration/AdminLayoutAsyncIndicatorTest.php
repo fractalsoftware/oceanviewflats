@@ -301,4 +301,29 @@ final class AdminLayoutAsyncIndicatorTest extends TestCase
         // 3. Surface non-422 4xx errors (e.g. 403 CSRF) via handleAsyncError()
         $this->assertStringContainsString('status >= 400 && status !== 422', $this->adminJs);
     }
+
+    public function testHtmxErrorHandlerReadsErrorRefHeaderAndPreservesAdr0005NoSwapContract(): void
+    {
+        $response = $this->app->handle(new Request('GET', '/reservations'), $this->authenticatedSession);
+        $this->assertSame(200, $response->getStatusCode());
+        $html = $response->getBody();
+
+        // 1. ADR 0005 strict HTMX no-swap configuration for 4xx/5xx responses remains intact
+        $this->assertStringContainsString('{"code": "[45]..", "swap": false, "error": true}', $html);
+        $this->assertStringContainsString('"allowEval": false', $html);
+        $this->assertStringContainsString('"allowScriptTags": false', $html);
+        $this->assertStringNotContainsString('<script>', $html);
+
+        // 2. Client-side htmx:responseError reads X-Error-Ref header and formats toast message
+        $this->assertStringContainsString('getResponseHeader("X-Error-Ref")', $this->adminJs);
+        $this->assertStringContainsString('formatErrorMessageWithRef', $this->adminJs);
+        $this->assertStringContainsString('function handleAsyncError(customMessage)', $this->adminJs);
+        $this->assertStringContainsString('showFloatingAlert(customMessage)', $this->adminJs);
+        $this->assertStringContainsString('Ref: ${trimmedRef}', $this->adminJs);
+
+        // 3. Assertive floating alert toast & mutation lock release remain preserved
+        $this->assertStringContainsString('flashErrorProgressBar();', $this->adminJs);
+        $this->assertStringContainsString('unlockAllButtons();', $this->adminJs);
+        $this->assertStringContainsString('messageSpan.textContent = messageText;', $this->adminJs);
+    }
 }
