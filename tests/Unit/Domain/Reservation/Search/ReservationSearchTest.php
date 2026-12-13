@@ -12,6 +12,7 @@ use OceanViewFlats\Domain\Reservation\Search\PdoReservationSearchAdapter;
 use OceanViewFlats\Domain\Reservation\Search\ReservationDossier;
 use OceanViewFlats\Domain\Reservation\Search\ReservationSearchCriteria;
 use OceanViewFlats\Domain\Reservation\Search\ReservationSearchResult;
+use OceanViewFlats\Tests\Support\StrictMysqlPdo;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -19,9 +20,7 @@ final class ReservationSearchTest extends TestCase
 {
     private function createSqlitePdo(): PDO
     {
-        $pdo = new PDO('sqlite::memory:');
-        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-        $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+        $pdo = StrictMysqlPdo::sqliteMemory();
 
         $pdo->exec("CREATE TABLE reservations (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -647,5 +646,124 @@ final class ReservationSearchTest extends TestCase
         $this->assertSame('res-abnb-test-1', $inMemRes->items[0]['reservation_uid']);
         $this->assertSame(6, $inMemRes->items[0]['max_guests']);
         $this->assertSame(6, $result->items[0]['max_guests']);
+    }
+
+    public function testPdoReservationSearchMatchesAllFieldsCombinedFiltersAndPaginationUnderStrictMysqlPdo(): void
+    {
+        $pdo = $this->createSqlitePdo();
+        $adapter = new PdoReservationSearchAdapter($pdo);
+
+        $stmt = $pdo->prepare("
+            INSERT INTO reservations (
+                reservation_uid, property_id, guest_name, guest_email, guest_phone,
+                check_in, check_out, total_price, source, external_confirmation_code,
+                status, registry_completed, created_at
+            ) VALUES (
+                :uid, :prop, :name, :email, :phone,
+                :in, :out, :price, :src, :ext_code,
+                :status, :reg, :created
+            )
+        ");
+
+        $seedRows = [
+            [
+                ':uid' => 'res-man-alpha1', ':prop' => '1606', ':name' => 'Camila Restrepo',
+                ':email' => 'camila.restrepo@example.com', ':phone' => '+57 315 100 2001',
+                ':in' => '2026-11-02', ':out' => '2026-11-06', ':price' => 1800000.0,
+                ':src' => 'bank_transfer', ':ext_code' => null,
+                ':status' => 'confirmed', ':reg' => 1, ':created' => '2026-10-01 09:00:00',
+            ],
+            [
+                ':uid' => 'ovf_direct_beta2', ':prop' => '1606', ':name' => 'Mateo Silva',
+                ':email' => 'mateo.silva@oceanview.test', ':phone' => '+57 315 100 2002',
+                ':in' => '2026-11-10', ':out' => '2026-11-14', ':price' => 2100000.0,
+                ':src' => 'web', ':ext_code' => null,
+                ':status' => 'confirmed', ':reg' => 0, ':created' => '2026-10-02 09:00:00',
+            ],
+            [
+                ':uid' => 'res-abnb-gamma3', ':prop' => '1707', ':name' => 'Elena Vance',
+                ':email' => 'elena.vance@airbnb.test', ':phone' => '+1 305 555 0199',
+                ':in' => '2026-11-15', ':out' => '2026-11-20', ':price' => 3100000.0,
+                ':src' => 'airbnb', ':ext_code' => 'HM9STRICT88',
+                ':status' => 'confirmed', ':reg' => 1, ':created' => '2026-10-03 09:00:00',
+            ],
+            [
+                ':uid' => 'res-man-delta4', ':prop' => '1606', ':name' => 'Camila Mendoza',
+                ':email' => 'camila.mendoza@example.com', ':phone' => '+57 315 100 2004',
+                ':in' => '2026-11-22', ':out' => '2026-11-25', ':price' => 1600000.0,
+                ':src' => 'bank_transfer', ':ext_code' => null,
+                ':status' => 'confirmed', ':reg' => 1, ':created' => '2026-10-04 09:00:00',
+            ],
+        ];
+
+        foreach ($seedRows as $row) {
+            $stmt->execute($row);
+        }
+
+        // Match each of the 5 searchable fields individually
+        $byName = $adapter->search(ReservationSearchCriteria::fromArray(['search' => 'Elena Vance']));
+        $this->assertSame(1, $byName->totalCount);
+        $this->assertSame('res-abnb-gamma3', $byName->items[0]['reservation_uid']);
+
+        $byEmail = $adapter->search(ReservationSearchCriteria::fromArray(['search' => 'mateo.silva@oceanview.test']));
+        $this->assertSame(1, $byEmail->totalCount);
+        $this->assertSame('ovf_direct_beta2', $byEmail->items[0]['reservation_uid']);
+
+        $byPhone = $adapter->search(ReservationSearchCriteria::fromArray(['search' => '305 555 0199']));
+        $this->assertSame(1, $byPhone->totalCount);
+        $this->assertSame('res-abnb-gamma3', $byPhone->items[0]['reservation_uid']);
+
+        $byManualUid = $adapter->search(ReservationSearchCriteria::fromArray(['search' => 'res-man-alpha1']));
+        $this->assertSame(1, $byManualUid->totalCount);
+        $this->assertSame('Camila Restrepo', $byManualUid->items[0]['guest_name']);
+
+        $byDirectUid = $adapter->search(ReservationSearchCriteria::fromArray(['search' => 'ovf_direct_beta2']));
+        $this->assertSame(1, $byDirectUid->totalCount);
+        $this->assertSame('Mateo Silva', $byDirectUid->items[0]['guest_name']);
+
+        $byExternalCode = $adapter->search(ReservationSearchCriteria::fromArray(['search' => 'HM9STRICT88']));
+        $this->assertSame(1, $byExternalCode->totalCount);
+        $this->assertSame('res-abnb-gamma3', $byExternalCode->items[0]['reservation_uid']);
+
+        // Combine text search with every filter and pagination
+        $combinedPage1 = $adapter->search(ReservationSearchCriteria::fromArray([
+            'search' => 'Camila',
+            'property_id' => '1606',
+            'status' => 'confirmed',
+            'registry_status' => 'completed',
+            'source' => 'bank_transfer',
+            'check_in_from' => '2026-11-01',
+            'check_in_to' => '2026-11-30',
+            'sort_by' => 'check_in',
+            'sort_dir' => 'asc',
+            'page' => 1,
+            'limit' => 1,
+        ]));
+        $this->assertSame(2, $combinedPage1->totalCount);
+        $this->assertSame(2, $combinedPage1->totalPages);
+        $this->assertCount(1, $combinedPage1->items);
+        $this->assertSame('res-man-alpha1', $combinedPage1->items[0]['reservation_uid']);
+
+        $combinedPage2 = $adapter->search(ReservationSearchCriteria::fromArray([
+            'search' => 'Camila',
+            'property_id' => '1606',
+            'status' => 'confirmed',
+            'registry_status' => 'completed',
+            'source' => 'bank_transfer',
+            'check_in_from' => '2026-11-01',
+            'check_in_to' => '2026-11-30',
+            'sort_by' => 'check_in',
+            'sort_dir' => 'asc',
+            'page' => 2,
+            'limit' => 1,
+        ]));
+        $this->assertSame(2, $combinedPage2->totalCount);
+        $this->assertCount(1, $combinedPage2->items);
+        $this->assertSame('res-man-delta4', $combinedPage2->items[0]['reservation_uid']);
+
+        // Nonexistent UID returns clean empty result
+        $empty = $adapter->search(ReservationSearchCriteria::fromArray(['search' => 'res-man-does-not-exist']));
+        $this->assertSame(0, $empty->totalCount);
+        $this->assertSame([], $empty->items);
     }
 }
