@@ -350,13 +350,19 @@
 			}, 1200);
 		}
 
-		function showFloatingAlert(customMessage) {
+		function showFloatingAlert(customMessage, errorRef) {
 			const container = getAlertContainer();
 			if (!container) return;
 
 			const defaultMsg = container.getAttribute("data-msg-error") || "";
 			const dismissMsg = container.getAttribute("data-msg-dismiss") || "";
-			const messageText = customMessage || defaultMsg;
+			const baseMessage = customMessage || defaultMsg;
+			const trimmedRef = typeof errorRef === "string" ? errorRef.trim() : "";
+			const messageText = trimmedRef
+				? baseMessage
+					? `${baseMessage} (Ref: ${trimmedRef})`
+					: `(Ref: ${trimmedRef})`
+				: baseMessage;
 
 			const toast = document.createElement("div");
 			toast.className =
@@ -580,19 +586,9 @@
 			return true;
 		}
 
-		function formatErrorMessageWithRef(errorRef) {
-			const trimmedRef = typeof errorRef === "string" ? errorRef.trim() : "";
-			if (!trimmedRef) return undefined;
-			const container = getAlertContainer();
-			const baseMsg =
-				container?.getAttribute("data-msg-error") ||
-				"Network or server error occurred. Please try again.";
-			return `${baseMsg} (Ref: ${trimmedRef})`;
-		}
-
-		function handleAsyncError(customMessage) {
+		function handleAsyncError(errorRef) {
 			flashErrorProgressBar();
-			showFloatingAlert(customMessage);
+			showFloatingAlert(undefined, errorRef);
 			unlockAllButtons();
 		}
 
@@ -678,7 +674,7 @@
 					typeof xhr?.getResponseHeader === "function"
 						? xhr.getResponseHeader("X-Error-Ref")
 						: null;
-				handleAsyncError(formatErrorMessageWithRef(errorRef));
+				handleAsyncError(errorRef);
 			} else {
 				unlockAllButtons();
 			}

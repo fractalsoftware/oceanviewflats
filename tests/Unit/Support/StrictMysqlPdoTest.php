@@ -31,7 +31,7 @@ final class StrictMysqlPdoTest extends TestCase
     {
         $pdo = StrictMysqlPdo::sqliteMemory();
         $pdo->exec('CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT, code TEXT)');
-        $pdo->exec("INSERT INTO items (name, code) VALUES ('Ocean Flat 1606', 'OVF-1606')");
+        $pdo->exec("INSERT INTO items (name, code) VALUES ('Ocean Property 1606', 'OVF-1606')");
 
         $stmt = $pdo->prepare('SELECT * FROM items WHERE name LIKE :search_name OR code LIKE :search_code');
         $stmt->execute([

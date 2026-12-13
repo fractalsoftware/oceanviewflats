@@ -7,7 +7,9 @@ namespace OceanViewFlats\Admin\Tests\Controller;
 use DateTimeImmutable;
 use OceanViewFlats\Admin\AdminApp;
 use OceanViewFlats\Admin\Http\Request;
+use OceanViewFlats\Admin\Http\Response;
 use OceanViewFlats\Admin\Tests\Support\AdminDatabaseTestHelper;
+use OceanViewFlats\Admin\Tests\Support\ErrorHandlingTestHelper;
 use OceanViewFlats\Domain\Finance\ExpenseCategory;
 use OceanViewFlats\Domain\Finance\PdoOperationalExpenseRepository;
 use PDO;
@@ -1678,13 +1680,8 @@ final class FinancialReportControllerTest extends TestCase
             'parafiscal_settlement_repository' => $failingPfsRepo,
         ]);
 
-        $prevErrorLog = (string) ini_get('error_log');
-        $tempLog = tempnam(sys_get_temp_dir(), 'ovf_pfs_err_');
-        $this->assertIsString($tempLog);
-        ini_set('error_log', $tempLog);
-
-        try {
-            $response = $appWithFailingPfs->handle(
+        $captured = ErrorHandlingTestHelper::withCapturedErrorLog(
+            fn (): Response => $appWithFailingPfs->handle(
                 new Request(
                     method: 'POST',
                     uri: '/financial-report/parafiscal/2026-Q3/1606/settle',
@@ -1697,20 +1694,17 @@ final class FinancialReportControllerTest extends TestCase
                     server: ['HTTP_HX_REQUEST' => 'true']
                 ),
                 $this->adminSession
-            );
+            )
+        );
 
-            $this->assertSame(500, $response->getStatusCode());
-            $errorRef = $response->getHeader('X-Error-Ref');
-            $this->assertNotNull($errorRef);
-            $this->assertMatchesRegularExpression('/^ERR-[0-9A-F]{8}$/', $errorRef);
+        $response = $captured['result'];
+        $this->assertSame(500, $response->getStatusCode());
+        $errorRef = $response->getHeader('X-Error-Ref');
+        $this->assertNotNull($errorRef);
+        $this->assertMatchesRegularExpression('/^ERR-[0-9A-F]{8}$/', $errorRef);
 
-            $log = (string) file_get_contents($tempLog);
-            $this->assertStringContainsString($errorRef, $log);
-            $this->assertStringContainsString('Simulated DB failure on parafiscal_settlements', $log);
-        } finally {
-            ini_set('error_log', $prevErrorLog);
-            @unlink($tempLog);
-        }
+        $this->assertStringContainsString($errorRef, $captured['log']);
+        $this->assertStringContainsString('Simulated DB failure on parafiscal_settlements', $captured['log']);
 
         // Because the transaction rolled back, the operational_expenses insert must NOT have persisted
         $this->assertFalse($this->pdo->inTransaction());

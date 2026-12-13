@@ -316,10 +316,11 @@ final class AdminLayoutAsyncIndicatorTest extends TestCase
 
         // 2. Client-side htmx:responseError reads X-Error-Ref header and formats toast message
         $this->assertStringContainsString('getResponseHeader("X-Error-Ref")', $this->adminJs);
-        $this->assertStringContainsString('formatErrorMessageWithRef', $this->adminJs);
-        $this->assertStringContainsString('function handleAsyncError(customMessage)', $this->adminJs);
-        $this->assertStringContainsString('showFloatingAlert(customMessage)', $this->adminJs);
+        $this->assertStringContainsString('function showFloatingAlert(customMessage, errorRef)', $this->adminJs);
+        $this->assertStringContainsString('function handleAsyncError(errorRef)', $this->adminJs);
+        $this->assertStringContainsString('showFloatingAlert(undefined, errorRef)', $this->adminJs);
         $this->assertStringContainsString('Ref: ${trimmedRef}', $this->adminJs);
+        $this->assertSame(1, substr_count($this->adminJs, 'data-msg-error'));
 
         // 3. Assertive floating alert toast & mutation lock release remain preserved
         $this->assertStringContainsString('flashErrorProgressBar();', $this->adminJs);

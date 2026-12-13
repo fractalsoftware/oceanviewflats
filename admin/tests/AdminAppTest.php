@@ -13,6 +13,7 @@ use OceanViewFlats\Admin\Http\Request;
 use OceanViewFlats\Admin\Http\Response;
 use OceanViewFlats\Admin\Http\ServerErrorHandler;
 use OceanViewFlats\Admin\Tests\Support\AdminDatabaseTestHelper;
+use OceanViewFlats\Admin\Tests\Support\ErrorHandlingTestHelper;
 use OceanViewFlats\Admin\Views\ViewRenderer;
 use OceanViewFlats\Domain\Fulfillment\BookingFulfillment;
 use OceanViewFlats\Domain\Fulfillment\BookingFulfillmentInterface;
@@ -442,67 +443,6 @@ final class AdminAppTest extends TestCase
         }
     }
 
-    /**
-     * Executes a callback with a controlled APP_ENV and redirected PHP error_log,
-     * restoring all environment state cleanly in finally.
-     *
-     * @param callable(): Response $callback
-     * @return array{response: Response, log: string}
-     */
-    private function executeWithAppEnvAndCapturedLog(?string $appEnv, callable $callback): array
-    {
-        $hadEnv = array_key_exists('APP_ENV', $_ENV);
-        $prevEnv = $_ENV['APP_ENV'] ?? null;
-        $hadServer = array_key_exists('APP_ENV', $_SERVER);
-        $prevServer = $_SERVER['APP_ENV'] ?? null;
-        $prevGetenv = getenv('APP_ENV');
-        $prevErrorLog = (string) ini_get('error_log');
-
-        $tempLog = tempnam(sys_get_temp_dir(), 'ovf_err_log_');
-        $this->assertIsString($tempLog);
-        ini_set('error_log', $tempLog);
-
-        if ($appEnv === null) {
-            unset($_ENV['APP_ENV'], $_SERVER['APP_ENV']);
-            putenv('APP_ENV');
-        } else {
-            $_ENV['APP_ENV'] = $appEnv;
-            $_SERVER['APP_ENV'] = $appEnv;
-            putenv('APP_ENV=' . $appEnv);
-        }
-
-        try {
-            $response = $callback();
-            $logContents = (string) file_get_contents($tempLog);
-
-            return [
-                'response' => $response,
-                'log' => $logContents,
-            ];
-        } finally {
-            ini_set('error_log', $prevErrorLog);
-            @unlink($tempLog);
-
-            if ($hadEnv) {
-                $_ENV['APP_ENV'] = $prevEnv;
-            } else {
-                unset($_ENV['APP_ENV']);
-            }
-
-            if ($hadServer) {
-                $_SERVER['APP_ENV'] = $prevServer;
-            } else {
-                unset($_SERVER['APP_ENV']);
-            }
-
-            if ($prevGetenv !== false) {
-                putenv('APP_ENV=' . $prevGetenv);
-            } else {
-                putenv('APP_ENV');
-            }
-        }
-    }
-
     public function testKernel500BoundaryRendersAuthenticatedLayoutInProductionAndLogsCorrelationRef(): void
     {
         $throwingSearch = $this->createMock(ReservationSearchInterface::class);
@@ -524,13 +464,13 @@ final class AdminAppTest extends TestCase
                 'csrf_token' => 'err-csrf-token',
             ];
 
-            $result = $this->executeWithAppEnvAndCapturedLog(
+            $captured = ErrorHandlingTestHelper::withAppEnvAndCapturedErrorLog(
                 $appEnv,
                 static fn (): Response => $app->handle(new Request('GET', '/reservations', query: ['search' => 'res_123']), $session)
             );
 
-            $response = $result['response'];
-            $log = $result['log'];
+            $response = $captured['result'];
+            $log = $captured['log'];
             $body = $response->getBody();
 
             $this->assertSame(500, $response->getStatusCode());
@@ -583,12 +523,12 @@ final class AdminAppTest extends TestCase
             'csrf_token' => 'dev-csrf',
         ];
 
-        $result = $this->executeWithAppEnvAndCapturedLog(
+        $captured = ErrorHandlingTestHelper::withAppEnvAndCapturedErrorLog(
             'development',
             static fn (): Response => $app->handle(new Request('GET', '/reservations'), $session)
         );
 
-        $response = $result['response'];
+        $response = $captured['result'];
         $body = $response->getBody();
         $errorRef = $response->getHeader('X-Error-Ref');
 
@@ -599,7 +539,58 @@ final class AdminAppTest extends TestCase
         $this->assertStringContainsString('Broken query &lt;script&gt;alert(1)&lt;/script&gt; on reservations', $body);
         $this->assertStringNotContainsString('<script>alert(1)</script>', $body);
         $this->assertStringNotContainsString('#0 ', $body);
-        $this->assertStringContainsString($errorRef, $result['log']);
+        $this->assertStringContainsString($errorRef, $captured['log']);
+    }
+
+    public function testRequestScopedAppEnvOverridesConflictingGlobalEnvInBothDirections(): void
+    {
+        $throwingSearch = $this->createMock(ReservationSearchInterface::class);
+        $throwingSearch->method('search')->willThrowException(
+            new RuntimeException('Sensitive diagnostic detail for precedence test')
+        );
+
+        $app = AdminApp::createDefault($this->pdo, [
+            'reservation_search' => $throwingSearch,
+        ]);
+
+        $session = [
+            'admin_user_id' => 1,
+            'admin_user_name' => 'Precedence Admin',
+            'admin_user_role' => 'admin',
+            'csrf_token' => 'prec-csrf',
+        ];
+
+        // Direction 1: Request APP_ENV=development overrides global $_ENV['APP_ENV']='production'
+        $devOverrideReq = new Request('GET', '/reservations', server: ['APP_ENV' => 'development']);
+        $devCaptured = ErrorHandlingTestHelper::withAppEnvAndCapturedErrorLog(
+            'production',
+            function () use ($app, $devOverrideReq, &$session): Response {
+                $this->assertFalse(ServerErrorHandler::isProduction($devOverrideReq));
+                return $app->handle($devOverrideReq, $session);
+            }
+        );
+
+        $this->assertSame(500, $devCaptured['result']->getStatusCode());
+        $this->assertStringContainsString('Sensitive diagnostic detail for precedence test', $devCaptured['result']->getBody());
+
+        // Direction 2: Request APP_ENV=production (and fail-closed unknown values like 'staging') overrides global $_ENV['APP_ENV']='development'
+        $prodOverrideReq = new Request('GET', '/reservations', server: ['APP_ENV' => 'production']);
+        $stagingOverrideReq = new Request('GET', '/reservations', server: ['APP_ENV' => 'staging']);
+        $blankOverrideReq = new Request('GET', '/reservations', server: ['APP_ENV' => '   ']);
+
+        $prodCaptured = ErrorHandlingTestHelper::withAppEnvAndCapturedErrorLog(
+            'development',
+            function () use ($app, $prodOverrideReq, $stagingOverrideReq, $blankOverrideReq, &$session): Response {
+                $this->assertTrue(ServerErrorHandler::isProduction($prodOverrideReq));
+                $this->assertTrue(ServerErrorHandler::isProduction($stagingOverrideReq));
+                $this->assertFalse(ServerErrorHandler::isProduction($blankOverrideReq));
+                return $app->handle($prodOverrideReq, $session);
+            }
+        );
+
+        $this->assertSame(500, $prodCaptured['result']->getStatusCode());
+        $this->assertStringContainsString(ServerErrorHandler::SAFE_PRODUCTION_MESSAGE, $prodCaptured['result']->getBody());
+        $this->assertStringNotContainsString('Sensitive diagnostic detail for precedence test', $prodCaptured['result']->getBody());
     }
 
     public function testKernel500BoundaryRendersStandaloneHtmlForUnauthenticatedRequests(): void
@@ -625,12 +616,12 @@ final class AdminAppTest extends TestCase
             server: ['REMOTE_ADDR' => '127.0.0.1']
         );
 
-        $result = $this->executeWithAppEnvAndCapturedLog(
+        $captured = ErrorHandlingTestHelper::withAppEnvAndCapturedErrorLog(
             'production',
             static fn (): Response => $app->handle($request, $session)
         );
 
-        $response = $result['response'];
+        $response = $captured['result'];
         $body = $response->getBody();
         $errorRef = $response->getHeader('X-Error-Ref');
 
@@ -651,8 +642,8 @@ final class AdminAppTest extends TestCase
         $this->assertStringNotContainsString('/assets/admin.css', $body);
         $this->assertStringNotContainsString('secret.sock', $body);
 
-        $this->assertStringContainsString($errorRef, $result['log']);
-        $this->assertStringContainsString('secret.sock', $result['log']);
+        $this->assertStringContainsString($errorRef, $captured['log']);
+        $this->assertStringContainsString('secret.sock', $captured['log']);
     }
 
     public function testKernel500BoundaryFallsBackToStandaloneHtmlAndCleansOutputBufferOnLayoutFailure(): void
@@ -682,12 +673,12 @@ final class AdminAppTest extends TestCase
         $obLevelBefore = ob_get_level();
 
         try {
-            $result = $this->executeWithAppEnvAndCapturedLog(
+            $captured = ErrorHandlingTestHelper::withAppEnvAndCapturedErrorLog(
                 'production',
                 static fn (): Response => $app->handle(new Request('GET', '/reservations'), $session)
             );
 
-            $response = $result['response'];
+            $response = $captured['result'];
             $body = $response->getBody();
             $errorRef = $response->getHeader('X-Error-Ref');
 
@@ -705,9 +696,9 @@ final class AdminAppTest extends TestCase
             $this->assertStringNotContainsString('<script', $body);
 
             // Both primary error and secondary render fallback failure are logged under the same reference ID
-            $this->assertStringContainsString('Primary repository failure', $result['log']);
-            $this->assertStringContainsString('Layout template crashed', $result['log']);
-            $this->assertGreaterThanOrEqual(2, substr_count($result['log'], $errorRef));
+            $this->assertStringContainsString('Primary repository failure', $captured['log']);
+            $this->assertStringContainsString('Layout template crashed', $captured['log']);
+            $this->assertGreaterThanOrEqual(2, substr_count($captured['log'], $errorRef));
         } finally {
             @unlink($brokenViewsDir . '/errors/500.php');
             @rmdir($brokenViewsDir . '/errors');
@@ -740,12 +731,12 @@ final class AdminAppTest extends TestCase
             server: ['HTTP_HX_REQUEST' => 'true']
         );
 
-        $result = $this->executeWithAppEnvAndCapturedLog(
+        $captured = ErrorHandlingTestHelper::withAppEnvAndCapturedErrorLog(
             'production',
             static fn (): Response => $app->handle($request, $session)
         );
 
-        $response = $result['response'];
+        $response = $captured['result'];
         $body = $response->getBody();
         $errorRef = $response->getHeader('X-Error-Ref');
 
@@ -757,8 +748,8 @@ final class AdminAppTest extends TestCase
         $this->assertStringContainsString(ServerErrorHandler::SAFE_PRODUCTION_MESSAGE, $body);
         $this->assertStringContainsString($errorRef, $body);
         $this->assertStringNotContainsString('HY093', $body);
-        $this->assertStringContainsString($errorRef, $result['log']);
-        $this->assertStringContainsString('HY093', $result['log']);
+        $this->assertStringContainsString($errorRef, $captured['log']);
+        $this->assertStringContainsString('HY093', $captured['log']);
     }
 
     public function testKernel500BoundaryReturnsStructuredJsonPayloadForJsonAcceptingRequests(): void
@@ -790,12 +781,12 @@ final class AdminAppTest extends TestCase
         );
 
         // Production mode: redacted JSON error payload
-        $prodResult = $this->executeWithAppEnvAndCapturedLog(
+        $prodCaptured = ErrorHandlingTestHelper::withAppEnvAndCapturedErrorLog(
             'production',
             static fn (): Response => $app->handle($request, $session)
         );
 
-        $prodResp = $prodResult['response'];
+        $prodResp = $prodCaptured['result'];
         $prodRef = $prodResp->getHeader('X-Error-Ref');
         $this->assertSame(500, $prodResp->getStatusCode());
         $this->assertSame('application/json; charset=UTF-8', $prodResp->getHeader('Content-Type'));
@@ -807,15 +798,15 @@ final class AdminAppTest extends TestCase
         $this->assertSame(ServerErrorHandler::SAFE_PRODUCTION_MESSAGE, $prodPayload['error'] ?? null);
         $this->assertSame($prodRef, $prodPayload['reference'] ?? null);
         $this->assertStringNotContainsString('SELECT * FROM clearances', $prodResp->getBody());
-        $this->assertStringContainsString($prodRef, $prodResult['log']);
+        $this->assertStringContainsString($prodRef, $prodCaptured['log']);
 
         // Non-production mode: diagnostic exception message in JSON alongside reference
-        $devResult = $this->executeWithAppEnvAndCapturedLog(
+        $devCaptured = ErrorHandlingTestHelper::withAppEnvAndCapturedErrorLog(
             'local',
             static fn (): Response => $app->handle($request, $session)
         );
 
-        $devResp = $devResult['response'];
+        $devResp = $devCaptured['result'];
         $devRef = $devResp->getHeader('X-Error-Ref');
         $this->assertSame(500, $devResp->getStatusCode());
         $this->assertSame('application/json; charset=UTF-8', $devResp->getHeader('Content-Type'));
@@ -825,6 +816,6 @@ final class AdminAppTest extends TestCase
         $this->assertIsArray($devPayload);
         $this->assertSame('Upstream portal timeout: SQL SELECT * FROM clearances', $devPayload['error'] ?? null);
         $this->assertSame($devRef, $devPayload['reference'] ?? null);
-        $this->assertStringContainsString($devRef, $devResult['log']);
+        $this->assertStringContainsString($devRef, $devCaptured['log']);
     }
 }
