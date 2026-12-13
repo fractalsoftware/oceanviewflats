@@ -107,8 +107,14 @@ final class PdoOperationalExpenseRepository implements OperationalExpenseReposit
 
         $normalizedSearch = trim($search);
         if ($normalizedSearch !== '') {
-            $conditions[] = '(oe.expense_uid LIKE :search OR oe.title LIKE :search OR oe.vendor_name LIKE :search OR oe.reference_code LIKE :search OR oe.reservation_uid LIKE :search OR oe.notes LIKE :search)';
-            $params['search'] = '%' . $normalizedSearch . '%';
+            $searchPattern = '%' . $normalizedSearch . '%';
+            $conditions[] = '(oe.expense_uid LIKE :search_uid OR oe.title LIKE :search_title OR oe.vendor_name LIKE :search_vendor OR oe.reference_code LIKE :search_ref OR oe.reservation_uid LIKE :search_res_uid OR oe.notes LIKE :search_notes)';
+            $params['search_uid'] = $searchPattern;
+            $params['search_title'] = $searchPattern;
+            $params['search_vendor'] = $searchPattern;
+            $params['search_ref'] = $searchPattern;
+            $params['search_res_uid'] = $searchPattern;
+            $params['search_notes'] = $searchPattern;
         }
 
         $whereSql = implode(' AND ', $conditions);

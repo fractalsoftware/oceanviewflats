@@ -60,8 +60,13 @@ final class PdoReservationSearchAdapter implements ReservationSearchInterface
 
         // 5. Text search on name, email, phone, reservation_uid, or external_confirmation_code
         if ($criteria->query !== null && trim($criteria->query) !== '') {
-            $where[] = '(guest_name LIKE :search OR guest_email LIKE :search OR guest_phone LIKE :search OR reservation_uid LIKE :search OR external_confirmation_code LIKE :search)';
-            $params[':search'] = '%' . trim($criteria->query) . '%';
+            $searchPattern = '%' . trim($criteria->query) . '%';
+            $where[] = '(guest_name LIKE :search_name OR guest_email LIKE :search_email OR guest_phone LIKE :search_phone OR reservation_uid LIKE :search_uid OR external_confirmation_code LIKE :search_ext_code)';
+            $params[':search_name'] = $searchPattern;
+            $params[':search_email'] = $searchPattern;
+            $params[':search_phone'] = $searchPattern;
+            $params[':search_uid'] = $searchPattern;
+            $params[':search_ext_code'] = $searchPattern;
         }
 
         // 6. Check-in date range
