@@ -17,6 +17,8 @@ final class ServerErrorHandler
 {
     public const SAFE_PRODUCTION_MESSAGE = 'An unexpected server error occurred. Please try again or contact the administrator.';
 
+    private const NON_PRODUCTION_VALUES = ['development', 'local', 'testing', 'test'];
+
     public static function generateErrorRef(): string
     {
         return 'ERR-' . strtoupper(bin2hex(random_bytes(4)));
@@ -24,10 +26,17 @@ final class ServerErrorHandler
 
     public static function isProduction(?Request $request = null): bool
     {
-        $serverAppEnv = $request?->getServer('APP_ENV');
-        $serverOverride = $serverAppEnv !== null ? ['APP_ENV' => $serverAppEnv] : null;
+        if ($request !== null) {
+            $requestAppEnv = $request->getServer('APP_ENV');
+            if (is_string($requestAppEnv)) {
+                $normalized = strtolower(trim($requestAppEnv));
+                if ($normalized !== '') {
+                    return !in_array($normalized, self::NON_PRODUCTION_VALUES, true);
+                }
+            }
+        }
 
-        return AppEnvironment::isProduction($serverOverride, allowPhpUnit: false);
+        return AppEnvironment::isProduction(null, allowPhpUnit: false);
     }
 
     public static function resolvePublicMessage(Throwable $e, bool $isProduction): string
@@ -66,52 +75,34 @@ final class ServerErrorHandler
         array $session,
         ViewRenderer $viewRenderer
     ): Response {
-        $errorRef = self::generateErrorRef();
-        self::logThrowable($errorRef, $e, 'Admin Kernel');
+        $renderAuthenticatedHtml = null;
 
-        $isProduction = self::isProduction($request);
-        $message = self::resolvePublicMessage($e, $isProduction);
-
-        // 1. HTMX partial request: preserve ADR 0005 no-swap contract with X-Error-Ref header
-        if ($request->isHtmx()) {
-            return self::createHtmxErrorResponse($message, $errorRef);
-        }
-
-        // 2. JSON-accepting request (Accept: application/json)
-        if (self::acceptsJson($request)) {
-            return self::createJsonErrorResponse($message, $errorRef);
-        }
-
-        // 3. Authenticated full-page browser navigation: render dedicated 500 view inside layout.php
         if (!empty($session['admin_user_id'])) {
-            try {
-                $html = $viewRenderer->render('errors/500.php', [
-                    'currentUser' => [
-                        'id' => (int) $session['admin_user_id'],
-                        'name' => (string) ($session['admin_user_name'] ?? 'Admin'),
-                        'email' => (string) ($session['admin_user_email'] ?? ($session['admin_email'] ?? 'admin@oceanviewflats.com')),
-                        'role' => AdminRole::fromSession($session)->value,
-                    ],
-                    'csrfToken' => (string) ($session['csrf_token'] ?? ''),
-                    'currentRoute' => Router::normalizePath($request->getUri()),
-                    'title' => '500 Server Error - Ocean View Flats Admin',
-                    'errorMessage' => $message,
-                    'errorRef' => $errorRef,
-                    'isProduction' => $isProduction,
-                ]);
+            $renderAuthenticatedHtml = static function (string $message, string $errorRef) use ($request, $session, $viewRenderer): ?Response {
+                try {
+                    $html = $viewRenderer->render('errors/500.php', [
+                        'currentUser' => [
+                            'id' => (int) $session['admin_user_id'],
+                            'name' => (string) ($session['admin_user_name'] ?? 'Admin'),
+                            'email' => (string) ($session['admin_user_email'] ?? ($session['admin_email'] ?? 'admin@oceanviewflats.com')),
+                            'role' => AdminRole::fromSession($session)->value,
+                        ],
+                        'csrfToken' => (string) ($session['csrf_token'] ?? ''),
+                        'currentRoute' => Router::normalizePath($request->getUri()),
+                        'title' => '500 Server Error - Ocean View Flats Admin',
+                        'errorMessage' => $message,
+                        'errorRef' => $errorRef,
+                    ]);
 
-                return Response::html($html, 500, ['X-Error-Ref' => $errorRef]);
-            } catch (Throwable $renderError) {
-                self::logThrowable($errorRef, $renderError, 'Admin Kernel 500 View Fallback');
-            }
+                    return Response::html($html, 500, ['X-Error-Ref' => $errorRef]);
+                } catch (Throwable $renderError) {
+                    self::logThrowable($errorRef, $renderError, 'Admin Kernel 500 View Fallback');
+                    return null;
+                }
+            };
         }
 
-        // 4. Unauthenticated browser request or layout-rendering failure fallback
-        return Response::html(
-            self::renderStandaloneHtml($message, $errorRef),
-            500,
-            ['X-Error-Ref' => $errorRef]
-        );
+        return self::buildErrorResponse($e, $request, 'Admin Kernel', $renderAuthenticatedHtml);
     }
 
     /**
@@ -119,20 +110,45 @@ final class ServerErrorHandler
      */
     public static function handleBootstrapException(Throwable $e, ?Request $request = null): Response
     {
+        return self::buildErrorResponse($e, $request, 'Admin Front-Controller');
+    }
+
+    /**
+     * Shared HTTP 500 error boundary pipeline across kernel and front-controller bootstrap failures.
+     *
+     * @param (callable(string, string): ?Response)|null $renderAuthenticatedHtml
+     */
+    private static function buildErrorResponse(
+        Throwable $e,
+        ?Request $request,
+        string $logContext,
+        ?callable $renderAuthenticatedHtml = null
+    ): Response {
         $errorRef = self::generateErrorRef();
-        self::logThrowable($errorRef, $e, 'Admin Front-Controller');
+        self::logThrowable($errorRef, $e, $logContext);
 
         $isProduction = self::isProduction($request);
         $message = self::resolvePublicMessage($e, $isProduction);
 
+        // 1. HTMX partial request: preserve ADR 0005 no-swap contract with X-Error-Ref header
         if ($request !== null && $request->isHtmx()) {
             return self::createHtmxErrorResponse($message, $errorRef);
         }
 
+        // 2. JSON-accepting request (Accept: application/json)
         if ($request !== null && self::acceptsJson($request)) {
             return self::createJsonErrorResponse($message, $errorRef);
         }
 
+        // 3. Optional authenticated full-page browser navigation view
+        if ($renderAuthenticatedHtml !== null) {
+            $renderedResponse = $renderAuthenticatedHtml($message, $errorRef);
+            if ($renderedResponse !== null) {
+                return $renderedResponse;
+            }
+        }
+
+        // 4. Unauthenticated browser request, bootstrap failure, or layout-rendering failure fallback
         return Response::html(
             self::renderStandaloneHtml($message, $errorRef),
             500,
