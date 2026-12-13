@@ -7,6 +7,7 @@ namespace OceanViewFlats\Admin\Tests\Auth;
 use OceanViewFlats\Admin\Auth\AuthService;
 use OceanViewFlats\Admin\Auth\InMemoryIpRateLimiter;
 use OceanViewFlats\Admin\Auth\LoginResult;
+use OceanViewFlats\Tests\Support\StrictMysqlPdo;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -18,10 +19,7 @@ final class AuthServiceTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->pdo = new PDO('sqlite::memory:', null, null, [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        ]);
+        $this->pdo = StrictMysqlPdo::sqliteMemory();
 
         $this->pdo->exec('
             CREATE TABLE admin_users (

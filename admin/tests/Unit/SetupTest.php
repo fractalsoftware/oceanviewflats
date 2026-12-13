@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OceanViewFlats\Admin\Tests\Unit;
 
 use OceanViewFlats\Admin\Setup\SetupRunner;
+use OceanViewFlats\Tests\Support\StrictMysqlPdo;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -17,10 +18,7 @@ final class SetupTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->pdo = new PDO('sqlite::memory:', null, null, [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        ]);
+        $this->pdo = StrictMysqlPdo::sqliteMemory();
 
         $this->runner = new SetupRunner($this->pdo, 'test_db', [$this->validToken]);
     }

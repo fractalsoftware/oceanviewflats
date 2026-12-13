@@ -25,12 +25,7 @@ final class AdminFrontControllerTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->pdo = new PDO('sqlite::memory:', null, null, [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        ]);
-
-        AdminDatabaseTestHelper::initializeSchema($this->pdo);
+        $this->pdo = AdminDatabaseTestHelper::createDatabase();
 
         $this->rateLimiter = new InMemoryIpRateLimiter(maxAttempts: 10, windowSeconds: 900);
         $this->authService = new AuthService($this->pdo, $this->rateLimiter);
