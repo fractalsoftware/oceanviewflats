@@ -335,15 +335,20 @@ final class DashboardHubE2ETest extends TestCase
                 reservation_uid, property_id, guest_name, guest_email, guest_phone,
                 check_in, check_out, total_price, status, source, registry_completed, door_code
             ) VALUES
-            ("res_dep_1606", "1606", "Out Guest 1606", "out1606@test.com", "+571", :yesterday, :today, 100, "confirmed", "web", 1, "1606#"),
-            ("res_arr_1606", "1606", "In Guest 1606", "in1606@test.com", "+572", :today, :inTwoDays, 100, "confirmed", "web", 1, "1607#"),
-            ("res_dep_1707", "1707", "Out Guest 1707", "out1707@test.com", "+573", :yesterday, :today, 100, "confirmed", "web", 1, "1707#"),
-            ("res_arr_1707", "1707", "In Guest 1707", "in1707@test.com", "+574", :today, :inTwoDays, 100, "confirmed", "web", 1, "1708#");
+            ("res_dep_1606", "1606", "Out Guest 1606", "out1606@test.com", "+571", :yesterday_1606, :today_dep_1606, 100, "confirmed", "web", 1, "1606#"),
+            ("res_arr_1606", "1606", "In Guest 1606", "in1606@test.com", "+572", :today_arr_1606, :in_two_days_1606, 100, "confirmed", "web", 1, "1607#"),
+            ("res_dep_1707", "1707", "Out Guest 1707", "out1707@test.com", "+573", :yesterday_1707, :today_dep_1707, 100, "confirmed", "web", 1, "1707#"),
+            ("res_arr_1707", "1707", "In Guest 1707", "in1707@test.com", "+574", :today_arr_1707, :in_two_days_1707, 100, "confirmed", "web", 1, "1708#");
         ');
         $stmt->execute([
-            ':yesterday' => $yesterday,
-            ':today' => $today,
-            ':inTwoDays' => $inTwoDays,
+            ':yesterday_1606' => $yesterday,
+            ':today_dep_1606' => $today,
+            ':today_arr_1606' => $today,
+            ':in_two_days_1606' => $inTwoDays,
+            ':yesterday_1707' => $yesterday,
+            ':today_dep_1707' => $today,
+            ':today_arr_1707' => $today,
+            ':in_two_days_1707' => $inTwoDays,
         ]);
 
         $app = AdminApp::createDefault($this->pdo);
@@ -380,14 +385,16 @@ final class DashboardHubE2ETest extends TestCase
                 reservation_uid, property_id, guest_name, guest_email, guest_phone,
                 check_in, check_out, total_price, status, source, registry_completed, door_code
             ) VALUES
-            ("res_past_clearance", "1606", "Concluded Clearance Guest", "past@test.com", "+571", :threeDaysAgo, :yesterday, 400000, "confirmed", "web", 1, "1111#"),
-            ("res_dep_clearance", "1707", "Departing Clearance Guest", "dep@test.com", "+572", :yesterday, :today, 400000, "confirmed", "web", 0, NULL),
-            ("res_active_clearance", "1606", "Active Clearance Guest", "active@test.com", "+573", :yesterday, :twoDaysForward, 700000, "confirmed", "web", 1, "3333#");
+            ("res_past_clearance", "1606", "Concluded Clearance Guest", "past@test.com", "+571", :threeDaysAgo, :yesterday_past, 400000, "confirmed", "web", 1, "1111#"),
+            ("res_dep_clearance", "1707", "Departing Clearance Guest", "dep@test.com", "+572", :yesterday_dep, :today, 400000, "confirmed", "web", 0, NULL),
+            ("res_active_clearance", "1606", "Active Clearance Guest", "active@test.com", "+573", :yesterday_active, :twoDaysForward, 700000, "confirmed", "web", 1, "3333#");
         ');
         $stmt->execute([
             ':threeDaysAgo' => $threeDaysAgo,
-            ':yesterday' => $yesterday,
+            ':yesterday_past' => $yesterday,
+            ':yesterday_dep' => $yesterday,
             ':today' => $today,
+            ':yesterday_active' => $yesterday,
             ':twoDaysForward' => $twoDaysForward,
         ]);
 
@@ -951,12 +958,12 @@ final class DashboardHubE2ETest extends TestCase
                 reservation_uid, property_id, guest_name, guest_email, guest_phone,
                 check_in, check_out, total_price, status, source, registry_completed, door_code
             ) VALUES
-            (:res1, "1606", "In-House Resident", "stay@test.com", "+573001", :yesterday, :inThreeDays, 900000, "confirmed", "web", 1, "1111#"),
-            (:res2, "1606", "Alice Departing", "alice@test.com", "+573002", :yesterday, :today, 350000, "confirmed", "airbnb", 1, "2222#"),
-            (:res3, "1606", "Bob Arriving", "bob@test.com", "+573003", :today, :inTwoDays, 700000, "confirmed", "direct", 0, NULL),
+            (:res1, "1606", "In-House Resident", "stay@test.com", "+573001", :yesterday_inhouse, :inThreeDays, 900000, "confirmed", "web", 1, "1111#"),
+            (:res2, "1606", "Alice Departing", "alice@test.com", "+573002", :yesterday_dep, :today_dep, 350000, "confirmed", "airbnb", 1, "2222#"),
+            (:res3, "1606", "Bob Arriving", "bob@test.com", "+573003", :today_arr, :inTwoDays, 700000, "confirmed", "direct", 0, NULL),
             (:res4, "1707", "Charlie Pending", "charlie@test.com", "+573004", :tomorrow, :inFourDays, 1200000, "confirmed", "direct", 0, NULL),
-            (:res5, "1707", "Far Future Alert Free", "safe@test.com", "+573005", :inFiveDays, :inEightDays, 1500000, "confirmed", "web", 0, NULL),
-            (:res6, "1606", "Far Future Guest", "future@test.com", "+573006", :inEightDays, :inTenDays, 800000, "confirmed", "web", 1, "9999#");
+            (:res5, "1707", "Far Future Alert Free", "safe@test.com", "+573005", :inFiveDays, :inEightDays_five, 1500000, "confirmed", "web", 0, NULL),
+            (:res6, "1606", "Far Future Guest", "future@test.com", "+573006", :inEightDays_future, :inTenDays, 800000, "confirmed", "web", 1, "9999#");
         ');
 
         $stmt->execute([
@@ -966,14 +973,17 @@ final class DashboardHubE2ETest extends TestCase
             ':res4' => 'res_tomo_charlie',
             ':res5' => 'res_five_days',
             ':res6' => 'res_future_eight',
-            ':yesterday' => $yesterday,
-            ':today' => $today,
+            ':yesterday_inhouse' => $yesterday,
+            ':yesterday_dep' => $yesterday,
+            ':today_dep' => $today,
+            ':today_arr' => $today,
             ':tomorrow' => $tomorrow,
             ':inTwoDays' => $inTwoDays,
             ':inThreeDays' => $inThreeDays,
             ':inFourDays' => $inFourDays,
             ':inFiveDays' => $inFiveDays,
-            ':inEightDays' => $inEightDays,
+            ':inEightDays_five' => $inEightDays,
+            ':inEightDays_future' => $inEightDays,
             ':inTenDays' => $inTenDays,
         ]);
 

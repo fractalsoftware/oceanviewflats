@@ -19,6 +19,7 @@ use OceanViewFlats\Domain\Fulfillment\BookingFulfillmentInterface;
 use OceanViewFlats\Domain\Fulfillment\CondominiumClearanceSyncInterface;
 use OceanViewFlats\Domain\Reservation\Search\ReservationSearchInterface;
 use OceanViewFlats\Infrastructure\Reservation\TransactionalLifecycleEventPublisherAdapter;
+use OceanViewFlats\Tests\Support\StrictMysqlPdo;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;
@@ -61,10 +62,7 @@ final class AdminAppTest extends TestCase
         $rateLimiter->recordFailure('127.0.0.1');
 
         // 2. Custom audit logger override with dedicated separate PDO database
-        $auditPdo = new PDO('sqlite::memory:', null, null, [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        ]);
+        $auditPdo = StrictMysqlPdo::sqliteMemory();
         $auditPdo->exec('
             CREATE TABLE admin_audit_logs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
