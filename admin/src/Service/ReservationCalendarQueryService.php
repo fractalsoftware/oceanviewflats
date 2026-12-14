@@ -8,19 +8,25 @@ use DateTimeImmutable;
 use DateTimeZone;
 use OceanViewFlats\Admin\Service\Calendar\CalendarDayHeader;
 use OceanViewFlats\Admin\Service\Calendar\CalendarLane;
+use OceanViewFlats\Admin\Service\Calendar\CalendarMonthSummary;
 use OceanViewFlats\Admin\Service\Calendar\CalendarParafiscalMilestone;
+use OceanViewFlats\Admin\Service\Calendar\CalendarPropertySummaryMetric;
 use OceanViewFlats\Admin\Service\Calendar\CalendarPropertyTimeline;
 use OceanViewFlats\Admin\Service\Calendar\CalendarRateBand;
 use OceanViewFlats\Admin\Service\Calendar\CalendarTimelineBar;
+use OceanViewFlats\Admin\Service\Calendar\CalendarTurnoverIndicator;
 use OceanViewFlats\Admin\Service\Calendar\ReservationCalendarViewData;
 use OceanViewFlats\Domain\Finance\ColombianStatutoryCalendar;
 use OceanViewFlats\Domain\Finance\FinancialReportEngineInterface;
 use OceanViewFlats\Domain\Finance\ParafiscalPeriod;
+use OceanViewFlats\Domain\Fulfillment\CondominiumClearanceRepositoryInterface;
 use OceanViewFlats\Domain\Privacy\PiiRedactionServiceInterface;
 use OceanViewFlats\Domain\Quote\PropertyRatesConfig;
 use OceanViewFlats\Domain\Quote\RateRepositoryInterface;
 use OceanViewFlats\Domain\Quote\RateTier;
 use OceanViewFlats\Domain\Reservation\ChannelBlock;
+use OceanViewFlats\Domain\Reservation\Dashboard\AlertType;
+use OceanViewFlats\Domain\Reservation\Dashboard\OperationalAlertDismissalRepositoryInterface;
 use OceanViewFlats\Domain\Reservation\MaintenanceBlock;
 use OceanViewFlats\Domain\Reservation\MaintenanceBlockRepositoryInterface;
 use OceanViewFlats\Domain\Reservation\Reservation;
@@ -45,6 +51,12 @@ final class ReservationCalendarQueryService
     /** @var list<string> */
     private const MANAGED_PROPERTIES = ['1606', '1707'];
 
+    /**
+     * Lookahead horizon in calendar days for flagging incomplete Guest Registry Operational Warnings
+     * on upcoming Confirmed Reservations, matching DashboardQueryService Heatmap/Day Drawer semantics.
+     */
+    private const REGISTRY_WARNING_LOOKAHEAD_DAYS = 7;
+
     public function __construct(
         private readonly ReservationRepositoryInterface $reservationRepository,
         private readonly int $standardHoldMinutes = Reservation::DEFAULT_STANDARD_HOLD_MINUTES,
@@ -53,7 +65,9 @@ final class ReservationCalendarQueryService
         private readonly ?PropertyRatesConfig $ratesConfig = null,
         private readonly ?FinancialReportEngineInterface $financialReportEngine = null,
         private readonly ?MaintenanceBlockRepositoryInterface $maintenanceBlockRepository = null,
-        private readonly ?ReservationLedgerInterface $ledger = null
+        private readonly ?ReservationLedgerInterface $ledger = null,
+        private readonly ?CondominiumClearanceRepositoryInterface $clearanceRepository = null,
+        private readonly ?OperationalAlertDismissalRepositoryInterface $dismissalRepository = null
     ) {
     }
 
@@ -144,6 +158,13 @@ final class ReservationCalendarQueryService
             );
         }
 
+        // 1d. Resolve failed Condominium Clearances (ADR 0008) and active alert dismissals
+        $registryLookaheadMax = $referenceBogota
+            ->modify('+' . self::REGISTRY_WARNING_LOOKAHEAD_DAYS . ' days')
+            ->format('Y-m-d');
+        $failedClearanceMap = $this->loadFailedClearanceMap();
+        $dismissedAlertIds = $this->loadDismissedAlertIds($normalizedProperty);
+
         // 2. Query reservations overlapping [monthStart, monthEnd] inclusively on Check-out Date
         // PdoReservationRepository::findOverlappingRange uses strict `check_in < :end AND check_out > :start`,
         // so passing [monthStart - 1 day, monthEnd + 1 day] yields `check_in <= monthEnd AND check_out >= monthStart`.
@@ -159,18 +180,34 @@ final class ReservationCalendarQueryService
         $barsByProperty = [];
         /** @var array<string, array<string, bool>> $occupiedNightsByProperty */
         $occupiedNightsByProperty = [];
+        /** @var array<string, array<string, bool>> $commercialNightsByProperty */
+        $commercialNightsByProperty = [];
+        /** @var array<string, array<string, bool>> $deductedNightsByProperty */
+        $deductedNightsByProperty = [];
         /** @var array<string, array<string, bool>> $checkoutDatesByProperty */
         $checkoutDatesByProperty = [];
         /** @var array<string, array<string, bool>> $checkinDatesByProperty */
         $checkinDatesByProperty = [];
+        /** @var array<string, array<string, list<string>>> $checkoutGuestsByProperty */
+        $checkoutGuestsByProperty = [];
+        /** @var array<string, array<string, list<string>>> $checkinGuestsByProperty */
+        $checkinGuestsByProperty = [];
         /** @var array<string, list<array<string, mixed>>> $activeReservationRowsByProperty */
         $activeReservationRowsByProperty = [];
+
+        $reservationWarningsCount = 0;
+        $channelBlockWarningsCount = 0;
+        $unonboardedChannelBlocksCount = 0;
 
         foreach ($targetProperties as $pid) {
             $barsByProperty[$pid] = [];
             $occupiedNightsByProperty[$pid] = [];
+            $commercialNightsByProperty[$pid] = [];
+            $deductedNightsByProperty[$pid] = [];
             $checkoutDatesByProperty[$pid] = [];
             $checkinDatesByProperty[$pid] = [];
+            $checkoutGuestsByProperty[$pid] = [];
+            $checkinGuestsByProperty[$pid] = [];
             $activeReservationRowsByProperty[$pid] = [];
         }
 
@@ -208,25 +245,39 @@ final class ReservationCalendarQueryService
                 'source' => $reservation->source,
             ];
 
+            $isConcluded = $reservation->isConcluded($referenceNow);
+            $reservationWarnings = $this->evaluateReservationWarnings(
+                reservation: $reservation,
+                isConcluded: $isConcluded,
+                todayDate: $todayDate,
+                registryLookaheadMax: $registryLookaheadMax,
+                failedClearanceMap: $failedClearanceMap,
+                dismissedAlertIds: $dismissedAlertIds
+            );
+
             $bar = $this->buildReservationBar(
                 reservation: $reservation,
                 monthStart: $monthStart,
                 monthEnd: $monthEnd,
                 daysInMonth: $daysInMonth,
-                referenceNow: $referenceNow
+                referenceNow: $referenceNow,
+                warningMessages: $reservationWarnings
             );
             if ($bar === null) {
                 continue;
             }
 
             $barsByProperty[$pid][] = $bar;
+            $reservationWarningsCount += count($reservationWarnings);
 
             // Record Check-in Date, Check-out Date, and occupied Nights within visible month
             if ($reservation->checkIn >= $monthStart && $reservation->checkIn <= $monthEnd) {
                 $checkinDatesByProperty[$pid][$reservation->checkIn] = true;
+                $checkinGuestsByProperty[$pid][$reservation->checkIn][] = $bar->label;
             }
             if ($reservation->checkOut >= $monthStart && $reservation->checkOut <= $monthEnd) {
                 $checkoutDatesByProperty[$pid][$reservation->checkOut] = true;
+                $checkoutGuestsByProperty[$pid][$reservation->checkOut][] = $bar->label;
             }
 
             $this->markOccupiedNights(
@@ -237,6 +288,29 @@ final class ReservationCalendarQueryService
                 nextMonthStart: $nextMonthStart,
                 bogotaTz: $bogotaTz
             );
+
+            // Canonical Available Night / Occupied Night accounting (Confirmed/Concluded commercial stays vs Owner Stays)
+            if ($reservation->status->isConfirmed()) {
+                if (strtolower(trim($reservation->source)) === 'owner_stay') {
+                    $this->markOccupiedNights(
+                        occupiedNights: $deductedNightsByProperty[$pid],
+                        startDate: $reservation->checkIn,
+                        endDate: $reservation->checkOut,
+                        monthStart: $monthStart,
+                        nextMonthStart: $nextMonthStart,
+                        bogotaTz: $bogotaTz
+                    );
+                } else {
+                    $this->markOccupiedNights(
+                        occupiedNights: $commercialNightsByProperty[$pid],
+                        startDate: $reservation->checkIn,
+                        endDate: $reservation->checkOut,
+                        monthStart: $monthStart,
+                        nextMonthStart: $nextMonthStart,
+                        bogotaTz: $bogotaTz
+                    );
+                }
+            }
         }
 
         // 3. Query Maintenance Blocks overlapping [monthStart, monthEnd] (ADR 0006)
@@ -278,6 +352,14 @@ final class ReservationCalendarQueryService
                     nextMonthStart: $nextMonthStart,
                     bogotaTz: $bogotaTz
                 );
+                $this->markOccupiedNights(
+                    occupiedNights: $deductedNightsByProperty[$pid],
+                    startDate: $block->startDate,
+                    endDate: $block->endDate,
+                    monthStart: $monthStart,
+                    nextMonthStart: $nextMonthStart,
+                    bogotaTz: $bogotaTz
+                );
             }
         }
 
@@ -299,17 +381,27 @@ final class ReservationCalendarQueryService
                         continue;
                     }
 
+                    $channelBlockWarnings = $this->evaluateChannelBlockWarnings(
+                        channelBlock: $channelBlock,
+                        todayDate: $todayDate,
+                        dismissedAlertIds: $dismissedAlertIds
+                    );
+
                     $bar = $this->buildChannelBlockBar(
                         channelBlock: $channelBlock,
                         monthStart: $monthStart,
                         monthEnd: $monthEnd,
-                        daysInMonth: $daysInMonth
+                        daysInMonth: $daysInMonth,
+                        warningMessages: $channelBlockWarnings
                     );
                     if ($bar === null) {
                         continue;
                     }
 
                     $barsByProperty[$pid][] = $bar;
+                    $unonboardedChannelBlocksCount++;
+                    $channelBlockWarningsCount += count($channelBlockWarnings);
+
                     $this->markOccupiedNights(
                         occupiedNights: $occupiedNightsByProperty[$pid],
                         startDate: $channelBlock->startDate,
@@ -323,8 +415,15 @@ final class ReservationCalendarQueryService
         }
 
         // 5. Detect genuine booking collisions, pack bars into non-overlapping sub-lanes,
-        // and resolve Seasonal Rate Tier bands per Property
+        // resolve Turnover Indicators, Seasonal Rate Tier bands, and Month Summary Strip metrics
         $propertyTimelines = [];
+        /** @var list<CalendarPropertySummaryMetric> $propertySummaryMetrics */
+        $propertySummaryMetrics = [];
+        $totalOccupiedNights = 0;
+        $totalAvailableNights = 0;
+        $totalDeductedNights = 0;
+        $totalTurnovers = 0;
+
         foreach ($targetProperties as $pid) {
             $barsWithConflicts = $this->applyBookingConflicts($barsByProperty[$pid]);
             $lanes = $this->packIntoLanes($barsWithConflicts);
@@ -335,17 +434,63 @@ final class ReservationCalendarQueryService
                 monthEnd: $monthEnd,
                 days: $days
             );
+            [$turnoverDates, $turnovers] = $this->buildTurnoversForProperty(
+                propertyId: $pid,
+                days: $days,
+                checkoutDates: $checkoutDatesByProperty[$pid],
+                checkinDates: $checkinDatesByProperty[$pid],
+                checkoutGuests: $checkoutGuestsByProperty[$pid],
+                checkinGuests: $checkinGuestsByProperty[$pid]
+            );
+
+            $accentTheme = $pid === '1606' ? 'sky' : 'purple';
+            $propertyLabel = 'Property ' . $pid;
+
+            $propertyMetric = $this->buildPropertySummaryMetric(
+                propertyId: $pid,
+                propertyLabel: $propertyLabel,
+                accentTheme: $accentTheme,
+                days: $days,
+                commercialNights: $commercialNightsByProperty[$pid],
+                deductedNights: $deductedNightsByProperty[$pid],
+                turnoversCount: count($turnovers)
+            );
+            $propertySummaryMetrics[] = $propertyMetric;
+            $totalOccupiedNights += $propertyMetric->occupiedNights;
+            $totalAvailableNights += $propertyMetric->availableNights;
+            $totalDeductedNights += $propertyMetric->deductedNights;
+            $totalTurnovers += $propertyMetric->turnoversCount;
+
             $propertyTimelines[] = new CalendarPropertyTimeline(
                 propertyId: $pid,
-                propertyLabel: 'Property ' . $pid,
-                accentTheme: $pid === '1606' ? 'sky' : 'purple',
+                propertyLabel: $propertyLabel,
+                accentTheme: $accentTheme,
                 lanes: $lanes,
                 occupiedNightsByDate: $occupiedNightsByProperty[$pid],
                 checkoutDates: $checkoutDatesByProperty[$pid],
                 checkinDates: $checkinDatesByProperty[$pid],
-                rateBands: $rateBands
+                rateBands: $rateBands,
+                turnoverDates: $turnoverDates,
+                turnovers: $turnovers
             );
         }
+
+        $portfolioOccupancyPercent = $totalAvailableNights > 0
+            ? round(($totalOccupiedNights / $totalAvailableNights) * 100.0, 1)
+            : 0.0;
+
+        $summary = new CalendarMonthSummary(
+            propertyMetrics: $propertySummaryMetrics,
+            totalOccupiedNights: $totalOccupiedNights,
+            totalAvailableNights: $totalAvailableNights,
+            totalDeductedNights: $totalDeductedNights,
+            portfolioOccupancyPercent: $portfolioOccupancyPercent,
+            totalTurnovers: $totalTurnovers,
+            activeWarningsCount: $reservationWarningsCount + $channelBlockWarningsCount,
+            reservationWarningsCount: $reservationWarningsCount,
+            channelBlockWarningsCount: $channelBlockWarningsCount,
+            unonboardedChannelBlocksCount: $unonboardedChannelBlocksCount
+        );
 
         $minYear = min($todayYear, $year) - 2;
         $maxYear = max($todayYear, $year) + 2;
@@ -370,7 +515,8 @@ final class ReservationCalendarQueryService
             days: $days,
             properties: $propertyTimelines,
             availableYears: $availableYears,
-            parafiscalMilestones: $parafiscalMilestones
+            parafiscalMilestones: $parafiscalMilestones,
+            summary: $summary
         );
     }
 
@@ -394,12 +540,49 @@ final class ReservationCalendarQueryService
         return in_array($trimmed, self::MANAGED_PROPERTIES, true) ? $trimmed : 'all';
     }
 
+    /**
+     * Normalizes the optional non-destructive Booking Source highlight filter parameter.
+     */
+    public static function normalizeHighlightSource(mixed $raw): string
+    {
+        if ($raw === null || !is_scalar($raw)) {
+            return 'all';
+        }
+
+        return match (strtolower(trim((string) $raw))) {
+            'direct', 'web' => CalendarTimelineBar::SOURCE_DIRECT,
+            'external', 'airbnb' => CalendarTimelineBar::SOURCE_EXTERNAL,
+            'manual', 'bank_transfer', 'cash', 'manual_override' => CalendarTimelineBar::SOURCE_MANUAL,
+            'owner', 'owner_stay' => CalendarTimelineBar::SOURCE_OWNER,
+            default => 'all',
+        };
+    }
+
+    /**
+     * Normalizes the optional non-destructive Registry Pending highlight filter parameter.
+     */
+    public static function normalizeHighlightRegistry(mixed $raw): string
+    {
+        if ($raw === null || !is_scalar($raw)) {
+            return 'all';
+        }
+
+        return match (strtolower(trim((string) $raw))) {
+            'pending', '1', 'true', 'yes', 'on' => 'pending',
+            default => 'all',
+        };
+    }
+
+    /**
+     * @param list<string> $warningMessages
+     */
     private function buildReservationBar(
         Reservation $reservation,
         string $monthStart,
         string $monthEnd,
         int $daysInMonth,
-        DateTimeImmutable $referenceNow
+        DateTimeImmutable $referenceNow,
+        array $warningMessages = []
     ): ?CalendarTimelineBar {
         $startOffset = $this->daysBetween($monthStart, $reservation->checkIn);
         $endOffset = $this->daysBetween($monthStart, $reservation->checkOut);
@@ -442,6 +625,7 @@ final class ReservationCalendarQueryService
             ? ($reservation->isVoucherHold() ? 'Pending (Cash Voucher Hold)' : 'Pending Reservation')
             : ($isConcluded ? 'Concluded Reservation' : 'Confirmed Reservation');
 
+        $hasWarning = $warningMessages !== [];
         $popoverPayload = [
             'type' => CalendarTimelineBar::TYPE_RESERVATION,
             'uid' => $reservation->reservationUid,
@@ -460,7 +644,11 @@ final class ReservationCalendarQueryService
             'isCheckoutStubOnly' => $isCheckoutStubOnly,
             'continuesFromPreviousMonth' => $continuesFromPreviousMonth,
             'continuesIntoNextMonth' => $continuesIntoNextMonth,
+            'hasWarning' => $hasWarning,
         ];
+        if ($hasWarning) {
+            $popoverPayload['warnings'] = $warningMessages;
+        }
 
         return new CalendarTimelineBar(
             id: $reservation->reservationUid,
@@ -487,6 +675,8 @@ final class ReservationCalendarQueryService
             continuesIntoNextMonth: $continuesIntoNextMonth,
             isCheckoutStubOnly: $isCheckoutStubOnly,
             detailUrl: '/reservations/' . urlencode($reservation->reservationUid),
+            hasWarning: $hasWarning,
+            warningMessages: $warningMessages,
             popoverPayload: $popoverPayload
         );
     }
@@ -653,12 +843,15 @@ final class ReservationCalendarQueryService
 
     /**
      * Builds a timeline bar DTO for an un-onboarded ephemeral Channel Block (ADR 0002 / ADR 0007).
+     *
+     * @param list<string> $warningMessages
      */
     private function buildChannelBlockBar(
         ChannelBlock $channelBlock,
         string $monthStart,
         string $monthEnd,
-        int $daysInMonth
+        int $daysInMonth,
+        array $warningMessages = []
     ): ?CalendarTimelineBar {
         $startOffset = $this->daysBetween($monthStart, $channelBlock->startDate);
         $endOffset = $this->daysBetween($monthStart, $channelBlock->endDate);
@@ -699,6 +892,7 @@ final class ReservationCalendarQueryService
             'channel_block_uid' => $uid,
         ]);
 
+        $hasWarning = $warningMessages !== [];
         $popoverPayload = [
             'type' => CalendarTimelineBar::TYPE_CHANNEL_BLOCK,
             'uid' => $uid,
@@ -714,7 +908,11 @@ final class ReservationCalendarQueryService
             'isCheckoutStubOnly' => $isCheckoutStubOnly,
             'continuesFromPreviousMonth' => $continuesFromPreviousMonth,
             'continuesIntoNextMonth' => $continuesIntoNextMonth,
+            'hasWarning' => $hasWarning,
         ];
+        if ($hasWarning) {
+            $popoverPayload['warnings'] = $warningMessages;
+        }
 
         return new CalendarTimelineBar(
             id: $uid,
@@ -741,6 +939,8 @@ final class ReservationCalendarQueryService
             continuesIntoNextMonth: $continuesIntoNextMonth,
             isCheckoutStubOnly: $isCheckoutStubOnly,
             detailUrl: $detailUrl,
+            hasWarning: $hasWarning,
+            warningMessages: $warningMessages,
             popoverPayload: $popoverPayload,
             htmxTarget: '#modal-container'
         );
@@ -1191,6 +1391,246 @@ final class ReservationCalendarQueryService
                 popoverPayload: $popoverPayload
             ),
         ];
+    }
+
+    /**
+     * Loads failed Condominium Clearance Sync error messages keyed by Reservation UID (ADR 0008).
+     *
+     * @return array<string, string>
+     */
+    private function loadFailedClearanceMap(): array
+    {
+        if ($this->clearanceRepository === null) {
+            return [];
+        }
+
+        /** @var array<string, string> $map */
+        $map = [];
+        try {
+            foreach ($this->clearanceRepository->findFailedClearances(200) as $clearance) {
+                $err = trim((string) ($clearance->errorMessage ?? ''));
+                if (mb_strlen($err) > 120) {
+                    $err = mb_substr($err, 0, 117) . '...';
+                }
+                $map[$clearance->reservationUid] = $err;
+            }
+        } catch (Throwable) {
+            return [];
+        }
+
+        return $map;
+    }
+
+    /**
+     * Loads dismissed Operational Alert IDs scoped by the active Property Filter.
+     *
+     * @return array<string, bool>
+     */
+    private function loadDismissedAlertIds(string $propertyFilter): array
+    {
+        if ($this->dismissalRepository === null) {
+            return [];
+        }
+
+        try {
+            return array_fill_keys($this->dismissalRepository->getDismissedAlertIds($propertyFilter), true);
+        } catch (Throwable) {
+            return [];
+        }
+    }
+
+    /**
+     * Evaluates active, non-dismissed Operational Alerts on a Confirmed Reservation,
+     * mirroring DashboardQueryService operational warning rules (ADR 0001, ADR 0008, ADR 0009).
+     *
+     * @param array<string, string> $failedClearanceMap
+     * @param array<string, bool> $dismissedAlertIds
+     * @return list<string>
+     */
+    private function evaluateReservationWarnings(
+        Reservation $reservation,
+        bool $isConcluded,
+        string $todayDate,
+        string $registryLookaheadMax,
+        array $failedClearanceMap,
+        array $dismissedAlertIds
+    ): array {
+        if (!$reservation->status->isConfirmed() || $isConcluded || $reservation->checkOut <= $todayDate) {
+            return [];
+        }
+
+        /** @var list<string> $warnings */
+        $warnings = [];
+        $uid = $reservation->reservationUid;
+
+        // ADR 0001: Incomplete Guest Registry on in-house or upcoming (<= 7 days) Confirmed Reservation
+        if (
+            !$reservation->registryCompleted
+            && $reservation->checkIn <= $registryLookaheadMax
+            && !isset($dismissedAlertIds[AlertType::registryAlertId($uid)])
+        ) {
+            $warnings[] = 'Incomplete Guest Registry — required before Access Credentials are dispatched.';
+        }
+
+        // ADR 0008: Failed Condominium Clearance Sync on active or upcoming Confirmed Reservation
+        if (
+            isset($failedClearanceMap[$uid])
+            && !isset($dismissedAlertIds[AlertType::clearanceAlertId($uid)])
+        ) {
+            $err = $failedClearanceMap[$uid];
+            $warnings[] = $err !== ''
+                ? sprintf('Condominium Clearance Sync failed: %s', $err)
+                : 'Condominium Clearance Sync failed — manual retry required.';
+        }
+
+        return $warnings;
+    }
+
+    /**
+     * Evaluates active, non-dismissed Operational Warning for an un-onboarded Channel Block (ADR 0007).
+     *
+     * @param array<string, bool> $dismissedAlertIds
+     * @return list<string>
+     */
+    private function evaluateChannelBlockWarnings(
+        ChannelBlock $channelBlock,
+        string $todayDate,
+        array $dismissedAlertIds
+    ): array {
+        if ($channelBlock->endDate <= $todayDate) {
+            return [];
+        }
+
+        if (isset($dismissedAlertIds[AlertType::channelBlockAlertId($channelBlock->uid())])) {
+            return [];
+        }
+
+        $rawSource = strtolower(trim($channelBlock->source));
+        $channelDisplayName = ($rawSource === '' || $rawSource === 'airbnb')
+            ? 'Airbnb'
+            : ucfirst($rawSource);
+
+        return [
+            sprintf(
+                'Un-onboarded %s Channel Block — onboard External Reservation to initiate Guest Registry.',
+                $channelDisplayName
+            ),
+        ];
+    }
+
+    /**
+     * Builds same-day Turnover Indicators for a Property where both a Check-out Date and
+     * Check-in Date fall on the same visible calendar date (including day-1 checkouts).
+     *
+     * @param list<CalendarDayHeader> $days
+     * @param array<string, bool> $checkoutDates
+     * @param array<string, bool> $checkinDates
+     * @param array<string, list<string>> $checkoutGuests
+     * @param array<string, list<string>> $checkinGuests
+     * @return array{0: array<string, bool>, 1: list<CalendarTurnoverIndicator>}
+     */
+    private function buildTurnoversForProperty(
+        string $propertyId,
+        array $days,
+        array $checkoutDates,
+        array $checkinDates,
+        array $checkoutGuests,
+        array $checkinGuests
+    ): array {
+        $daysInMonth = count($days);
+        if ($daysInMonth === 0) {
+            return [[], []];
+        }
+
+        /** @var array<string, bool> $turnoverDates */
+        $turnoverDates = [];
+        /** @var list<CalendarTurnoverIndicator> $turnovers */
+        $turnovers = [];
+
+        foreach ($days as $dayIdx => $day) {
+            $dateStr = $day->date;
+            if (!isset($checkoutDates[$dateStr], $checkinDates[$dateStr])) {
+                continue;
+            }
+
+            $turnoverDates[$dateStr] = true;
+            $departing = array_values(array_unique($checkoutGuests[$dateStr] ?? []));
+            $arriving = array_values(array_unique($checkinGuests[$dateStr] ?? []));
+            $positionPercent = round((($dayIdx + 0.5) / $daysInMonth) * 100.0, 4);
+
+            $turnovers[] = new CalendarTurnoverIndicator(
+                propertyId: $propertyId,
+                date: $dateStr,
+                dayIndex: $dayIdx,
+                positionPercent: $positionPercent,
+                departingGuests: $departing,
+                arrivingGuests: $arriving,
+                popoverPayload: [
+                    'type' => 'turnover',
+                    'title' => 'Same-Day Turnover',
+                    'property' => 'Property ' . $propertyId,
+                    'date' => $dateStr,
+                    'status' => 'Turnaround',
+                    'statusKey' => 'turnover',
+                    'departingGuests' => $departing,
+                    'arrivingGuests' => $arriving,
+                    'subtitle' => 'Same-day Check-out and Check-in — turnaround cleaning and inspection required.',
+                ]
+            );
+        }
+
+        return [$turnoverDates, $turnovers];
+    }
+
+    /**
+     * Computes canonical Available Night / Occupied Night summary metrics for a single Property
+     * across the visible month, matching FinancialReportEngine commercial precedence rules.
+     *
+     * @param list<CalendarDayHeader> $days
+     * @param array<string, bool> $commercialNights
+     * @param array<string, bool> $deductedNights
+     */
+    private function buildPropertySummaryMetric(
+        string $propertyId,
+        string $propertyLabel,
+        string $accentTheme,
+        array $days,
+        array $commercialNights,
+        array $deductedNights,
+        int $turnoversCount
+    ): CalendarPropertySummaryMetric {
+        $totalCalendarNights = count($days);
+        $availableNights = 0;
+        $occupiedNights = 0;
+        $deductedCount = 0;
+
+        foreach ($days as $day) {
+            $dateStr = $day->date;
+            if (isset($commercialNights[$dateStr])) {
+                $availableNights++;
+                $occupiedNights++;
+            } elseif (isset($deductedNights[$dateStr])) {
+                $deductedCount++;
+            } else {
+                $availableNights++;
+            }
+        }
+
+        $occupancyPercent = $availableNights > 0
+            ? round(($occupiedNights / $availableNights) * 100.0, 1)
+            : 0.0;
+
+        return new CalendarPropertySummaryMetric(
+            propertyId: $propertyId,
+            propertyLabel: $propertyLabel,
+            accentTheme: $accentTheme,
+            occupiedNights: $occupiedNights,
+            availableNights: $availableNights,
+            deductedNights: $deductedCount,
+            totalCalendarNights: $totalCalendarNights,
+            occupancyPercent: $occupancyPercent,
+            turnoversCount: $turnoversCount
+        );
     }
 
     /**

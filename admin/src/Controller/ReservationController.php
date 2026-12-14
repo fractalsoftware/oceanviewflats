@@ -144,7 +144,9 @@ final class ReservationController
         );
         $this->calendarQueryService = $calendarQueryService ?? new ReservationCalendarQueryService(
             reservationRepository: $this->repository,
-            ledger: $this->ledger
+            ledger: $this->ledger,
+            clearanceRepository: $this->clearanceRepo,
+            dismissalRepository: $this->alertDismissalRepo
         );
     }
 
@@ -1047,6 +1049,8 @@ final class ReservationController
         $isPrivileged = AdminRole::fromSession($session)->isPrivileged();
         $showRates = $this->parseCalendarLayerToggle($filters['show_rates'] ?? null, true);
         $showHolidays = $this->parseCalendarLayerToggle($filters['show_holidays'] ?? null, true);
+        $highlightSource = ReservationCalendarQueryService::normalizeHighlightSource($filters['highlight_source'] ?? null);
+        $highlightRegistry = ReservationCalendarQueryService::normalizeHighlightRegistry($filters['highlight_registry'] ?? null);
 
         $calendar = $this->calendarQueryService->getMonthCalendar(
             month: $monthParam,
@@ -1062,6 +1066,8 @@ final class ReservationController
             'isPrivileged' => $isPrivileged,
             'showRates' => $showRates,
             'showHolidays' => $showHolidays,
+            'highlightSource' => $highlightSource,
+            'highlightRegistry' => $highlightRegistry,
         ]);
     }
 

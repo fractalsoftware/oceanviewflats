@@ -1460,6 +1460,8 @@
 						: "bg-rose-500/20 text-rose-300 border-rose-400/40";
 				} else if (statusKey === "holiday") {
 					badgeStyle = "bg-teal-500/20 text-teal-300 border-teal-400/40";
+				} else if (statusKey === "turnover") {
+					badgeStyle = "bg-blue-500/20 text-blue-300 border-blue-400/40";
 				} else if (statusKey === "rate_tier") {
 					badgeStyle = "bg-indigo-500/20 text-indigo-300 border-indigo-400/40";
 				} else if (
@@ -1492,6 +1494,39 @@
 					String(data.date),
 					"text-teal-300 font-mono font-semibold text-[10px]",
 				);
+			}
+
+			if (data.type === "turnover") {
+				if (data.date) {
+					appendKeyValueRow(
+						body,
+						"Date",
+						String(data.date),
+						"text-blue-300 font-mono font-semibold text-[10px]",
+					);
+				}
+				if (
+					Array.isArray(data.departingGuests) &&
+					data.departingGuests.length > 0
+				) {
+					appendKeyValueRow(
+						body,
+						"Check-out",
+						data.departingGuests.map(String).join(", "),
+						"text-slate-200 font-medium text-right",
+					);
+				}
+				if (
+					Array.isArray(data.arrivingGuests) &&
+					data.arrivingGuests.length > 0
+				) {
+					appendKeyValueRow(
+						body,
+						"Check-in",
+						data.arrivingGuests.map(String).join(", "),
+						"text-slate-100 font-semibold text-right",
+					);
+				}
 			}
 
 			if (data.type === "parafiscal") {
@@ -2608,18 +2643,69 @@
 		}
 	}
 
+	function applyCalendarHighlightDimming(
+		container,
+		highlightSource,
+		highlightRegistry,
+	) {
+		const hasSourceFilter = highlightSource !== "" && highlightSource !== "all";
+		const hasRegistryFilter = highlightRegistry === "pending";
+		const isFilterActive = hasSourceFilter || hasRegistryFilter;
+
+		const bars = container.querySelectorAll("[data-calendar-bar='true']");
+		for (const bar of bars) {
+			const entityType = bar.getAttribute("data-entity-type") || "";
+			const sourceGroup = bar.getAttribute("data-source-group") || "";
+			const registryCompleted =
+				bar.getAttribute("data-registry-completed") === "1";
+			const isConcluded = bar.getAttribute("data-concluded") === "1";
+
+			let matches = true;
+			if (isFilterActive) {
+				if (entityType !== "reservation") {
+					matches = false;
+				} else {
+					if (hasSourceFilter && sourceGroup !== highlightSource) {
+						matches = false;
+					}
+					if (hasRegistryFilter && (registryCompleted || isConcluded)) {
+						matches = false;
+					}
+				}
+			}
+
+			const shouldDim = isFilterActive && !matches;
+			bar.setAttribute("data-calendar-dimmed", shouldDim ? "1" : "0");
+			bar.classList.remove(
+				"opacity-25",
+				"hover:opacity-50",
+				"opacity-60",
+				"hover:opacity-80",
+			);
+			if (shouldDim) {
+				bar.classList.add("opacity-25", "hover:opacity-50");
+			} else if (isConcluded) {
+				bar.classList.add("opacity-60", "hover:opacity-80");
+			}
+		}
+	}
+
 	function initReservationCalendar() {
 		const container = document.getElementById("reservation-calendar-container");
 		if (!container) return;
 
 		captureReservationsWorkspaceUrl();
 
-		// Keep Calendar | List view switcher links aligned with active month, Property Filter, and layer toggles
+		// Keep Calendar | List view switcher links aligned with active month, Property Filter, layer toggles, and Highlight Filter
 		const activeMonth = container.getAttribute("data-calendar-month") || "";
 		const activeProperty =
 			container.getAttribute("data-calendar-property") || "all";
 		const activeShowRates = container.getAttribute("data-show-rates");
 		const activeShowHolidays = container.getAttribute("data-show-holidays");
+		const activeHighlightSource =
+			container.getAttribute("data-highlight-source") || "all";
+		const activeHighlightRegistry =
+			container.getAttribute("data-highlight-registry") || "all";
 
 		const calTab = document.querySelector('[data-view-switcher="calendar"]');
 		if (calTab) {
@@ -2634,12 +2720,35 @@
 			if (activeShowHolidays === "0") {
 				calParams.set("show_holidays", "0");
 			}
+			if (activeHighlightSource && activeHighlightSource !== "all") {
+				calParams.set("highlight_source", activeHighlightSource);
+			}
+			if (activeHighlightRegistry === "pending") {
+				calParams.set("highlight_registry", "pending");
+			}
 			const calUrl = `/reservations?${calParams.toString()}`;
 			calTab.setAttribute("href", calUrl);
 			calTab.setAttribute("hx-get", calUrl);
 			if (window.htmx && typeof window.htmx.process === "function") {
 				window.htmx.process(calTab);
 			}
+		}
+
+		// Apply immediate client-side non-destructive dimming while HTMX syncs URL/server state
+		const highlightSelect = document.getElementById(
+			"calendar-highlight-source",
+		);
+		if (highlightSelect && highlightSelect.dataset.adminBound !== "1") {
+			highlightSelect.dataset.adminBound = "1";
+			highlightSelect.addEventListener("change", () => {
+				const currentRegistry =
+					container.getAttribute("data-highlight-registry") || "all";
+				applyCalendarHighlightDimming(
+					container,
+					highlightSelect.value || "all",
+					currentRegistry,
+				);
+			});
 		}
 
 		const listTab = document.querySelector('[data-view-switcher="list"]');

@@ -341,7 +341,9 @@ final class AdminApp
                 ratesConfig: $ratesConfig,
                 financialReportEngine: $financialReportEngine,
                 maintenanceBlockRepository: $calendarBlockRepo,
-                ledger: $ledger
+                ledger: $ledger,
+                clearanceRepository: $clearanceRepo,
+                dismissalRepository: $dismissalRepo
             );
 
         $reservationController = new ReservationController(
