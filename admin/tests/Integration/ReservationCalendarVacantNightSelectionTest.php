@@ -428,10 +428,10 @@ final class ReservationCalendarVacantNightSelectionTest extends TestCase
 
         // Every <script> tag in rendered HTML must be a strict local allowlisted asset (zero inline scripts)
         preg_match_all('/<script\b[^>]*>/i', $html, $scriptMatches);
-        $this->assertCount(3, $scriptMatches[0]);
+        $this->assertCount(4, $scriptMatches[0]);
         foreach ($scriptMatches[0] as $scriptTag) {
             $this->assertMatchesRegularExpression(
-                '/^<script\s+src="\/assets\/(?:htmx\.min|calendar-selection|admin)\.js">$/i',
+                '/^<script\s+src="\/assets\/(?:htmx\.min|random-avatar-generator|calendar-selection|admin)\.js">$/i',
                 $scriptTag
             );
         }

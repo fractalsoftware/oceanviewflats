@@ -8,8 +8,10 @@ use DateTimeImmutable;
 use InvalidArgumentException;
 use OceanViewFlats\Admin\Audit\AuditLogger;
 use OceanViewFlats\Admin\Auth\AdminRole;
+use OceanViewFlats\Admin\Auth\AdminSessionUser;
 use OceanViewFlats\Admin\Http\Request;
 use OceanViewFlats\Admin\Http\Response;
+use OceanViewFlats\Admin\Http\Router;
 use OceanViewFlats\Admin\Service\AdminReservationUpdateService;
 use OceanViewFlats\Admin\Service\PublicUrlBuilder;
 use OceanViewFlats\Admin\Service\ReservationCalendarQueryService;
@@ -205,7 +207,12 @@ final class ReservationController
             return Response::html($this->renderTablePartialHtml($searchResult, $filters));
         }
 
-        return Response::html($this->renderFullDashboard($session, $filters, viewMode: $viewMode));
+        return Response::html($this->renderFullDashboard(
+            session: $session,
+            filters: $filters,
+            viewMode: $viewMode,
+            currentRoute: Router::normalizePath($request->getUri())
+        ));
     }
 
     /**
@@ -245,7 +252,8 @@ final class ReservationController
         return Response::html($this->renderFullDashboard(
             session: $session,
             drawerHtml: $drawerHtml,
-            title: 'Reservation ' . htmlspecialchars($uid, ENT_QUOTES, 'UTF-8') . ' - Ocean View Flats Admin'
+            title: 'Reservation ' . htmlspecialchars($uid, ENT_QUOTES, 'UTF-8') . ' - Ocean View Flats Admin',
+            currentRoute: Router::normalizePath($request->getUri())
         ));
     }
 
@@ -318,7 +326,8 @@ final class ReservationController
             session: $session,
             filters: $request->getAllQuery(),
             modalHtml: $modalHtml,
-            title: 'New Reservation - Ocean View Flats Admin'
+            title: 'New Reservation - Ocean View Flats Admin',
+            currentRoute: Router::normalizePath($request->getUri())
         ));
     }
 
@@ -467,7 +476,7 @@ final class ReservationController
             return $this->renderCreateError($request, 'Total price cannot be negative.');
         }
 
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
         $primaryGuest = new PrimaryGuest(
             name: $guestName,
             email: $guestEmail,
@@ -621,7 +630,8 @@ final class ReservationController
             session: $session,
             filters: $request->getAllQuery(),
             modalHtml: $modalHtml,
-            title: 'Edit Reservation ' . htmlspecialchars($uid, ENT_QUOTES, 'UTF-8') . ' - Ocean View Flats Admin'
+            title: 'Edit Reservation ' . htmlspecialchars($uid, ENT_QUOTES, 'UTF-8') . ' - Ocean View Flats Admin',
+            currentRoute: Router::normalizePath($request->getUri())
         ));
     }
 
@@ -655,7 +665,7 @@ final class ReservationController
         }
 
         $registry = $this->search->findGuestRegistry($uid);
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
 
         $outcome = $this->updateService->updateReservation(
             reservation: $reservation,
@@ -705,7 +715,7 @@ final class ReservationController
             return Response::html('<div class="p-4 text-xs text-rose-600 font-semibold">Reservation not found</div>', 404);
         }
 
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
         $adminContext = new AdminContext(
             adminUserId: $currentUser['id'],
             ipAddress: $request->getClientIp(),
@@ -729,7 +739,7 @@ final class ReservationController
     public function retryClearance(Request $request, array &$session): Response
     {
         // 1. Session authorization check
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
         if ($currentUser['id'] === null) {
             if ($request->isHtmx()) {
                 return Response::html('<div class="p-4 text-xs text-rose-600 font-semibold">Unauthorized: Administrative session required.</div>', 401);
@@ -811,7 +821,7 @@ final class ReservationController
         $body = $request->getAllPost();
         $rawCode = (string) ($body['door_code'] ?? '');
 
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
         $adminContext = new AdminContext(
             adminUserId: $currentUser['id'],
             ipAddress: $request->getClientIp(),
@@ -836,7 +846,7 @@ final class ReservationController
     public function regenerateDoorCode(Request $request, array &$session): Response
     {
         $uid = (string) ($request->getAttribute('uid') ?? '');
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
         $adminContext = new AdminContext(
             adminUserId: $currentUser['id'],
             ipAddress: $request->getClientIp(),
@@ -863,7 +873,7 @@ final class ReservationController
     public function redactPii(Request $request, array &$session): Response
     {
         // 1. Session authentication & role authorization check (admin / superadmin only)
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
         if ($currentUser['id'] === null) {
             if ($request->isHtmx()) {
                 return Response::html('<div class="p-4 text-xs text-rose-600 font-semibold">Unauthorized: Administrative session required.</div>', 401);
@@ -1062,7 +1072,7 @@ final class ReservationController
         return $this->viewRenderer->renderPartial('reservations/_calendar.php', [
             'calendar' => $calendar,
             'filters' => $filters,
-            'currentUser' => $this->buildCurrentUser($session),
+            'currentUser' => AdminSessionUser::fromSession($session),
             'isPrivileged' => $isPrivileged,
             'showRates' => $showRates,
             'showHolidays' => $showHolidays,
@@ -1101,7 +1111,7 @@ final class ReservationController
             'calendarHtml' => $calendarHtml,
             'tableHtml' => $tableHtml,
             'filters' => $filters,
-            'currentUser' => $this->buildCurrentUser($session),
+            'currentUser' => AdminSessionUser::fromSession($session),
         ]);
     }
 
@@ -1116,7 +1126,8 @@ final class ReservationController
         ?string $drawerHtml = null,
         ?string $modalHtml = null,
         string $title = 'Reservations - Ocean View Flats Admin',
-        ?string $viewMode = null
+        ?string $viewMode = null,
+        string $currentRoute = '/reservations'
     ): string {
         $resolvedView = $viewMode ?? $this->resolveViewMode($filters);
         $workspaceHtml = $this->renderWorkspaceHtml($session, $filters, $resolvedView, $searchResult);
@@ -1125,8 +1136,8 @@ final class ReservationController
             template: 'reservations/index.php',
             data: [
                 'title' => $title,
-                'currentRoute' => '/reservations',
-                'currentUser' => $this->buildCurrentUser($session),
+                'currentRoute' => $currentRoute,
+                'currentUser' => AdminSessionUser::fromSession($session),
                 'csrfToken' => (string) ($session['csrf_token'] ?? ''),
                 'activeView' => $resolvedView,
                 'workspaceHtml' => $workspaceHtml,
@@ -1240,7 +1251,7 @@ final class ReservationController
             $refundInstruction = RefundInstruction::none();
         }
 
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
         $adminUserId = $currentUser['id'];
         $actor = $adminUserId !== null
             ? ActorContext::admin($adminUserId, $request->getClientIp(), (string) $request->getHeader('User-Agent', ''))
@@ -1456,7 +1467,7 @@ final class ReservationController
             $targetRefundedAmount = (float) $rawStr;
         }
 
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
         $adminUserId = $currentUser['id'];
         $actor = $adminUserId !== null
             ? ActorContext::admin($adminUserId, $request->getClientIp(), (string) $request->getHeader('User-Agent', ''))
@@ -1775,20 +1786,6 @@ final class ReservationController
     private function parseCheckbox(mixed $val): bool
     {
         return $val !== null && in_array((string) $val, ['1', 'true', 'on'], true);
-    }
-
-    /**
-     * @param array<string, mixed> $session
-     * @return array{id: int|null, name: string, email: string, role: string}
-     */
-    private function buildCurrentUser(array $session): array
-    {
-        return [
-            'id' => isset($session['admin_user_id']) ? (int) $session['admin_user_id'] : null,
-            'name' => (string) ($session['admin_user_name'] ?? 'Admin'),
-            'email' => (string) ($session['admin_user_email'] ?? ''),
-            'role' => AdminRole::fromSession($session)->value,
-        ];
     }
 
     private function buildFallbackLifecycleEngine(): ReservationLifecycleEngineInterface

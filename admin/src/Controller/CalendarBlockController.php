@@ -8,8 +8,10 @@ use DateTimeImmutable;
 use DateTimeZone;
 use OceanViewFlats\Admin\Audit\AuditLogger;
 use OceanViewFlats\Admin\Auth\AdminRole;
+use OceanViewFlats\Admin\Auth\AdminSessionUser;
 use OceanViewFlats\Admin\Http\Request;
 use OceanViewFlats\Admin\Http\Response;
+use OceanViewFlats\Admin\Http\Router;
 use OceanViewFlats\Admin\Views\ViewRenderer;
 use OceanViewFlats\Domain\Reservation\InboundChannelSyncServiceInterface;
 use OceanViewFlats\Domain\Reservation\MaintenanceBlock;
@@ -69,8 +71,8 @@ final class CalendarBlockController
             'headerActionsHtml' => $headerActionsHtml,
             'viewContainerHtml' => $viewContainerHtml,
             'csrfToken' => $csrfToken,
-            'currentUser' => $this->buildCurrentUser($session),
-            'currentRoute' => '/calendar-blocks',
+            'currentUser' => AdminSessionUser::fromSession($session),
+            'currentRoute' => Router::normalizePath($request->getUri()),
             'channelSyncPanel' => $panelData,
         ]);
 
@@ -152,8 +154,8 @@ final class CalendarBlockController
             'viewContainerHtml' => $viewContainerHtml,
             'drawerHtml' => $drawerHtml,
             'csrfToken' => $csrfToken,
-            'currentUser' => $this->buildCurrentUser($session),
-            'currentRoute' => '/calendar-blocks',
+            'currentUser' => AdminSessionUser::fromSession($session),
+            'currentRoute' => Router::normalizePath($request->getUri()),
             'channelSyncPanel' => $panelData,
         ]);
 
@@ -539,7 +541,6 @@ final class CalendarBlockController
         $cleaned = trim($raw);
         return in_array($cleaned, ['upcoming', 'past', 'all'], true) ? $cleaned : 'upcoming';
     }
-
     private function resolveReturnContext(Request $request, string $explicitContext): string
     {
         $normalized = strtolower(trim($explicitContext));
@@ -569,19 +570,5 @@ final class CalendarBlockController
 
         $parsedPath = parse_url($rawUrl, PHP_URL_PATH);
         return is_string($parsedPath) ? rtrim($parsedPath, '/') : '';
-    }
-
-    /**
-     * @param array<string, mixed> $session
-     * @return array<string, mixed>
-     */
-    private function buildCurrentUser(array $session): array
-    {
-        return [
-            'id' => $session['admin_user_id'] ?? null,
-            'name' => $session['admin_user_name'] ?? 'Admin',
-            'email' => $session['admin_email'] ?? 'admin@oceanviewflats.com',
-            'role' => AdminRole::fromSession($session)->value,
-        ];
     }
 }

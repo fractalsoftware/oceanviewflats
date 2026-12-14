@@ -7,8 +7,10 @@ namespace OceanViewFlats\Admin\Controller;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use OceanViewFlats\Admin\Audit\AuditLogger;
+use OceanViewFlats\Admin\Auth\AdminSessionUser;
 use OceanViewFlats\Admin\Http\Request;
 use OceanViewFlats\Admin\Http\Response;
+use OceanViewFlats\Admin\Http\Router;
 use OceanViewFlats\Admin\Views\ViewRenderer;
 use OceanViewFlats\Domain\Quote\PropertyRatesConfig;
 use OceanViewFlats\Domain\Quote\QuoteEngine;
@@ -58,8 +60,8 @@ final class RateController
             'headerActionsHtml' => $headerActionsHtml,
             'viewContainerHtml' => $viewContainerHtml,
             'csrfToken' => (string) ($session['csrf_token'] ?? ''),
-            'currentUser' => $this->buildCurrentUser($session),
-            'currentRoute' => '/rates',
+            'currentUser' => AdminSessionUser::fromSession($session),
+            'currentRoute' => Router::normalizePath($request->getUri()),
         ]);
 
         return Response::html($fullHtml, 200);
@@ -161,7 +163,7 @@ final class RateController
         }
 
         // 3. Persist New Seasonal Tier
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
         $newTier = new RateTier(
             propertyId: $propertyId,
             startDate: $startDate,
@@ -338,7 +340,7 @@ final class RateController
         $this->syncPricesCache();
 
         // 4. Audit Trail Recording
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
         $this->auditLogger->record(
             action: 'rate_tier_updated',
             entityType: 'property_rates',
@@ -401,7 +403,7 @@ final class RateController
         $year = $this->resolveYear((string) ($request->getQuery('year') ?? substr((string) $existing['start_date'], 0, 4)));
 
         // 1. Audit Trail Recording before deletion
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
         $this->auditLogger->record(
             action: 'rate_tier_deleted',
             entityType: 'property_rates',
@@ -457,7 +459,7 @@ final class RateController
         $propertyId = $this->resolvePropertyId((string) $request->getPost('property_id', '1606'));
         $year = $this->resolveYear((string) $request->getPost('year', ''));
 
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
 
         // Resolve absolute or relative CSV path
         $csvFullPath = str_starts_with($this->csvPath, '/')
@@ -744,19 +746,5 @@ final class RateController
         } catch (Throwable $e) {
             error_log('[RateController Cache Sync Warning] ' . $e->getMessage());
         }
-    }
-
-    /**
-     * @param array<string, mixed> $session
-     * @return array{id: int|null, name: string, email: string, role: string}
-     */
-    private function buildCurrentUser(array $session): array
-    {
-        return [
-            'id' => isset($session['admin_user_id']) ? (int) $session['admin_user_id'] : null,
-            'name' => (string) ($session['admin_user_name'] ?? 'Admin'),
-            'email' => (string) ($session['admin_user_email'] ?? ''),
-            'role' => \OceanViewFlats\Admin\Auth\AdminRole::fromSession($session)->value,
-        ];
     }
 }

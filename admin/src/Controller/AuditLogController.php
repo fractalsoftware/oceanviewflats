@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Admin\Controller;
 
+use OceanViewFlats\Admin\Auth\AdminSessionUser;
 use OceanViewFlats\Admin\Http\Request;
 use OceanViewFlats\Admin\Http\Response;
+use OceanViewFlats\Admin\Http\Router;
 use OceanViewFlats\Admin\Repository\AdminAuditLogRepository;
 use OceanViewFlats\Admin\Views\ViewRenderer;
 
@@ -31,7 +33,7 @@ class AuditLogController
      */
     public function index(Request $request, array &$session): Response
     {
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
         if (!$this->isAuthorized($currentUser)) {
             return $this->forbiddenResponse($request, $currentUser, $session);
         }
@@ -63,7 +65,7 @@ class AuditLogController
             'entityTypes' => $entityTypes,
             'currentUser' => $currentUser,
             'csrfToken' => (string) ($session['csrf_token'] ?? ''),
-            'currentRoute' => '/audit-logs',
+            'currentRoute' => Router::normalizePath($request->getUri()),
             'title' => 'Audit Logs - Ocean View Flats Admin',
         ]);
 
@@ -77,7 +79,7 @@ class AuditLogController
      */
     public function show(Request $request, array &$session): Response
     {
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
         if (!$this->isAuthorized($currentUser)) {
             return $this->forbiddenResponse($request, $currentUser, $session);
         }
@@ -132,7 +134,7 @@ class AuditLogController
             'entityTypes' => $entityTypes,
             'currentUser' => $currentUser,
             'csrfToken' => (string) ($session['csrf_token'] ?? ''),
-            'currentRoute' => '/audit-logs',
+            'currentRoute' => Router::normalizePath($request->getUri()),
             'title' => 'Audit Log #' . $id . ' - Ocean View Flats Admin',
         ]);
 
@@ -175,24 +177,10 @@ class AuditLogController
         $html = $this->viewRenderer->render('errors/403.php', [
             'currentUser' => $currentUser,
             'csrfToken' => (string) ($session['csrf_token'] ?? ''),
-            'currentRoute' => '/audit-logs',
+            'currentRoute' => Router::normalizePath($request->getUri()),
             'title' => '403 Forbidden - Ocean View Flats Admin',
         ]);
 
         return Response::html($html, 403);
-    }
-
-    /**
-     * @param array<string, mixed> $session
-     * @return array<string, mixed>
-     */
-    private function buildCurrentUser(array $session): array
-    {
-        return [
-            'id' => $session['admin_user_id'] ?? null,
-            'name' => $session['admin_user_name'] ?? 'Admin',
-            'email' => $session['admin_user_email'] ?? ($session['admin_email'] ?? 'admin@oceanviewflats.com'),
-            'role' => \OceanViewFlats\Admin\Auth\AdminRole::fromSession($session)->value,
-        ];
     }
 }

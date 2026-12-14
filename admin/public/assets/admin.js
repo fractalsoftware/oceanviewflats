@@ -120,13 +120,13 @@
 	// 1. Drawer, Dispatch, and Clipboard Helpers
 	// =========================================================================
 	let lastReservationsWorkspaceUrl =
-		window.location.pathname === "/reservations"
-			? `${window.location.pathname}${window.location.search}`
+		window.location && window.location.pathname === "/reservations"
+			? `${window.location.pathname}${window.location.search || ""}`
 			: null;
 
 	function captureReservationsWorkspaceUrl() {
-		if (window.location.pathname === "/reservations") {
-			lastReservationsWorkspaceUrl = `${window.location.pathname}${window.location.search}`;
+		if (window.location && window.location.pathname === "/reservations") {
+			lastReservationsWorkspaceUrl = `${window.location.pathname}${window.location.search || ""}`;
 		}
 	}
 
@@ -703,16 +703,52 @@
 	})();
 
 	// =========================================================================
-	// 3. Mobile Hamburger Navigation Toggle
+	// 3. Header Navigation: Mobile Drawer & Admin User Dropdown
 	// =========================================================================
 	(() => {
 		const menuBtn = document.getElementById("mobile-menu-button");
 		const mobileMenu = document.getElementById("mobile-menu");
 		const iconOpen = document.getElementById("mobile-menu-icon-open");
 		const iconClose = document.getElementById("mobile-menu-icon-close");
-		if (!menuBtn || !mobileMenu) return;
 
-		function setMobileMenuOpen(isOpen) {
+		const userMenuBtn = document.getElementById("admin-user-menu-button");
+		const userMenu = document.getElementById("admin-user-menu");
+		const userMenuWrapper =
+			document.getElementById("admin-user-menu-wrapper") ||
+			userMenuBtn?.parentElement ||
+			null;
+		const userMenuChevron = document.getElementById("admin-user-menu-chevron");
+
+		const hasMobileMenu = Boolean(menuBtn && mobileMenu);
+		const hasUserMenu = Boolean(userMenuBtn && userMenu);
+		if (!hasMobileMenu && !hasUserMenu) return;
+
+		function isMobileMenuOpen() {
+			return hasMobileMenu && menuBtn.getAttribute("aria-expanded") === "true";
+		}
+
+		function isUserMenuOpen() {
+			return (
+				hasUserMenu && userMenuBtn.getAttribute("aria-expanded") === "true"
+			);
+		}
+
+		function isNodeInsideUserMenu(node) {
+			if (!node) return false;
+			if (userMenuWrapper && typeof userMenuWrapper.contains === "function") {
+				return userMenuWrapper.contains(node);
+			}
+			return (
+				Boolean(userMenuBtn?.contains?.(node)) ||
+				Boolean(userMenu?.contains?.(node))
+			);
+		}
+
+		function setMobileMenuOpen(isOpen, options = {}) {
+			if (!hasMobileMenu) return;
+			if (isOpen && isUserMenuOpen()) {
+				setUserMenuOpen(false);
+			}
 			menuBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
 			if (isOpen) {
 				mobileMenu.classList.remove("hidden");
@@ -722,30 +758,206 @@
 				mobileMenu.classList.add("hidden");
 				if (iconOpen) iconOpen.classList.remove("hidden");
 				if (iconClose) iconClose.classList.add("hidden");
+				if (options.restoreFocus && typeof menuBtn.focus === "function") {
+					menuBtn.focus();
+				}
 			}
 		}
 
-		menuBtn.addEventListener("click", () => {
-			const expanded = menuBtn.getAttribute("aria-expanded") === "true";
-			setMobileMenuOpen(!expanded);
-		});
+		function setUserMenuOpen(isOpen, options = {}) {
+			if (!hasUserMenu) return;
+			if (isOpen && isMobileMenuOpen()) {
+				setMobileMenuOpen(false);
+			}
+			userMenuBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+			if (isOpen) {
+				userMenu.classList.remove("hidden");
+				if (userMenuChevron) userMenuChevron.classList.add("rotate-180");
+			} else {
+				userMenu.classList.add("hidden");
+				if (userMenuChevron) userMenuChevron.classList.remove("rotate-180");
+				if (options.restoreFocus && typeof userMenuBtn.focus === "function") {
+					userMenuBtn.focus();
+				}
+			}
+		}
+
+		if (hasMobileMenu) {
+			menuBtn.addEventListener("click", () => {
+				setMobileMenuOpen(!isMobileMenuOpen());
+			});
+		}
+
+		if (hasUserMenu) {
+			userMenuBtn.addEventListener("click", () => {
+				setUserMenuOpen(!isUserMenuOpen());
+			});
+
+			userMenuBtn.addEventListener("keydown", (evt) => {
+				if (evt.key === "ArrowDown") {
+					evt.preventDefault();
+					if (!isUserMenuOpen()) {
+						setUserMenuOpen(true);
+					}
+					const firstItem = userMenu.querySelector?.('[role="menuitem"]');
+					if (firstItem && typeof firstItem.focus === "function") {
+						firstItem.focus();
+					}
+				}
+			});
+
+			if (userMenuWrapper) {
+				userMenuWrapper.addEventListener("focusout", (evt) => {
+					if (!isUserMenuOpen()) return;
+					const nextTarget = evt.relatedTarget;
+					if (nextTarget && !isNodeInsideUserMenu(nextTarget)) {
+						setUserMenuOpen(false);
+					}
+				});
+			}
+		}
 
 		document.addEventListener("keydown", (evt) => {
-			if (
-				evt.key === "Escape" &&
-				menuBtn.getAttribute("aria-expanded") === "true"
-			) {
-				setMobileMenuOpen(false);
+			if (evt.key !== "Escape") return;
+			if (isUserMenuOpen()) {
+				setUserMenuOpen(false, { restoreFocus: true });
+			}
+			if (isMobileMenuOpen()) {
+				setMobileMenuOpen(false, { restoreFocus: true });
 			}
 		});
 
 		document.addEventListener("click", (evt) => {
-			if (menuBtn.getAttribute("aria-expanded") !== "true") return;
-			const header = menuBtn.closest("header");
-			if (header && !header.contains(evt.target)) {
-				setMobileMenuOpen(false);
+			if (isUserMenuOpen() && !isNodeInsideUserMenu(evt.target)) {
+				setUserMenuOpen(false);
+			}
+			if (isMobileMenuOpen()) {
+				const header = menuBtn.closest("header");
+				if (header && !header.contains(evt.target)) {
+					setMobileMenuOpen(false);
+				}
 			}
 		});
+
+		document.addEventListener("focusin", (evt) => {
+			if (isUserMenuOpen() && !isNodeInsideUserMenu(evt.target)) {
+				setUserMenuOpen(false);
+			}
+		});
+
+		if (typeof window.matchMedia === "function") {
+			const desktopBreakpoint = window.matchMedia("(min-width: 1024px)");
+			const dismissMenusOnBreakpointChange = () => {
+				if (isUserMenuOpen()) {
+					setUserMenuOpen(false);
+				}
+				if (isMobileMenuOpen()) {
+					setMobileMenuOpen(false);
+				}
+			};
+			if (typeof desktopBreakpoint?.addEventListener === "function") {
+				desktopBreakpoint.addEventListener(
+					"change",
+					dismissMenusOnBreakpointChange,
+				);
+			}
+		}
+	})();
+
+	// =========================================================================
+	// 3b. Deterministic Admin User Geometric Avatars (CSP-Compliant Data URI)
+	// =========================================================================
+	(() => {
+		const generator = window.randomAvatarGenerator;
+		if (
+			!generator ||
+			typeof generator.getAvatarFromData !== "function" ||
+			typeof window.btoa !== "function"
+		) {
+			return;
+		}
+
+		const slots = document.querySelectorAll(
+			"[data-admin-avatar-slot][data-avatar-data]",
+		);
+		if (!slots || slots.length === 0) return;
+
+		const AVATAR_DATA_PATTERN = /^[0-9a-z]+(?:-[0-9a-z]+){2,}$/;
+
+		function isValidAvatarData(code) {
+			if (typeof code !== "string" || !AVATAR_DATA_PATTERN.test(code)) {
+				return false;
+			}
+			const parts = code.split("-");
+			const complexity = parts.length - 2;
+			if (complexity < 1 || complexity > 30) {
+				return false;
+			}
+			const xAxis = Number.parseInt(parts[0], 36);
+			const yAxis = Number.parseInt(parts[1], 36);
+			const maxX = 2 ** (complexity - 1);
+			const maxY = 2 ** complexity;
+			if (
+				!Number.isInteger(xAxis) ||
+				xAxis < 0 ||
+				xAxis >= maxX ||
+				!Number.isInteger(yAxis) ||
+				yAxis < 1 ||
+				yAxis >= maxY
+			) {
+				return false;
+			}
+			for (let i = 2; i < parts.length; i += 1) {
+				const color = Number.parseInt(parts[i], 36);
+				if (!Number.isInteger(color) || color < 0 || color > 0xffffff) {
+					return false;
+				}
+			}
+			return true;
+		}
+
+		const renderedDataUris = new Map();
+
+		for (const slot of slots) {
+			const code = (slot.getAttribute("data-avatar-data") || "").trim();
+			if (!isValidAvatarData(code)) {
+				continue;
+			}
+
+			let dataUri = renderedDataUris.get(code);
+			if (dataUri === undefined) {
+				try {
+					const svg = generator.getAvatarFromData(code, "square", 256);
+					if (
+						typeof svg !== "string" ||
+						!svg.startsWith("<svg") ||
+						!svg.endsWith("</svg>") ||
+						svg.includes("NaN") ||
+						svg.includes("undefined")
+					) {
+						renderedDataUris.set(code, null);
+						continue;
+					}
+					dataUri = `data:image/svg+xml;base64,${window.btoa(svg)}`;
+					renderedDataUris.set(code, dataUri);
+				} catch {
+					renderedDataUris.set(code, null);
+					continue;
+				}
+			}
+
+			if (!dataUri) {
+				continue;
+			}
+
+			const img = document.createElement("img");
+			img.setAttribute("src", dataUri);
+			img.setAttribute("alt", "");
+			img.setAttribute("aria-hidden", "true");
+			img.setAttribute("decoding", "async");
+			img.className = "w-full h-full object-cover block";
+			slot.replaceChildren(img);
+		}
 	})();
 
 	// =========================================================================

@@ -87,7 +87,7 @@ jobs:
         run: npm run build
 
       - name: Verify compiled Admin Console assets are in sync
-        run: git diff --exit-code admin/public/assets/admin.css admin/public/assets/htmx.min.js
+        run: git diff --exit-code admin/public/assets/admin.css admin/public/assets/htmx.min.js admin/public/assets/random-avatar-generator.js
 
       - name: Run SSG & client interactivity tests
         run: npm test
