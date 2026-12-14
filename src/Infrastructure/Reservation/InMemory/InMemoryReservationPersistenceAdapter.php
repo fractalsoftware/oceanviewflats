@@ -178,6 +178,33 @@ class InMemoryReservationPersistenceAdapter implements ReservationPersistencePor
     /**
      * @inheritDoc
      */
+    public function getVerifiedGatewayRefundedAmount(string $reservationUid): float
+    {
+        $sum = 0.0;
+        foreach ($this->refunds as $refund) {
+            if (($refund['reservation_uid'] ?? null) !== $reservationUid) {
+                continue;
+            }
+
+            $status = strtolower(trim((string) ($refund['status'] ?? 'approved')));
+            if ($status !== 'approved') {
+                continue;
+            }
+
+            $mpRefundId = $refund['mercadopago_refund_id'] ?? null;
+            if (!is_scalar($mpRefundId) || trim((string) $mpRefundId) === '') {
+                continue;
+            }
+
+            $sum += (float) ($refund['amount'] ?? 0.0);
+        }
+
+        return round(max(0.0, $sum), 2);
+    }
+
+    /**
+     * @inheritDoc
+     */
     public function findPaymentIdByIdempotencyKey(string $key): ?string
     {
         $cleanKey = trim($key);

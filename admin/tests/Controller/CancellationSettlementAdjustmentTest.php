@@ -7,18 +7,23 @@ namespace OceanViewFlats\Admin\Tests\Controller;
 use OceanViewFlats\Admin\AdminApp;
 use OceanViewFlats\Admin\Http\Request;
 use OceanViewFlats\Admin\Tests\Support\AdminDatabaseTestHelper;
+use OceanViewFlats\Domain\Fulfillment\InMemoryEmailSender;
+use OceanViewFlats\Domain\Payment\InMemoryPaymentGateway;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Full-stack HTTP/HTMX tests for offline Cancellation Settlement Adjustment (#390)
+ * Full-stack HTTP/HTMX tests for Cancellation Settlement Adjustment (#390 & #391)
  * exercised end-to-end through AdminApp::handle() (middlewares, RBAC, CSRF,
- * ReservationController, ReservationLifecycleEngine, SQLite PDO, FinancialReportEngine, and Views).
+ * ReservationController, ReservationLifecycleEngine, SQLite PDO, Mercado Pago gateway,
+ * localized Cancellation Notice emails, FinancialReportEngine, and Views).
  */
 final class CancellationSettlementAdjustmentTest extends TestCase
 {
     private PDO $pdo;
     private AdminApp $app;
+    private InMemoryPaymentGateway $paymentGateway;
+    private InMemoryEmailSender $emailSender;
 
     protected function setUp(): void
     {
@@ -27,8 +32,12 @@ final class CancellationSettlementAdjustmentTest extends TestCase
         $this->pdo = AdminDatabaseTestHelper::createDatabase();
         $this->seedAdminUsers();
         $this->seedReservations();
+        $this->paymentGateway = new InMemoryPaymentGateway();
+        $this->emailSender = new InMemoryEmailSender();
         $this->app = AdminApp::createDefault($this->pdo, [
             'financial_report_now' => new \DateTimeImmutable('2026-06-15', new \DateTimeZone('America/Bogota')),
+            'payment_gateway' => $this->paymentGateway,
+            'email_sender' => $this->emailSender,
         ]);
     }
 
@@ -321,21 +330,30 @@ final class CancellationSettlementAdjustmentTest extends TestCase
         $this->assertStringContainsString('Adjust Settlement...', $eligible->getBody());
         $this->assertStringContainsString('hx-get="/reservations/res-abnb-canc-1/adjust-settlement"', $eligible->getBody());
 
-        // Fail-closed Mercado Pago stay -> hides button and returns 422 on GET
+        // Eligible Mercado Pago stay (#391 unlocked) -> shows Adjust Settlement button and renders 200 modal with MP controls
         $mpDrawer = $this->app->handle(
             new Request('GET', '/reservations/res-mp-canc-1', server: ['HTTP_HX_REQUEST' => 'true']),
             $session
         );
         $this->assertSame(200, $mpDrawer->getStatusCode());
         $this->assertStringContainsString('Policy Retention', $mpDrawer->getBody());
-        $this->assertStringNotContainsString('Adjust Settlement...', $mpDrawer->getBody());
+        $this->assertStringContainsString('Adjust Settlement...', $mpDrawer->getBody());
+        $this->assertStringContainsString('hx-get="/reservations/res-mp-canc-1/adjust-settlement"', $mpDrawer->getBody());
 
         $mpModal = $this->app->handle(
             new Request('GET', '/reservations/res-mp-canc-1/adjust-settlement', server: ['HTTP_HX_REQUEST' => 'true']),
             $session
         );
-        $this->assertSame(422, $mpModal->getStatusCode());
-        $this->assertStringContainsString('Mercado Pago', $mpModal->getBody());
+        $this->assertSame(200, $mpModal->getStatusCode());
+        $mpModalBody = $mpModal->getBody();
+        $this->assertStringContainsString('Verified Gateway Refund Floor', $mpModalBody);
+        $this->assertStringContainsString('Ledger-Only / Out-of-Band Adjustment', $mpModalBody);
+        $this->assertStringContainsString('No Mercado Pago API Call Will Be Made', $mpModalBody);
+        $this->assertStringContainsString('Dispatch Live Gateway Refund via Mercado Pago', $mpModalBody);
+        $this->assertStringContainsString('data-action="adjust-gateway-mode"', $mpModalBody);
+        $this->assertStringContainsString('Send updated cancellation notice to guest', $mpModalBody);
+        $this->assertDoesNotMatchRegularExpression('/\bon(?:click|change|input|submit)\s*=/i', $mpModalBody);
+        $this->assertStringNotContainsString('<script', $mpModalBody);
 
         // Owner Stay -> hides button and returns 422 on GET
         $ownerDrawer = $this->app->handle(
@@ -576,5 +594,283 @@ final class CancellationSettlementAdjustmentTest extends TestCase
         );
         $this->assertSame(422, $emptyReasonResp->getStatusCode());
         $this->assertStringContainsString('Adjustment reason is required', $emptyReasonResp->getBody());
+    }
+
+    public function testMercadoPagoLiveIncrementalGatewayRefundFloorAndOptInCancellationNotice(): void
+    {
+        $session = $this->makeSession('admin', 1);
+
+        // Seed existing partial refunds on res-mp-canc-1 (total_price = 1,200,000):
+        // - 400,000 verified Mercado Pago gateway refund (mercadopago_refund_id = 'mp-verified-400')
+        // - 100,000 ledger-only out-of-band adjustment (mercadopago_refund_id = NULL)
+        // - 150,000 rejected row with MP refund ID (must NOT count toward floor)
+        $this->pdo->exec("UPDATE reservations SET refunded_amount = 500000.00, payment_status = 'partially_refunded', lang = 'es' WHERE reservation_uid = 'res-mp-canc-1'");
+        $this->pdo->exec("
+            INSERT INTO reservation_refunds (reservation_uid, mercadopago_refund_id, mercadopago_payment_id, amount, status, reason, source, admin_user_id)
+            VALUES
+                ('res-mp-canc-1', 'mp-verified-400', 'pay-mp-998877', 400000.00, 'approved', 'Initial MP refund', 'admin_pms', 1),
+                ('res-mp-canc-1', NULL, 'pay-mp-998877', 100000.00, 'approved', 'Manual wire credit', 'admin_adjustment', 1),
+                ('res-mp-canc-1', 'mp-rejected-150', 'pay-mp-998877', 150000.00, 'rejected', 'Rejected retry', 'admin_pms', 1)
+        ");
+
+        // 1. GET modal shows exact Verified Gateway Refund Floor ($400,000 COP) and disables void/policy_retention
+        $modalResp = $this->app->handle(
+            new Request('GET', '/reservations/res-mp-canc-1/adjust-settlement', server: ['HTTP_HX_REQUEST' => 'true']),
+            $session
+        );
+        $this->assertSame(200, $modalResp->getStatusCode());
+        $modalHtml = $modalResp->getBody();
+        $this->assertStringContainsString('Verified Gateway Refund Floor', $modalHtml);
+        $this->assertStringContainsString('$400,000 COP', $modalHtml);
+        $this->assertStringContainsString('Unavailable: cannot mark as Void when verified Mercado Pago Gateway Refunds', $modalHtml);
+
+        // 2. Reject void when verified gateway floor > 0
+        $voidResp = $this->app->handle(
+            new Request(
+                method: 'POST',
+                uri: '/reservations/res-mp-canc-1/adjust-settlement',
+                post: [
+                    'csrf_token' => $session['csrf_token'],
+                    'settlement_mode' => 'void',
+                    'reason' => 'Should be rejected by verified floor',
+                ],
+                server: ['HTTP_HX_REQUEST' => 'true']
+            ),
+            $session
+        );
+        $this->assertSame(422, $voidResp->getStatusCode());
+        $this->assertStringContainsString('verified Mercado Pago Gateway Refunds', $voidResp->getBody());
+        $this->assertEmpty($this->paymentGateway->getRefundCalls());
+
+        // 3. Reject partial_refund strictly below verified floor (350,000 < 400,000)
+        $belowFloorResp = $this->app->handle(
+            new Request(
+                method: 'POST',
+                uri: '/reservations/res-mp-canc-1/adjust-settlement',
+                post: [
+                    'csrf_token' => $session['csrf_token'],
+                    'settlement_mode' => 'partial_refund',
+                    'target_refunded_amount' => '350000',
+                    'reason' => 'Below verified floor',
+                ],
+                server: ['HTTP_HX_REQUEST' => 'true']
+            ),
+            $session
+        );
+        $this->assertSame(422, $belowFloorResp->getStatusCode());
+        $this->assertStringContainsString('cannot be less than verified Mercado Pago Gateway Refunds', $belowFloorResp->getBody());
+        $this->assertEmpty($this->paymentGateway->getRefundCalls());
+
+        // 4. Execute live incremental Gateway Refund to Full Refund (500,000 -> 1,200,000 => delta +700,000) + opt-in guest email
+        $liveResp = $this->app->handle(
+            new Request(
+                method: 'POST',
+                uri: '/reservations/res-mp-canc-1/adjust-settlement',
+                post: [
+                    'csrf_token' => $session['csrf_token'],
+                    'settlement_mode' => 'full_refund',
+                    'dispatch_gateway_refund' => '1',
+                    'send_cancellation_email' => '1',
+                    'reason' => 'Customer service final refund via Mercado Pago',
+                ],
+                server: ['HTTP_HX_REQUEST' => 'true']
+            ),
+            $session
+        );
+        $this->assertSame(200, $liveResp->getStatusCode());
+        $this->assertSame('reservationUpdated', $liveResp->getHeaders()['HX-Trigger'] ?? null);
+
+        // Verify pre-transaction gateway call: incremental delta 700,000 + deterministic idempotency key
+        $gatewayCalls = $this->paymentGateway->getRefundCalls();
+        $this->assertCount(1, $gatewayCalls);
+        $this->assertSame('pay-mp-998877', $gatewayCalls[0]['paymentId']);
+        $this->assertSame(700000.0, $gatewayCalls[0]['amountCop']);
+        $this->assertSame('ref_adj_res-mp-canc-1_1200000', $gatewayCalls[0]['idempotencyKey']);
+
+        // Verify persisted reservation and append-only refund row with source = 'admin_pms' and external refund ID
+        $resRow = $this->queryOne("SELECT payment_status, refunded_amount FROM reservations WHERE reservation_uid = 'res-mp-canc-1'");
+        $this->assertIsArray($resRow);
+        $this->assertSame('refunded', $resRow['payment_status']);
+        $this->assertEquals(1200000.0, (float) $resRow['refunded_amount']);
+
+        $refundRows = $this->queryAll("SELECT amount, status, source, mercadopago_refund_id FROM reservation_refunds WHERE reservation_uid = 'res-mp-canc-1' ORDER BY id ASC");
+        $this->assertCount(4, $refundRows);
+        $this->assertEquals(700000.0, (float) $refundRows[3]['amount']);
+        $this->assertSame('approved', $refundRows[3]['status']);
+        $this->assertSame('admin_pms', $refundRows[3]['source']);
+        $this->assertNotEmpty($refundRows[3]['mercadopago_refund_id']);
+
+        // Verify localized Spanish guest Cancellation Notice dispatched (1 guest email, 0 host emails!)
+        $sentEmails = $this->emailSender->getSentMessages();
+        $this->assertCount(1, $sentEmails);
+        $this->assertSame('laura@example.com', $sentEmails[0]['to']);
+        $this->assertStringContainsString('1.200.000', $sentEmails[0]['htmlBody']);
+        $this->assertStringContainsString('$ 0 COP', $sentEmails[0]['htmlBody']);
+
+        // Verify audit logs contain both settlement adjustment and cancellation_email_sent with trigger
+        $emailAudit = $this->queryOne("SELECT payload_after FROM admin_audit_logs WHERE entity_id = 'res-mp-canc-1' AND action = 'cancellation_email_sent'");
+        $this->assertIsArray($emailAudit);
+        $this->assertStringContainsString('cancellation_settlement_adjustment', (string) $emailAudit['payload_after']);
+    }
+
+    public function testMercadoPagoLiveGatewayFailureReturns422ModalAndLeavesDatabaseUnmutated(): void
+    {
+        $session = $this->makeSession('admin', 1);
+        $this->paymentGateway->simulateRefundFailure('Mercado Pago service unavailable');
+
+        $resp = $this->app->handle(
+            new Request(
+                method: 'POST',
+                uri: '/reservations/res-mp-canc-1/adjust-settlement',
+                post: [
+                    'csrf_token' => $session['csrf_token'],
+                    'settlement_mode' => 'full_refund',
+                    'dispatch_gateway_refund' => '1',
+                    'send_cancellation_email' => '1',
+                    'reason' => 'Live refund during outage',
+                ],
+                server: ['HTTP_HX_REQUEST' => 'true']
+            ),
+            $session
+        );
+
+        $this->assertSame(422, $resp->getStatusCode());
+        $this->assertStringContainsString('Settlement Adjustment Rejected', $resp->getBody());
+        $this->assertStringContainsString('Mercado Pago', $resp->getBody());
+
+        // Verify SQLite DB and email sender remain completely untouched
+        $resRow = $this->queryOne("SELECT payment_status, refunded_amount, notes FROM reservations WHERE reservation_uid = 'res-mp-canc-1'");
+        $this->assertIsArray($resRow);
+        $this->assertSame('approved', $resRow['payment_status']);
+        $this->assertEquals(0.0, (float) $resRow['refunded_amount']);
+        $this->assertNull($resRow['notes']);
+        $this->assertEmpty($this->queryAll("SELECT * FROM reservation_refunds WHERE reservation_uid = 'res-mp-canc-1'"));
+        $this->assertEmpty($this->queryAll("SELECT * FROM admin_audit_logs WHERE entity_id = 'res-mp-canc-1'"));
+        $this->assertSame(0, $this->emailSender->count());
+    }
+
+    public function testMercadoPagoLedgerOnlyAdjustmentMakesZeroGatewayCallsAndSendsNoDefaultEmail(): void
+    {
+        $session = $this->makeSession('admin', 1);
+
+        $resp = $this->app->handle(
+            new Request(
+                method: 'POST',
+                uri: '/reservations/res-mp-canc-1/adjust-settlement',
+                post: [
+                    'csrf_token' => $session['csrf_token'],
+                    'settlement_mode' => 'partial_refund',
+                    'target_refunded_amount' => '450000',
+                    'dispatch_gateway_refund' => '0',
+                    'reason' => 'Refunded via Mercado Pago dashboard out of band',
+                ],
+                server: ['HTTP_HX_REQUEST' => 'true']
+            ),
+            $session
+        );
+
+        $this->assertSame(200, $resp->getStatusCode());
+        $this->assertEmpty($this->paymentGateway->getRefundCalls());
+        $this->assertSame(0, $this->emailSender->count());
+
+        $refundRows = $this->queryAll("SELECT amount, status, source, mercadopago_refund_id, mercadopago_payment_id FROM reservation_refunds WHERE reservation_uid = 'res-mp-canc-1'");
+        $this->assertCount(1, $refundRows);
+        $this->assertEquals(450000.0, (float) $refundRows[0]['amount']);
+        $this->assertSame('approved', $refundRows[0]['status']);
+        $this->assertSame('admin_adjustment', $refundRows[0]['source']);
+        $this->assertNull($refundRows[0]['mercadopago_refund_id']);
+        $this->assertSame('pay-mp-998877', $refundRows[0]['mercadopago_payment_id']);
+    }
+
+    public function testGuestCancellationNoticeCheckboxDisabledAndServerSideSuppressedForPiiPlaceholderAndVoid(): void
+    {
+        $session = $this->makeSession('admin', 1);
+
+        // 1. UI Check: PII-redacted stay disables checkbox permanently
+        $redactedModal = $this->app->handle(
+            new Request('GET', '/reservations/res-redacted-canc-1/adjust-settlement', server: ['HTTP_HX_REQUEST' => 'true']),
+            $session
+        );
+        $this->assertSame(200, $redactedModal->getStatusCode());
+        $this->assertSame(1, preg_match('/<input[^>]*id="adjust-send-cancellation-email"[^>]*>/s', $redactedModal->getBody(), $redactedMatch));
+        $this->assertMatchesRegularExpression('/\sdisabled(?=[\s>\/])/', $redactedMatch[0] ?? '');
+        $this->assertStringContainsString('data-permanently-disabled="1"', $redactedMatch[0] ?? '');
+
+        // 2. UI Check: Placeholder Airbnb email disables checkbox permanently
+        $abnbModal = $this->app->handle(
+            new Request('GET', '/reservations/res-abnb-canc-1/adjust-settlement', server: ['HTTP_HX_REQUEST' => 'true']),
+            $session
+        );
+        $this->assertSame(200, $abnbModal->getStatusCode());
+        $this->assertSame(1, preg_match('/<input[^>]*id="adjust-send-cancellation-email"[^>]*>/s', $abnbModal->getBody(), $abnbMatch));
+        $this->assertMatchesRegularExpression('/\sdisabled(?=[\s>\/])/', $abnbMatch[0] ?? '');
+        $this->assertStringContainsString('data-permanently-disabled="1"', $abnbMatch[0] ?? '');
+
+        // 3. UI Check: Eligible direct stay has checkbox unchecked by default and enabled
+        $mpModal = $this->app->handle(
+            new Request('GET', '/reservations/res-mp-canc-1/adjust-settlement', server: ['HTTP_HX_REQUEST' => 'true']),
+            $session
+        );
+        $this->assertSame(200, $mpModal->getStatusCode());
+        $this->assertSame(1, preg_match('/<input[^>]*id="adjust-send-cancellation-email"[^>]*>/s', $mpModal->getBody(), $mpMatch));
+        $this->assertDoesNotMatchRegularExpression('/\schecked(?=[\s>\/])/', $mpMatch[0] ?? '');
+        $this->assertDoesNotMatchRegularExpression('/\sdisabled(?=[\s>\/])/', $mpMatch[0] ?? '');
+        $this->assertStringContainsString('data-permanently-disabled="0"', $mpMatch[0] ?? '');
+
+        // 4. Server-side suppression even when send_cancellation_email=1 is forged in POST:
+        //    (a) PII-redacted stay
+        $r1 = $this->app->handle(
+            new Request(
+                method: 'POST',
+                uri: '/reservations/res-redacted-canc-1/adjust-settlement',
+                post: [
+                    'csrf_token' => $session['csrf_token'],
+                    'settlement_mode' => 'full_refund',
+                    'send_cancellation_email' => '1',
+                    'reason' => 'Redacted stay refund',
+                ],
+                server: ['HTTP_HX_REQUEST' => 'true']
+            ),
+            $session
+        );
+        $this->assertSame(200, $r1->getStatusCode());
+
+        //    (b) Placeholder email stay
+        $r2 = $this->app->handle(
+            new Request(
+                method: 'POST',
+                uri: '/reservations/res-abnb-canc-1/adjust-settlement',
+                post: [
+                    'csrf_token' => $session['csrf_token'],
+                    'settlement_mode' => 'full_refund',
+                    'send_cancellation_email' => '1',
+                    'reason' => 'Placeholder email stay refund',
+                ],
+                server: ['HTTP_HX_REQUEST' => 'true']
+            ),
+            $session
+        );
+        $this->assertSame(200, $r2->getStatusCode());
+
+        //    (c) Void settlement mode on stay with real guest email
+        $r3 = $this->app->handle(
+            new Request(
+                method: 'POST',
+                uri: '/reservations/res-mp-canc-1/adjust-settlement',
+                post: [
+                    'csrf_token' => $session['csrf_token'],
+                    'settlement_mode' => 'void',
+                    'dispatch_gateway_refund' => '0',
+                    'send_cancellation_email' => '1',
+                    'reason' => 'Void mode suppresses notice',
+                ],
+                server: ['HTTP_HX_REQUEST' => 'true']
+            ),
+            $session
+        );
+        $this->assertSame(200, $r3->getStatusCode());
+
+        // Zero emails must have been dispatched across all three suppressed cases
+        $this->assertSame(0, $this->emailSender->count());
     }
 }

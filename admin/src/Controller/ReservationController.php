@@ -41,6 +41,7 @@ use OceanViewFlats\Domain\Reservation\ExcessiveRefundException;
 use OceanViewFlats\Domain\Reservation\GatewayRefundException;
 use OceanViewFlats\Domain\Reservation\InvalidReservationStateException;
 use OceanViewFlats\Domain\Reservation\Port\AuditPort;
+use OceanViewFlats\Domain\Reservation\Port\ReservationPersistencePort;
 use OceanViewFlats\Domain\Reservation\PrimaryGuest;
 use OceanViewFlats\Domain\Reservation\RefundInstruction;
 use OceanViewFlats\Domain\Reservation\Reservation;
@@ -98,7 +99,8 @@ final class ReservationController
         private readonly ?BookingFulfillmentInterface $bookingFulfillment = null,
         ?AdminReservationUpdateService $updateService = null,
         ?OperationalAlertDismissalRepositoryInterface $alertDismissalRepo = null,
-        ?PiiRedactionServiceInterface $piiRedactionService = null
+        ?PiiRedactionServiceInterface $piiRedactionService = null,
+        private readonly ?ReservationPersistencePort $persistencePort = null
     ) {
         $this->cancellationEmailRenderer = $cancellationEmailRenderer ?? new CancellationEmailRenderer($this->publicSiteUrl);
         $this->urlBuilder = $urlBuilder ?? new PublicUrlBuilder($this->publicSiteUrl);
@@ -1284,11 +1286,15 @@ final class ReservationController
         $modeRaw = trim((string) $request->getPost('settlement_mode', ''));
         $reason = trim((string) $request->getPost('reason', ''));
         $targetRefundedRaw = $request->getPost('target_refunded_amount');
+        $dispatchGatewayRefund = $this->parseCheckbox($request->getPost('dispatch_gateway_refund'));
+        $sendCancellationEmail = $this->parseCheckbox($request->getPost('send_cancellation_email'));
 
         $oldInput = [
             'settlement_mode' => $modeRaw,
             'target_refunded_amount' => $targetRefundedRaw !== null ? (string) $targetRefundedRaw : '',
             'reason' => $reason,
+            'dispatch_gateway_refund' => $dispatchGatewayRefund ? '1' : '0',
+            'send_cancellation_email' => $sendCancellationEmail ? '1' : '0',
         ];
 
         $failWithModalError = fn(string $errorMessage): Response => $this->renderAdjustSettlementModal(
@@ -1328,16 +1334,18 @@ final class ReservationController
             targetMode: $mode,
             reason: $reason,
             targetRefundedAmountCop: $targetRefundedAmount,
-            dispatchGatewayRefund: false,
+            dispatchGatewayRefund: $dispatchGatewayRefund,
             idempotencyKey: null,
             actor: $actor,
-            sendCancellationEmail: false
+            sendCancellationEmail: $sendCancellationEmail
         );
 
         try {
             $result = $this->lifecycleEngine->adjustCancellationSettlement($uid, $adjustmentRequest);
         } catch (ReservationNotFoundException) {
             return Response::html('<div class="p-4 text-xs text-rose-600 font-semibold">Reservation not found</div>', 404);
+        } catch (GatewayRefundException $e) {
+            return $failWithModalError($e->getUserFriendlyMessage());
         } catch (ReservationValidationException|ExcessiveRefundException|InvalidArgumentException $e) {
             return $failWithModalError($e->getMessage());
         } catch (InvalidReservationStateException $e) {
@@ -1396,11 +1404,29 @@ final class ReservationController
             return 'Cancellation settlement adjustment is not allowed for non-commercial owner stays.';
         }
 
-        if (trim((string) ($reservation->mercadopagoPaymentId ?? '')) !== '') {
-            return 'Cancellation settlement adjustment is not yet supported for Mercado Pago payment-backed reservations.';
+        return null;
+    }
+
+    private function resolveVerifiedGatewayRefundedAmount(string $reservationUid): float
+    {
+        if ($this->persistencePort !== null) {
+            return $this->persistencePort->getVerifiedGatewayRefundedAmount($reservationUid);
         }
 
-        return null;
+        $sum = 0.0;
+        foreach ($this->search->findRefunds($reservationUid) as $refund) {
+            $status = strtolower(trim((string) ($refund['status'] ?? '')));
+            if ($status !== 'approved') {
+                continue;
+            }
+            $mpRefundId = $refund['mercadopago_refund_id'] ?? null;
+            if (!is_scalar($mpRefundId) || trim((string) $mpRefundId) === '') {
+                continue;
+            }
+            $sum += (float) ($refund['amount'] ?? 0.0);
+        }
+
+        return round(max(0.0, $sum), 2);
     }
 
     private function normalizeAdjustmentReturnContext(string $raw): string
@@ -1477,10 +1503,20 @@ final class ReservationController
             ? max(0.0, round($totalPrice - $currentRefunded, 2))
             : 0.0;
 
+        $isMercadoPagoBacked = trim((string) ($reservation->mercadopagoPaymentId ?? '')) !== '';
+        $verifiedGatewayRefunded = $this->resolveVerifiedGatewayRefundedAmount($reservation->reservationUid);
+        $isPiiRedacted = $reservation->isPiiRedacted();
+        $hasPlaceholderEmail = Reservation::isPlaceholderEmail($reservation->guestEmail)
+            || filter_var(trim($reservation->guestEmail), FILTER_VALIDATE_EMAIL) === false;
+
         $modalHtml = $this->viewRenderer->renderPartial('reservations/_adjust_settlement_modal.php', [
             'reservation' => $reservation->toArray(),
             'currentPolicyRetention' => $currentPolicyRetention,
             'isZeroPrice' => $totalPrice <= 0.0,
+            'isMercadoPagoBacked' => $isMercadoPagoBacked,
+            'verifiedGatewayRefunded' => $verifiedGatewayRefunded,
+            'isPiiRedacted' => $isPiiRedacted,
+            'hasPlaceholderEmail' => $hasPlaceholderEmail,
             'returnContext' => $returnContext,
             'returnQuery' => $returnQuery,
             'errorMessage' => $errorMessage,

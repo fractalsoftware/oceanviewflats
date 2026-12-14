@@ -911,29 +911,126 @@
 		const refundedEl = form.querySelector("#adjust-preview-refunded");
 		const retentionEl = form.querySelector("#adjust-preview-retention");
 		const deltaEl = form.querySelector("#adjust-preview-delta");
-		if (!partialInput || !refundedEl || !retentionEl) return;
 
 		const totalPrice = Number.parseFloat(form.dataset.totalPrice || "0") || 0;
 		const currentRefunded =
 			Number.parseFloat(form.dataset.currentRefunded || "0") || 0;
-		const rawVal = Number.parseFloat(partialInput.value);
-		const targetRefunded = Number.isFinite(rawVal)
+		const isMpBacked = form.dataset.isMpBacked === "1";
+
+		const checkedModeRadio = form.querySelector(
+			'input[name="settlement_mode"]:checked',
+		);
+		const selectedMode = checkedModeRadio ? checkedModeRadio.value : "";
+
+		const rawVal = partialInput ? Number.parseFloat(partialInput.value) : 0;
+		const partialTarget = Number.isFinite(rawVal)
 			? Math.max(0, Math.min(totalPrice, rawVal))
 			: 0;
-		const policyRetention = Math.max(0, totalPrice - targetRefunded);
-		const delta = targetRefunded - currentRefunded;
 
-		refundedEl.textContent = formatCopAmount(targetRefunded);
-		retentionEl.textContent = formatCopAmount(policyRetention);
+		if (partialInput && refundedEl && retentionEl) {
+			const partialRetention = Math.max(0, totalPrice - partialTarget);
+			const partialDelta = partialTarget - currentRefunded;
 
-		if (deltaEl) {
-			if (Math.abs(delta) < 0.005) {
-				deltaEl.textContent = "$0 COP (No ledger entry)";
-			} else if (delta > 0) {
-				deltaEl.textContent = `+${formatCopAmount(delta)} refund`;
-			} else {
-				deltaEl.textContent = `-${formatCopAmount(Math.abs(delta))} reversal`;
+			refundedEl.textContent = formatCopAmount(partialTarget);
+			retentionEl.textContent = formatCopAmount(partialRetention);
+
+			if (deltaEl) {
+				if (Math.abs(partialDelta) < 0.005) {
+					deltaEl.textContent = "$0 COP (No ledger entry)";
+				} else if (partialDelta > 0) {
+					deltaEl.textContent = `+${formatCopAmount(partialDelta)} refund`;
+				} else {
+					deltaEl.textContent = `-${formatCopAmount(Math.abs(partialDelta))} reversal`;
+				}
 			}
+		}
+
+		let effectiveTarget = 0;
+		if (selectedMode === "full_refund") {
+			effectiveTarget = totalPrice;
+		} else if (selectedMode === "partial_refund") {
+			effectiveTarget = partialTarget;
+		}
+		const effectiveDelta = effectiveTarget - currentRefunded;
+
+		// Mercado Pago live-vs-ledger mode state
+		if (isMpBacked) {
+			const canLiveRefund = effectiveDelta >= 0.005;
+			const liveRadio = form.querySelector(
+				'input[name="dispatch_gateway_refund"][value="1"]',
+			);
+			const ledgerRadio = form.querySelector(
+				'input[name="dispatch_gateway_refund"][value="0"]',
+			);
+			const liveOption = form.querySelector("#adjust-live-gateway-option");
+			const liveHint = form.querySelector("#adjust-live-gateway-hint");
+			const liveDeltaBadge = form.querySelector("#adjust-live-gateway-delta");
+			const liveBanner = form.querySelector("#adjust-live-gateway-banner");
+			const liveBannerAmount = form.querySelector(
+				"#adjust-live-gateway-banner-amount",
+			);
+			const ledgerWarning = form.querySelector("#adjust-ledger-only-warning");
+
+			if (liveRadio) {
+				liveRadio.disabled = !canLiveRefund;
+				if (!canLiveRefund && liveRadio.checked && ledgerRadio) {
+					liveRadio.checked = false;
+					ledgerRadio.checked = true;
+				}
+			}
+			if (liveOption) {
+				liveOption.classList.toggle("opacity-50", !canLiveRefund);
+				liveOption.classList.toggle("cursor-not-allowed", !canLiveRefund);
+			}
+			if (liveHint) {
+				liveHint.classList.toggle("hidden", canLiveRefund);
+			}
+			const positiveDelta = Math.max(0, effectiveDelta);
+			if (liveDeltaBadge) {
+				liveDeltaBadge.textContent = `(+${formatCopAmount(positiveDelta)})`;
+			}
+			if (liveBannerAmount) {
+				liveBannerAmount.textContent = formatCopAmount(positiveDelta);
+			}
+
+			const isLiveSelected = Boolean(liveRadio?.checked && !liveRadio.disabled);
+			if (ledgerWarning) {
+				ledgerWarning.classList.toggle("hidden", isLiveSelected);
+			}
+			if (liveBanner) {
+				liveBanner.classList.toggle("hidden", !isLiveSelected);
+			}
+		}
+
+		// Opt-in guest Cancellation Notice suppression for void mode
+		const emailCheckbox = form.querySelector("#adjust-send-cancellation-email");
+		const voidEmailHint = form.querySelector("#adjust-void-email-hint");
+		const isVoid = selectedMode === "void";
+		if (emailCheckbox) {
+			const permanentlyDisabled =
+				emailCheckbox.getAttribute("data-permanently-disabled") === "1";
+			if (!permanentlyDisabled) {
+				if (isVoid) {
+					if (!emailCheckbox.hasAttribute("data-prev-checked")) {
+						emailCheckbox.setAttribute(
+							"data-prev-checked",
+							emailCheckbox.checked ? "1" : "0",
+						);
+					}
+					emailCheckbox.checked = false;
+					emailCheckbox.disabled = true;
+				} else {
+					emailCheckbox.disabled = false;
+					if (emailCheckbox.hasAttribute("data-prev-checked")) {
+						emailCheckbox.checked =
+							emailCheckbox.getAttribute("data-prev-checked") === "1";
+						emailCheckbox.removeAttribute("data-prev-checked");
+					}
+				}
+			}
+		}
+		if (voidEmailHint) {
+			voidEmailHint.classList.toggle("hidden", !isVoid);
 		}
 	}
 
@@ -1023,6 +1120,11 @@
 					partialInput.disabled = !isPartial;
 					partialInput.required = isPartial;
 				}
+				const form = el.closest("form");
+				if (form) {
+					updateAdjustSettlementPreview(form);
+				}
+			} else if (action === "adjust-gateway-mode") {
 				const form = el.closest("form");
 				if (form) {
 					updateAdjustSettlementPreview(form);

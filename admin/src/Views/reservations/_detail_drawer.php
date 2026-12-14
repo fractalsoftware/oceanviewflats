@@ -65,7 +65,6 @@ $cancelledPolicyRetention = $isSettledCancellation
     : 0.0;
 $canAdjustSettlement = $status === 'cancelled'
     && strtolower(trim($source)) !== 'owner_stay'
-    && trim($mpPaymentId) === ''
     && in_array($currentUserRole, ['admin', 'superadmin'], true);
 ?>
 

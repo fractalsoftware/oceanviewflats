@@ -2090,7 +2090,7 @@ final class ReservationLifecycleEngineTest extends TestCase
         );
     }
 
-    public function testAdjustCancellationSettlementRejectsIneligibleStatesAndFailClosedMercadoPago(): void
+    public function testAdjustCancellationSettlementRejectsIneligibleStates(): void
     {
         [$futureIn, $futureOut] = RelativeStayDates::future(45, 4);
         [$pastIn, $pastOut] = RelativeStayDates::past(25, 3);
@@ -2147,20 +2147,6 @@ final class ReservationLifecycleEngineTest extends TestCase
                 status: ReservationStatus::CANCELLED,
                 paymentStatus: 'approved',
                 source: 'owner_stay'
-            ),
-            'mercadopago_fail_closed' => Reservation::create(
-                reservationUid: 'res-inelig-mp',
-                propertyId: '1606',
-                guestName: 'MP Guest',
-                guestEmail: 'mp@example.com',
-                guestPhone: '',
-                checkIn: $futureIn,
-                checkOut: $futureOut,
-                totalPrice: 1000000.0,
-                status: ReservationStatus::CANCELLED,
-                mercadopagoPaymentId: 'pay_mp_fail_closed_123',
-                paymentStatus: 'approved',
-                source: 'web'
             ),
         ];
 
@@ -2275,5 +2261,459 @@ final class ReservationLifecycleEngineTest extends TestCase
 
         $this->assertEmpty($this->persistenceAdapter->getRefunds());
         $this->assertEmpty($this->auditAdapter->getRecords());
+    }
+
+    // =========================================================================
+    // Mercado Pago Guardrails, Live Incremental Refunds & Opt-In Notice (#391)
+    // =========================================================================
+
+    public function testAdjustCancellationSettlementEnforcesVerifiedMercadoPagoGatewayRefundFloor(): void
+    {
+        [$checkIn, $checkOut] = RelativeStayDates::future(60, 4);
+        $mpCancelled = Reservation::create(
+            reservationUid: 'ovf_mp_floor_1',
+            propertyId: '1606',
+            guestName: 'Laura Direct',
+            guestEmail: 'laura@example.com',
+            guestPhone: '+573001112233',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
+            totalPrice: 1200000.0,
+            status: ReservationStatus::CANCELLED,
+            paymentMethodId: 'visa',
+            mercadopagoPaymentId: 'pay_mp_floor_1',
+            paymentStatus: 'partially_refunded',
+            source: 'web',
+            refundedAmount: 600000.0
+        );
+        $this->persistenceAdapter->save($mpCancelled);
+
+        // 1. Verified approved gateway refund -> counts toward floor (400,000)
+        $this->persistenceAdapter->recordRefund([
+            'reservation_uid' => 'ovf_mp_floor_1',
+            'mercadopago_refund_id' => 'mp_ref_400k',
+            'mercadopago_payment_id' => 'pay_mp_floor_1',
+            'amount' => 400000.0,
+            'status' => 'approved',
+            'reason' => 'Initial partial MP refund',
+            'source' => 'admin_pms',
+        ]);
+        // 2. Ledger-only approved refund (null MP refund ID) -> excluded from verified floor
+        $this->persistenceAdapter->recordRefund([
+            'reservation_uid' => 'ovf_mp_floor_1',
+            'mercadopago_refund_id' => null,
+            'mercadopago_payment_id' => 'pay_mp_floor_1',
+            'amount' => 200000.0,
+            'status' => 'approved',
+            'reason' => 'Out-of-band wire adjustment',
+            'source' => 'admin_adjustment',
+        ]);
+        // 3. Rejected row with MP refund ID -> excluded from verified floor
+        $this->persistenceAdapter->recordRefund([
+            'reservation_uid' => 'ovf_mp_floor_1',
+            'mercadopago_refund_id' => 'mp_ref_rejected',
+            'mercadopago_payment_id' => 'pay_mp_floor_1',
+            'amount' => 150000.0,
+            'status' => 'rejected',
+            'reason' => 'Rejected attempt',
+            'source' => 'admin_pms',
+        ]);
+        // 4. Blank whitespace MP refund ID -> excluded from verified floor
+        $this->persistenceAdapter->recordRefund([
+            'reservation_uid' => 'ovf_mp_floor_1',
+            'mercadopago_refund_id' => '   ',
+            'mercadopago_payment_id' => 'pay_mp_floor_1',
+            'amount' => 100000.0,
+            'status' => 'approved',
+            'reason' => 'Blank ref id',
+            'source' => 'admin_adjustment',
+        ]);
+
+        $this->assertSame(400000.0, $this->persistenceAdapter->getVerifiedGatewayRefundedAmount('ovf_mp_floor_1'));
+
+        // Reject partial refund strictly below verified floor (399,999 < 400,000)
+        try {
+            $this->engine->adjustCancellationSettlement(
+                'ovf_mp_floor_1',
+                CancellationSettlementAdjustmentRequest::partialRefund('Below floor', 399999.0)
+            );
+            $this->fail('Expected ReservationValidationException below verified gateway floor');
+        } catch (ReservationValidationException $e) {
+            $this->assertSame('BELOW_VERIFIED_GATEWAY_REFUND_FLOOR', $e->getErrorCode());
+        }
+
+        // Reject policy_retention (target 0 < 400,000)
+        try {
+            $this->engine->adjustCancellationSettlement(
+                'ovf_mp_floor_1',
+                CancellationSettlementAdjustmentRequest::policyRetention('Attempt full retention')
+            );
+            $this->fail('Expected ReservationValidationException for policy_retention below verified floor');
+        } catch (ReservationValidationException $e) {
+            $this->assertSame('BELOW_VERIFIED_GATEWAY_REFUND_FLOOR', $e->getErrorCode());
+        }
+
+        // Reject void when verified gateway refunds > 0
+        try {
+            $this->engine->adjustCancellationSettlement(
+                'ovf_mp_floor_1',
+                CancellationSettlementAdjustmentRequest::void('Attempt void with verified MP refund')
+            );
+            $this->fail('Expected ReservationValidationException for void with verified gateway refund');
+        } catch (ReservationValidationException $e) {
+            $this->assertSame('VOID_DISALLOWED_WITH_VERIFIED_GATEWAY_REFUND', $e->getErrorCode());
+        }
+
+        // Allow downward ledger-only adjustment down to exact verified floor (600,000 -> 400,000)
+        $result = $this->engine->adjustCancellationSettlement(
+            'ovf_mp_floor_1',
+            CancellationSettlementAdjustmentRequest::partialRefund(
+                reason: 'Reversed mistaken offline wire entry back to verified gateway floor',
+                targetRefundedAmountCop: 400000.0,
+                actor: ActorContext::admin(1, '127.0.0.1', 'PHPUnit')
+            )
+        );
+
+        $this->assertSame(-200000.0, $result->refundDeltaCop);
+        $this->assertSame(400000.0, $result->newRefundedAmountCop);
+        $this->assertSame(800000.0, $result->newPolicyRetentionCop);
+        $this->assertSame('partially_refunded', $result->reservation->paymentStatus);
+        $this->assertNull($result->refundReceipt);
+        $this->assertEmpty($this->paymentGateway->getRefundCalls());
+
+        $refunds = $this->persistenceAdapter->getRefunds();
+        $lastRefund = $refunds[count($refunds) - 1];
+        $this->assertSame(-200000.0, $lastRefund['amount']);
+        $this->assertSame('reversed', $lastRefund['status']);
+        $this->assertSame('admin_adjustment', $lastRefund['source']);
+        $this->assertNull($lastRefund['mercadopago_refund_id']);
+        $this->assertSame('pay_mp_floor_1', $lastRefund['mercadopago_payment_id']);
+    }
+
+    public function testAdjustCancellationSettlementDispatchesPreTransactionLiveIncrementalGatewayRefund(): void
+    {
+        [$checkIn, $checkOut] = RelativeStayDates::future(62, 3);
+        $mpCancelled = Reservation::create(
+            reservationUid: 'ovf_mp_live_1',
+            propertyId: '1707',
+            guestName: 'Andres Direct',
+            guestEmail: 'andres@example.com',
+            guestPhone: '+573009998877',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
+            totalPrice: 1200000.0,
+            status: ReservationStatus::CANCELLED,
+            paymentMethodId: 'master',
+            mercadopagoPaymentId: 'pay_mp_live_1',
+            paymentStatus: 'partially_refunded',
+            source: 'web',
+            refundedAmount: 400000.0
+        );
+        $this->persistenceAdapter->save($mpCancelled);
+        $this->persistenceAdapter->recordRefund([
+            'reservation_uid' => 'ovf_mp_live_1',
+            'mercadopago_refund_id' => 'mp_initial_400',
+            'mercadopago_payment_id' => 'pay_mp_live_1',
+            'amount' => 400000.0,
+            'status' => 'approved',
+            'reason' => 'Initial cancellation partial refund',
+            'source' => 'admin_pms',
+        ]);
+
+        // Reject live gateway dispatch when delta <= 0 (no gateway call should be made)
+        try {
+            $this->engine->adjustCancellationSettlement(
+                'ovf_mp_live_1',
+                CancellationSettlementAdjustmentRequest::create(
+                    targetMode: CancellationSettlementMode::PARTIAL_REFUND,
+                    reason: 'Trying live refund on non-positive delta',
+                    targetRefundedAmountCop: 400000.0,
+                    dispatchGatewayRefund: true
+                )
+            );
+            $this->fail('Expected ReservationValidationException for no-op / non-positive delta');
+        } catch (ReservationValidationException) {
+            $this->assertEmpty($this->paymentGateway->getRefundCalls());
+        }
+
+        // Dispatch live incremental refund: 400,000 -> 900,000 (delta = +500,000)
+        $result = $this->engine->adjustCancellationSettlement(
+            'ovf_mp_live_1',
+            CancellationSettlementAdjustmentRequest::partialRefund(
+                reason: 'Customer service goodwill incremental refund',
+                targetRefundedAmountCop: 900000.0,
+                actor: ActorContext::admin(2, '10.0.0.8', 'PHPUnit'),
+                dispatchGatewayRefund: true
+            )
+        );
+
+        $this->assertNotNull($result->refundReceipt);
+        $this->assertSame(500000.0, $result->refundDeltaCop);
+        $this->assertSame(900000.0, $result->newRefundedAmountCop);
+        $this->assertSame(300000.0, $result->newPolicyRetentionCop);
+        $this->assertSame('partially_refunded', $result->reservation->paymentStatus);
+        $this->assertFalse($result->emailSent);
+
+        // Verify deterministic collision-safe idempotency key and exact incremental delta
+        $calls = $this->paymentGateway->getRefundCalls();
+        $this->assertCount(1, $calls);
+        $this->assertSame('pay_mp_live_1', $calls[0]['paymentId']);
+        $this->assertSame(500000.0, $calls[0]['amountCop']);
+        $this->assertSame('ref_adj_ovf_mp_live_1_900000', $calls[0]['idempotencyKey']);
+
+        // Verify refund ledger row recorded with source = 'admin_pms' and external refund ID
+        $refunds = $this->persistenceAdapter->getRefunds();
+        $this->assertCount(2, $refunds);
+        $this->assertSame(500000.0, $refunds[1]['amount']);
+        $this->assertSame('approved', $refunds[1]['status']);
+        $this->assertSame('admin_pms', $refunds[1]['source']);
+        $this->assertSame($result->refundReceipt->refundId, $refunds[1]['mercadopago_refund_id']);
+        $this->assertSame('pay_mp_live_1', $refunds[1]['mercadopago_payment_id']);
+
+        // Verified gateway floor is now 900,000 (400k + 500k)
+        $this->assertSame(900000.0, $this->persistenceAdapter->getVerifiedGatewayRefundedAmount('ovf_mp_live_1'));
+
+        // Audit payload captures gateway dispatch and external refund ID
+        $auditRecords = $this->auditAdapter->getRecords();
+        $this->assertCount(1, $auditRecords);
+        $this->assertIsArray($auditRecords[0]['payloadAfter']);
+        $this->assertTrue($auditRecords[0]['payloadAfter']['dispatch_gateway_refund']);
+        $this->assertSame($result->refundReceipt->refundId, $auditRecords[0]['payloadAfter']['mercadopago_refund_id']);
+    }
+
+    public function testAdjustCancellationSettlementLiveGatewayFailureLeavesPersistenceAndAuditUntouched(): void
+    {
+        [$checkIn, $checkOut] = RelativeStayDates::future(65, 3);
+        $mpCancelled = Reservation::create(
+            reservationUid: 'ovf_mp_fail_1',
+            propertyId: '1606',
+            guestName: 'Failure Case Guest',
+            guestEmail: 'failcase@example.com',
+            guestPhone: '',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
+            totalPrice: 1000000.0,
+            status: ReservationStatus::CANCELLED,
+            mercadopagoPaymentId: 'pay_mp_fail_1',
+            paymentStatus: 'approved',
+            source: 'web',
+            notes: '[Cancelled 2026-06-01 09:00] Initial cancel',
+            refundedAmount: 0.0
+        );
+        $this->persistenceAdapter->save($mpCancelled);
+        $this->paymentGateway->simulateRefundFailure('Mercado Pago 504 timeout');
+
+        try {
+            $this->engine->adjustCancellationSettlement(
+                'ovf_mp_fail_1',
+                CancellationSettlementAdjustmentRequest::fullRefund(
+                    reason: 'Attempt live refund during gateway outage',
+                    actor: ActorContext::admin(1, '127.0.0.1', 'PHPUnit'),
+                    dispatchGatewayRefund: true,
+                    sendCancellationEmail: true
+                )
+            );
+            $this->fail('Expected GatewayRefundException when gateway fails');
+        } catch (GatewayRefundException $e) {
+            $this->assertStringContainsString('Mercado Pago 504 timeout', $e->getMessage());
+        }
+
+        // Database state, refund ledger, audit log, and event publisher MUST remain untouched
+        $persisted = $this->persistenceAdapter->getReservation('ovf_mp_fail_1');
+        $this->assertNotNull($persisted);
+        $this->assertSame('approved', $persisted->paymentStatus);
+        $this->assertSame(0.0, $persisted->refundedAmount);
+        $this->assertSame('[Cancelled 2026-06-01 09:00] Initial cancel', $persisted->notes);
+        $this->assertEmpty($this->persistenceAdapter->getRefunds());
+        $this->assertEmpty($this->auditAdapter->getRecords());
+        $this->assertEmpty($this->eventPublisherAdapter->getSettlementAdjustedEvents());
+    }
+
+    public function testAdjustCancellationSettlementLedgerOnlyOnMercadoPagoMakesZeroGatewayCallsAndAllowsVoidWhenFloorZero(): void
+    {
+        [$checkIn, $checkOut] = RelativeStayDates::future(68, 3);
+        $mpCancelled = Reservation::create(
+            reservationUid: 'ovf_mp_ledger_1',
+            propertyId: '1606',
+            guestName: 'Ledger Only Guest',
+            guestEmail: 'ledger@example.com',
+            guestPhone: '',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
+            totalPrice: 1000000.0,
+            status: ReservationStatus::CANCELLED,
+            mercadopagoPaymentId: 'pay_mp_ledger_1',
+            paymentStatus: 'approved',
+            source: 'web',
+            refundedAmount: 0.0
+        );
+        $this->persistenceAdapter->save($mpCancelled);
+
+        // 1. Ledger-only partial refund (refunded directly in MP web dashboard)
+        $step1 = $this->engine->adjustCancellationSettlement(
+            'ovf_mp_ledger_1',
+            CancellationSettlementAdjustmentRequest::partialRefund(
+                reason: 'Refunded directly in Mercado Pago dashboard',
+                targetRefundedAmountCop: 300000.0,
+                dispatchGatewayRefund: false
+            )
+        );
+        $this->assertNull($step1->refundReceipt);
+        $this->assertSame(300000.0, $step1->newRefundedAmountCop);
+        $this->assertEmpty($this->paymentGateway->getRefundCalls());
+
+        $refunds = $this->persistenceAdapter->getRefunds();
+        $this->assertCount(1, $refunds);
+        $this->assertSame('admin_adjustment', $refunds[0]['source']);
+        $this->assertNull($refunds[0]['mercadopago_refund_id']);
+        $this->assertSame('pay_mp_ledger_1', $refunds[0]['mercadopago_payment_id']);
+        $this->assertSame(0.0, $this->persistenceAdapter->getVerifiedGatewayRefundedAmount('ovf_mp_ledger_1'));
+
+        // 2. Reject live gateway dispatch when decreasing refund (300,000 -> 100,000)
+        try {
+            $this->engine->adjustCancellationSettlement(
+                'ovf_mp_ledger_1',
+                CancellationSettlementAdjustmentRequest::partialRefund(
+                    reason: 'Cannot live refund downward',
+                    targetRefundedAmountCop: 100000.0,
+                    dispatchGatewayRefund: true
+                )
+            );
+            $this->fail('Expected ReservationValidationException for live dispatch with negative delta');
+        } catch (ReservationValidationException $e) {
+            $this->assertSame('GATEWAY_REFUND_REQUIRES_POSITIVE_DELTA', $e->getErrorCode());
+        }
+
+        // 3. Void allowed because verified gateway floor is $0
+        $step2 = $this->engine->adjustCancellationSettlement(
+            'ovf_mp_ledger_1',
+            CancellationSettlementAdjustmentRequest::void('Payment chargebacked / unsettled')
+        );
+        $this->assertSame('voided', $step2->reservation->paymentStatus);
+        $this->assertSame(0.0, $step2->newRefundedAmountCop);
+        $this->assertSame(-300000.0, $step2->refundDeltaCop);
+        $this->assertEmpty($this->paymentGateway->getRefundCalls());
+    }
+
+    public function testAdjustCancellationSettlementOptInCancellationNoticeAndSuppressionRules(): void
+    {
+        [$checkIn, $checkOut] = RelativeStayDates::future(70, 3);
+
+        // 1. Eligible stay with real email: unchecked by default -> NO event; opted in -> 1 event
+        $eligible = Reservation::create(
+            reservationUid: 'ovf_notice_eligible',
+            propertyId: '1606',
+            guestName: 'Maria Real',
+            guestEmail: 'maria.real@example.com',
+            guestPhone: '',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
+            totalPrice: 1000000.0,
+            status: ReservationStatus::CANCELLED,
+            paymentStatus: 'approved',
+            source: 'web',
+            lang: 'es',
+            refundedAmount: 0.0
+        );
+        $this->persistenceAdapter->save($eligible);
+
+        $noOptIn = $this->engine->adjustCancellationSettlement(
+            'ovf_notice_eligible',
+            CancellationSettlementAdjustmentRequest::partialRefund(
+                reason: 'Internal adjustment without email',
+                targetRefundedAmountCop: 250000.0,
+                sendCancellationEmail: false
+            )
+        );
+        $this->assertFalse($noOptIn->emailSent);
+        $this->assertEmpty($this->eventPublisherAdapter->getSettlementAdjustedEvents());
+
+        $optedIn = $this->engine->adjustCancellationSettlement(
+            'ovf_notice_eligible',
+            CancellationSettlementAdjustmentRequest::fullRefund(
+                reason: 'Full goodwill refund with guest notice',
+                actor: ActorContext::admin(1, '127.0.0.1', 'PHPUnit'),
+                sendCancellationEmail: true
+            )
+        );
+        $this->assertTrue($optedIn->emailSent);
+        $events = $this->eventPublisherAdapter->getSettlementAdjustedEvents();
+        $this->assertCount(1, $events);
+        $this->assertSame('ovf_notice_eligible', $events[0]->reservation->reservationUid);
+        $this->assertSame(1000000.0, $events[0]->adjustmentResult->newRefundedAmountCop);
+        $this->assertSame(0.0, $events[0]->adjustmentResult->newPolicyRetentionCop);
+        $this->eventPublisherAdapter->clear();
+
+        // 2. Void mode suppresses email even when sendCancellationEmail = true
+        $voidSuppressed = $this->engine->adjustCancellationSettlement(
+            'ovf_notice_eligible',
+            CancellationSettlementAdjustmentRequest::create(
+                targetMode: CancellationSettlementMode::VOID,
+                reason: 'Voiding suppresses notice',
+                sendCancellationEmail: true
+            )
+        );
+        $this->assertFalse($voidSuppressed->emailSent);
+        $this->assertEmpty($this->eventPublisherAdapter->getSettlementAdjustedEvents());
+
+        // 3. PII-redacted stay suppresses email even when sendCancellationEmail = true
+        $redacted = Reservation::create(
+            reservationUid: 'ovf_notice_redacted',
+            propertyId: '1606',
+            guestName: 'Redacted Guest',
+            guestEmail: 'redacted@oceanviewflats.local',
+            guestPhone: '',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
+            totalPrice: 800000.0,
+            status: ReservationStatus::CANCELLED,
+            paymentStatus: 'approved',
+            source: 'cash',
+            refundedAmount: 0.0,
+            piiRedactedAt: new DateTimeImmutable('2026-01-15 12:00:00', $this->tz)
+        );
+        $this->persistenceAdapter->save($redacted);
+
+        $redactedResult = $this->engine->adjustCancellationSettlement(
+            'ovf_notice_redacted',
+            CancellationSettlementAdjustmentRequest::fullRefund(
+                reason: 'Redacted stay refund',
+                sendCancellationEmail: true
+            )
+        );
+        $this->assertFalse($redactedResult->emailSent);
+        $this->assertEmpty($this->eventPublisherAdapter->getSettlementAdjustedEvents());
+
+        // 4. Placeholder / external email addresses suppress email even when sendCancellationEmail = true
+        foreach ([
+            'res-abnb-ph1' => 'airbnb-123@guest.oceanviewflats.com',
+            'res-abnb-ph2' => 'masked-guest@guest.airbnb.com',
+            'res-man-ph3' => 'guest@example.com',
+        ] as $uid => $placeholderEmail) {
+            $this->persistenceAdapter->save(Reservation::create(
+                reservationUid: $uid,
+                propertyId: '1707',
+                guestName: 'Placeholder Guest',
+                guestEmail: $placeholderEmail,
+                guestPhone: '',
+                checkIn: $checkIn,
+                checkOut: $checkOut,
+                totalPrice: 900000.0,
+                status: ReservationStatus::CANCELLED,
+                paymentStatus: 'approved',
+                source: 'airbnb',
+                refundedAmount: 0.0
+            ));
+
+            $res = $this->engine->adjustCancellationSettlement(
+                $uid,
+                CancellationSettlementAdjustmentRequest::fullRefund(
+                    reason: 'Placeholder email suppression test',
+                    sendCancellationEmail: true
+                )
+            );
+            $this->assertFalse($res->emailSent, 'Expected email suppression for ' . $placeholderEmail);
+        }
+        $this->assertEmpty($this->eventPublisherAdapter->getSettlementAdjustedEvents());
     }
 }
