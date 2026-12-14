@@ -18,6 +18,7 @@ use OceanViewFlats\Domain\Payment\WebhookSettlementResult;
 use OceanViewFlats\Domain\Quote\Quote;
 use OceanViewFlats\Domain\Quote\QuoteEngine;
 use OceanViewFlats\Domain\Quote\QuoteEngineInterface;
+use OceanViewFlats\Domain\Reservation\Event\CancellationSettlementAdjustedEvent;
 use OceanViewFlats\Domain\Reservation\Event\DirectHoldCreatedEvent;
 use OceanViewFlats\Domain\Reservation\Event\PendingPaymentCreatedEvent;
 use OceanViewFlats\Domain\Reservation\Event\ReservationCancelledEvent;
@@ -1538,27 +1539,13 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
             );
         }
 
-        // Fail-closed guard for Mercado Pago payment-ID-backed stays until gateway guardrails land (#391).
         $mpPaymentId = trim((string) ($reservation->mercadopagoPaymentId ?? ''));
-        if ($mpPaymentId !== '') {
-            throw new InvalidReservationStateException(
-                reservationUid: $reservationUid,
-                currentStatus: $reservation->status->value,
-                attemptedTransition: 'adjust_cancellation_settlement',
-                message: 'Cancellation settlement adjustment is not yet supported for Mercado Pago payment-backed reservations.'
-            );
-        }
+        $isOnlinePayment = $mpPaymentId !== '';
 
-        if ($request->dispatchGatewayRefund) {
-            throw ReservationValidationException::withViolations(
-                ['Live gateway refund dispatch requires a Mercado Pago payment ID.'],
-                'GATEWAY_REFUND_REQUIRES_PAYMENT_ID'
-            );
-        }
-
-        // 2. Current Financial Snapshot
+        // 2. Current Financial Snapshot & Verified Mercado Pago Gateway Refund Floor (ADR 0011)
         $totalPrice = round(max(0.0, $reservation->totalPrice), 2);
         $currentRefunded = round(max(0.0, $reservation->refundedAmount), 2);
+        $verifiedGatewayRefunded = $this->persistencePort->getVerifiedGatewayRefundedAmount($reservationUid);
         $currentPaymentStatusRaw = $reservation->paymentStatus;
         $currentPaymentStatusNorm = strtolower(trim((string) ($currentPaymentStatusRaw ?? '')));
         $wasSettled = in_array($currentPaymentStatusNorm, ['approved', 'partially_refunded', 'refunded'], true)
@@ -1573,6 +1560,15 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
                 throw ReservationValidationException::withViolations(
                     ['Monetary refund and retention modes are not allowed on $0 reservations. Only voiding an erroneous approved status is permitted.'],
                     'ZERO_PRICE_MONETARY_ADJUSTMENT_DISALLOWED'
+                );
+            }
+            if ($verifiedGatewayRefunded > 0.0) {
+                throw ReservationValidationException::withViolations(
+                    [sprintf(
+                        'Cannot mark reservation as Void because $%s COP has already been refunded via verified Mercado Pago Gateway Refunds.',
+                        number_format($verifiedGatewayRefunded, 0, '.', ',')
+                    )],
+                    'VOID_DISALLOWED_WITH_VERIFIED_GATEWAY_REFUND'
                 );
             }
             if ($currentPaymentStatusNorm === 'voided' && $currentRefunded < 0.005) {
@@ -1632,7 +1628,29 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
                 break;
         }
 
-        // 4. No-Op Rejection
+        // 4. Verified Mercado Pago Gateway Refund Floor Enforcement
+        if ($request->targetMode->isVoid() && $verifiedGatewayRefunded > 0.0) {
+            throw ReservationValidationException::withViolations(
+                [sprintf(
+                    'Cannot mark reservation as Void because $%s COP has already been refunded via verified Mercado Pago Gateway Refunds.',
+                    number_format($verifiedGatewayRefunded, 0, '.', ',')
+                )],
+                'VOID_DISALLOWED_WITH_VERIFIED_GATEWAY_REFUND'
+            );
+        }
+
+        if ($verifiedGatewayRefunded - $targetRefundedAmount >= 0.005) {
+            throw ReservationValidationException::withViolations(
+                [sprintf(
+                    'Target refunded amount ($%s COP) cannot be less than verified Mercado Pago Gateway Refunds ($%s COP).',
+                    number_format($targetRefundedAmount, 0, '.', ','),
+                    number_format($verifiedGatewayRefunded, 0, '.', ',')
+                )],
+                'BELOW_VERIFIED_GATEWAY_REFUND_FLOOR'
+            );
+        }
+
+        // 5. No-Op Rejection
         if ($currentPaymentStatusNorm === $targetPaymentStatus && abs($targetRefundedAmount - $currentRefunded) < 0.005) {
             throw ReservationValidationException::withViolations(
                 ['No settlement changes detected: the selected settlement matches the current reservation state.'],
@@ -1642,7 +1660,41 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
 
         $refundDelta = round($targetRefundedAmount - $currentRefunded, 2);
 
-        // 5. Atomic Local Persistence, Append-Only Refund Ledger, Note, and Audit Log
+        // 6. Pre-Transaction Live Incremental Gateway Refund Dispatch (CRITICAL INVARIANT per ADR 0011)
+        // Dispatches remote HTTP call strictly BEFORE opening database transaction to prevent row lock contention.
+        $receipt = null;
+        $mpRefundId = null;
+        if ($request->dispatchGatewayRefund) {
+            if (!$isOnlinePayment) {
+                throw ReservationValidationException::withViolations(
+                    ['Live gateway refund dispatch requires a Mercado Pago payment ID.'],
+                    'GATEWAY_REFUND_REQUIRES_PAYMENT_ID'
+                );
+            }
+            if ($refundDelta < 0.005) {
+                throw ReservationValidationException::withViolations(
+                    ['Live gateway refund dispatch is only permitted when increasing the refunded amount.'],
+                    'GATEWAY_REFUND_REQUIRES_POSITIVE_DELTA'
+                );
+            }
+
+            $idempotencyKey = ($request->idempotencyKey !== null && trim($request->idempotencyKey) !== '')
+                ? trim($request->idempotencyKey)
+                : sprintf('ref_adj_%s_%d', $reservationUid, (int) round($targetRefundedAmount));
+
+            $receipt = $this->paymentGateway->issueRefund($mpPaymentId, $refundDelta, $idempotencyKey);
+            $mpRefundId = $receipt->refundId;
+        }
+
+        // 7. Guest Cancellation Notice Opt-In & Suppression Rules (Law 1581 PII, placeholder/external email, void)
+        $isEmailSuppressedByReservation = $reservation->isPiiRedacted()
+            || Reservation::isPlaceholderEmail($reservation->guestEmail)
+            || filter_var(trim($reservation->guestEmail), FILTER_VALIDATE_EMAIL) === false;
+        $effectiveSendEmail = $request->sendCancellationEmail
+            && !$request->targetMode->isVoid()
+            && !$isEmailSuppressedByReservation;
+
+        // 8. Atomic Local Persistence, Append-Only Refund Ledger, Note, and Audit Log
         $tz = new DateTimeZone('America/Bogota');
         $now = new DateTimeImmutable('now', $tz);
 
@@ -1652,6 +1704,10 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
             $reservationUid,
             $reason,
             $request,
+            $isOnlinePayment,
+            $mpPaymentId,
+            $mpRefundId,
+            $verifiedGatewayRefunded,
             $currentPaymentStatusNorm,
             $currentRefunded,
             $previousPolicyRetention,
@@ -1659,11 +1715,15 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
             $targetRefundedAmount,
             $newPolicyRetention,
             $refundDelta,
+            $effectiveSendEmail,
             $now
         ): array {
             $dateStr = $now->format('Y-m-d H:i');
+            $gatewaySuffix = $mpRefundId !== null && trim($mpRefundId) !== ''
+                ? sprintf(' | Gateway Refund: %s', $mpRefundId)
+                : '';
             $adjustmentNote = sprintf(
-                '[Settlement Adjusted %s] %s (Mode: %s | Payment Status: %s -> %s | Refunded: COP %s -> COP %s | Policy Retention: COP %s -> COP %s)',
+                '[Settlement Adjusted %s] %s (Mode: %s | Payment Status: %s -> %s | Refunded: COP %s -> COP %s | Policy Retention: COP %s -> COP %s%s)',
                 $dateStr,
                 $reason,
                 $request->targetMode->value,
@@ -1672,7 +1732,8 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
                 number_format($currentRefunded, 2, '.', ''),
                 number_format($targetRefundedAmount, 2, '.', ''),
                 number_format($previousPolicyRetention, 2, '.', ''),
-                number_format($newPolicyRetention, 2, '.', '')
+                number_format($newPolicyRetention, 2, '.', ''),
+                $gatewaySuffix
             );
 
             $existingNotes = $reservation->notes !== null ? trim($reservation->notes) : '';
@@ -1690,16 +1751,23 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
             // Strictly append-only refund ledger (positive approved rows, negative reversed rows, no row on zero delta).
             if (abs($refundDelta) >= 0.005) {
                 $ledgerStatus = $refundDelta > 0.0 ? 'approved' : 'reversed';
-                $this->persistencePort->recordRefund([
-                    'reservation_uid' => $reservationUid,
-                    'mercadopago_refund_id' => null,
-                    'mercadopago_payment_id' => 'offline',
-                    'amount' => $refundDelta,
-                    'status' => $ledgerStatus,
-                    'reason' => $reason,
-                    'source' => 'admin_adjustment',
-                    'admin_user_id' => $request->actor?->adminUserId,
-                ]);
+                $ledgerSource = $request->dispatchGatewayRefund ? 'admin_pms' : 'admin_adjustment';
+                $alreadyRecorded = $mpRefundId !== null
+                    && trim($mpRefundId) !== ''
+                    && $this->persistencePort->hasRefund($reservationUid, $mpRefundId);
+
+                if (!$alreadyRecorded) {
+                    $this->persistencePort->recordRefund([
+                        'reservation_uid' => $reservationUid,
+                        'mercadopago_refund_id' => $mpRefundId,
+                        'mercadopago_payment_id' => $isOnlinePayment ? $mpPaymentId : 'offline',
+                        'amount' => $refundDelta,
+                        'status' => $ledgerStatus,
+                        'reason' => $reason,
+                        'source' => $ledgerSource,
+                        'admin_user_id' => $request->actor?->adminUserId,
+                    ]);
+                }
             }
 
             $auditLogId = $this->auditPort->record(
@@ -1720,8 +1788,10 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
                     'refund_delta' => $refundDelta,
                     'settlement_mode' => $request->targetMode->value,
                     'reason' => $reason,
-                    'dispatch_gateway_refund' => false,
-                    'mercadopago_refund_id' => null,
+                    'dispatch_gateway_refund' => $request->dispatchGatewayRefund,
+                    'mercadopago_refund_id' => $mpRefundId,
+                    'verified_gateway_floor' => $verifiedGatewayRefunded,
+                    'send_cancellation_email' => $effectiveSendEmail,
                 ],
                 actor: $request->actor
             );
@@ -1731,15 +1801,28 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
 
         [$savedReservation, $auditLogId] = $transactionResult;
 
-        return new CancellationSettlementAdjustmentResult(
+        $adjustmentResult = new CancellationSettlementAdjustmentResult(
             reservation: $savedReservation,
-            refundReceipt: null,
+            refundReceipt: $receipt,
             refundDeltaCop: $refundDelta,
             newRefundedAmountCop: $targetRefundedAmount,
             newPolicyRetentionCop: $newPolicyRetention,
-            emailSent: false,
+            emailSent: $effectiveSendEmail,
             auditLogId: $auditLogId
         );
+
+        // 9. Post-Commit Opt-In Guest Cancellation Notice Event Dispatch (no host notification email)
+        if ($effectiveSendEmail) {
+            $this->eventPublisherPort->publishCancellationSettlementAdjusted(
+                new CancellationSettlementAdjustedEvent(
+                    reservation: $savedReservation,
+                    actorContext: $request->actor ?? ActorContext::system(),
+                    adjustmentResult: $adjustmentResult
+                )
+            );
+        }
+
+        return $adjustmentResult;
     }
 
     private function validateDates(string $checkIn, string $checkOut): void

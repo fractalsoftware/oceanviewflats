@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Infrastructure\Reservation\InMemory;
 
+use OceanViewFlats\Domain\Reservation\Event\CancellationSettlementAdjustedEvent;
 use OceanViewFlats\Domain\Reservation\Event\DirectHoldCreatedEvent;
 use OceanViewFlats\Domain\Reservation\Event\PendingPaymentCreatedEvent;
 use OceanViewFlats\Domain\Reservation\Event\ReservationCancelledEvent;
@@ -24,6 +25,11 @@ class InMemoryLifecycleEventPublisherAdapter implements LifecycleEventPublisherP
      * @var list<ReservationCancelledEvent>
      */
     private array $cancelledEvents = [];
+
+    /**
+     * @var list<CancellationSettlementAdjustedEvent>
+     */
+    private array $settlementAdjustedEvents = [];
 
     /**
      * @var list<DirectHoldCreatedEvent>
@@ -49,6 +55,14 @@ class InMemoryLifecycleEventPublisherAdapter implements LifecycleEventPublisherP
     public function publishCancelled(ReservationCancelledEvent $event): void
     {
         $this->cancelledEvents[] = $event;
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function publishCancellationSettlementAdjusted(CancellationSettlementAdjustedEvent $event): void
+    {
+        $this->settlementAdjustedEvents[] = $event;
     }
 
     /**
@@ -81,6 +95,14 @@ class InMemoryLifecycleEventPublisherAdapter implements LifecycleEventPublisherP
     public function getCancelledEvents(): array
     {
         return $this->cancelledEvents;
+    }
+
+    /**
+     * @return list<CancellationSettlementAdjustedEvent>
+     */
+    public function getSettlementAdjustedEvents(): array
+    {
+        return $this->settlementAdjustedEvents;
     }
 
     /**
@@ -119,6 +141,16 @@ class InMemoryLifecycleEventPublisherAdapter implements LifecycleEventPublisherP
         return false;
     }
 
+    public function hasSettlementAdjusted(string $reservationUid): bool
+    {
+        foreach ($this->settlementAdjustedEvents as $event) {
+            if ($event->reservation->reservationUid === $reservationUid) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public function hasHoldCreated(string $reservationUid): bool
     {
         foreach ($this->holdCreatedEvents as $event) {
@@ -143,6 +175,7 @@ class InMemoryLifecycleEventPublisherAdapter implements LifecycleEventPublisherP
     {
         $this->confirmedEvents = [];
         $this->cancelledEvents = [];
+        $this->settlementAdjustedEvents = [];
         $this->holdCreatedEvents = [];
         $this->pendingPaymentEvents = [];
     }

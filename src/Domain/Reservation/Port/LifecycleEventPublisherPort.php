@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Domain\Reservation\Port;
 
+use OceanViewFlats\Domain\Reservation\Event\CancellationSettlementAdjustedEvent;
 use OceanViewFlats\Domain\Reservation\Event\DirectHoldCreatedEvent;
 use OceanViewFlats\Domain\Reservation\Event\PendingPaymentCreatedEvent;
 use OceanViewFlats\Domain\Reservation\Event\ReservationCancelledEvent;
@@ -23,6 +24,12 @@ interface LifecycleEventPublisherPort
      * Publishes a reservation cancelled domain event.
      */
     public function publishCancelled(ReservationCancelledEvent $event): void;
+
+    /**
+     * Publishes a post-commit cancellation settlement adjustment event
+     * for optional localized guest Cancellation Notice dispatch.
+     */
+    public function publishCancellationSettlementAdjusted(CancellationSettlementAdjustedEvent $event): void;
 
     /**
      * Publishes a direct hold created domain event (step 1 checkout hold receipt).
