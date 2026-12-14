@@ -87,24 +87,4 @@ final class CancellationSettlementAdjustmentRequest
             sendCancellationEmail: false
         );
     }
-
-    public static function create(
-        CancellationSettlementMode $targetMode,
-        string $reason,
-        ?float $targetRefundedAmountCop = null,
-        bool $dispatchGatewayRefund = false,
-        ?string $idempotencyKey = null,
-        ?ActorContext $actor = null,
-        bool $sendCancellationEmail = false
-    ): self {
-        return new self(
-            targetMode: $targetMode,
-            reason: $reason,
-            targetRefundedAmountCop: $targetRefundedAmountCop,
-            dispatchGatewayRefund: $dispatchGatewayRefund,
-            idempotencyKey: $idempotencyKey,
-            actor: $actor,
-            sendCancellationEmail: $sendCancellationEmail
-        );
-    }
 }

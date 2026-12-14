@@ -707,10 +707,15 @@ final class CancellationSettlementAdjustmentTest extends TestCase
         $this->assertStringContainsString('1.200.000', $sentEmails[0]['htmlBody']);
         $this->assertStringContainsString('$ 0 COP', $sentEmails[0]['htmlBody']);
 
-        // Verify audit logs contain both settlement adjustment and cancellation_email_sent with trigger
+        // Verify audit logs contain both settlement adjustment and cancellation_email_sent with masked recipient & trigger
         $emailAudit = $this->queryOne("SELECT payload_after FROM admin_audit_logs WHERE entity_id = 'res-mp-canc-1' AND action = 'cancellation_email_sent'");
         $this->assertIsArray($emailAudit);
-        $this->assertStringContainsString('cancellation_settlement_adjustment', (string) $emailAudit['payload_after']);
+        $emailAuditJson = (string) $emailAudit['payload_after'];
+        $this->assertStringContainsString('cancellation_settlement_adjustment', $emailAuditJson);
+        $this->assertStringNotContainsString('laura@example.com', $emailAuditJson);
+        $emailAuditPayload = json_decode($emailAuditJson, true);
+        $this->assertIsArray($emailAuditPayload);
+        $this->assertSame('l****@example.com', $emailAuditPayload['recipient'] ?? null);
     }
 
     public function testMercadoPagoLiveGatewayFailureReturns422ModalAndLeavesDatabaseUnmutated(): void
@@ -872,5 +877,47 @@ final class CancellationSettlementAdjustmentTest extends TestCase
 
         // Zero emails must have been dispatched across all three suppressed cases
         $this->assertSame(0, $this->emailSender->count());
+    }
+
+    public function testFullyGatewayRefundedStayRendersCleanReadOnlyModalWithoutInvalidPartialRange(): void
+    {
+        $session = $this->makeSession('admin', 1);
+
+        // Seed 100% verified Mercado Pago gateway refund on res-mp-canc-1 (total_price = 1,200,000)
+        $this->pdo->exec("UPDATE reservations SET refunded_amount = 1200000.00, payment_status = 'refunded' WHERE reservation_uid = 'res-mp-canc-1'");
+        $this->pdo->exec("
+            INSERT INTO reservation_refunds (reservation_uid, mercadopago_refund_id, mercadopago_payment_id, amount, status, reason, source, admin_user_id)
+            VALUES ('res-mp-canc-1', 'mp-full-1200', 'pay-mp-998877', 1200000.00, 'approved', 'Full MP gateway refund', 'admin_pms', 1)
+        ");
+
+        $modalResp = $this->app->handle(
+            new Request('GET', '/reservations/res-mp-canc-1/adjust-settlement', server: ['HTTP_HX_REQUEST' => 'true']),
+            $session
+        );
+        $this->assertSame(200, $modalResp->getStatusCode());
+        $html = $modalResp->getBody();
+
+        // Clear read-only notice explaining 100% Quote has been refunded via Mercado Pago
+        $this->assertStringContainsString('id="adjust-fully-gateway-refunded-notice"', $html);
+        $this->assertStringContainsString('100% of Quote Already Refunded via Mercado Pago', $html);
+
+        // Must NOT render an impossible min > max partial-refund input
+        $this->assertStringNotContainsString('id="adjust-partial-refund-amount"', $html);
+        $this->assertStringNotContainsString('Must be between $1,200,000 and $1,199,999', $html);
+
+        // All settlement mode radios must be disabled and none selected as an invalid default
+        foreach (['full_refund', 'partial_refund', 'policy_retention', 'void'] as $mode) {
+            $this->assertSame(
+                1,
+                preg_match('/<input[^>]*name="settlement_mode"[^>]*value="' . preg_quote($mode, '/') . '"[^>]*>/s', $html, $match),
+                "Expected radio input for mode {$mode}"
+            );
+            $this->assertMatchesRegularExpression('/\sdisabled(?=[\s>\/])/', $match[0] ?? '', "Expected {$mode} radio to be disabled");
+            $this->assertDoesNotMatchRegularExpression('/\schecked(?=[\s>\/])/', $match[0] ?? '', "Expected {$mode} radio NOT to be checked");
+        }
+
+        // Submit button must be disabled cleanly
+        $this->assertSame(1, preg_match('/<button[^>]*id="adjust-settlement-submit"[^>]*>/s', $html, $submitMatch));
+        $this->assertMatchesRegularExpression('/\sdisabled(?=[\s>\/])/', $submitMatch[0] ?? '');
     }
 }

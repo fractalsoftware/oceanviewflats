@@ -1485,7 +1485,8 @@ final class ReservationControllerTest extends TestCase
         $this->assertStringNotContainsString('oninput=', $mpBody);
         $this->assertStringNotContainsString('onchange=', $mpBody);
 
-        // 2. Non-gateway reservation (res-3): renders Void option ($0 Retained) alongside Full, Partial, and Policy Retention
+        // 2. Settled non-gateway reservation (res-3): renders Void option ($0 Retained) alongside Full, Partial, and Policy Retention
+        $this->pdo->exec("UPDATE reservations SET payment_status = 'approved' WHERE reservation_uid = 'res-3'");
         $offlineResponse = $app->handle(
             new Request('GET', '/reservations/res-3/cancel-modal', server: ['HTTP_HX_REQUEST' => 'true']),
             $this->session
@@ -1494,9 +1495,45 @@ final class ReservationControllerTest extends TestCase
         $offlineBody = $offlineResponse->getBody();
         $this->assertStringContainsString('value="void"', $offlineBody);
         $this->assertStringContainsString('No Payment Collected / Void ($0 Retained)', $offlineBody);
+        $this->assertStringContainsString('unpaid Manual Reservation', $offlineBody);
+        $this->assertStringNotContainsString('unpaid manual booking', $offlineBody);
         $this->assertStringContainsString('$1,800,000 COP Gross Revenue', $offlineBody);
         $this->assertSame(4, substr_count($offlineBody, 'data-action="cancel-refund-type"'));
         $this->assertStringContainsString('data-action="cancel-partial-amount"', $offlineBody);
+
+        // 3. Unsettled pending_payment reservation (res-2): accurately shows $0 COP Gross Revenue instead of overstating totalPrice
+        $pendingResponse = $app->handle(
+            new Request('GET', '/reservations/res-2/cancel-modal', server: ['HTTP_HX_REQUEST' => 'true']),
+            $this->session
+        );
+        $this->assertSame(200, $pendingResponse->getStatusCode());
+        $pendingBody = $pendingResponse->getBody();
+        $this->assertStringContainsString('$0 COP Gross Revenue', $pendingBody);
+        $this->assertStringNotContainsString('$1,500,000 COP Gross Revenue', $pendingBody);
+        $this->assertStringContainsString('No payment has been collected yet', $pendingBody);
+
+        // Cancelling unsettled pending_payment stay with refund_type=none records $0 policy_retention in audit log
+        $pendingCancelResp = $app->handle(
+            new Request(
+                'POST',
+                '/reservations/res-2/cancel',
+                post: [
+                    'csrf_token' => 'test-csrf-token-xyz',
+                    'reason' => 'Unpaid hold abandoned by guest',
+                    'refund_type' => 'none',
+                ],
+                server: ['HTTP_HX_REQUEST' => 'true']
+            ),
+            $this->session
+        );
+        $this->assertSame(200, $pendingCancelResp->getStatusCode());
+        $pendingAuditStmt = $this->pdo->prepare('SELECT payload_after FROM admin_audit_logs WHERE entity_id = :uid AND action = :action ORDER BY id DESC LIMIT 1');
+        $pendingAuditStmt->execute(['uid' => 'res-2', 'action' => 'reservation_cancelled']);
+        $pendingAuditRaw = $pendingAuditStmt->fetchColumn();
+        $this->assertIsString($pendingAuditRaw);
+        $pendingAuditPayload = json_decode($pendingAuditRaw, true);
+        $this->assertIsArray($pendingAuditPayload);
+        $this->assertEquals(0.0, (float) $pendingAuditPayload['policy_retention']);
 
         // Verify delegated partial preview handler in admin.js
         $adminJs = (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/admin.js');

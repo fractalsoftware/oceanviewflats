@@ -711,11 +711,7 @@ final class FinancialReportEngine implements FinancialReportEngineInterface
         }
 
         if ($reservation->status->isCancelled() && $channelGroup !== BookingSourceGroup::OWNER_STAY) {
-            $paymentStatusNorm = strtolower(trim((string) ($reservation->paymentStatus ?? '')));
-            $isSettled = in_array($paymentStatusNorm, ['approved', 'partially_refunded', 'refunded'], true)
-                || $reservation->refundedAmount > 0.0;
-
-            if ($isSettled) {
+            if ($reservation->isFinanciallySettled()) {
                 return new StayWindowAttribution(
                     disposition: StayWindowDisposition::CANCELLED_SETTLED,
                     channelGroup: $channelGroup,

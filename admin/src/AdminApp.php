@@ -279,8 +279,7 @@ final class AdminApp
             lifecycleEngine: $lifecycleEngine,
             bookingFulfillment: $bookingFulfillment,
             alertDismissalRepo: $dismissalRepo,
-            piiRedactionService: $piiRedactionService,
-            persistencePort: $persistencePort
+            piiRedactionService: $piiRedactionService
         );
 
         // 6. Rates Repository & Controller

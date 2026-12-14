@@ -5,17 +5,15 @@
  * @var \OceanViewFlats\Domain\Finance\FinancialReportSlice $slice
  * @var array<string, string> $filters
  * @var array<string, string>|null $activeQueryParams
- * @var string|null $currentUserRole
+ * @var bool|null $canAdjustSettlement
  * @var string $unpricedAirbnbBannerHtml
  * @var string $channelNoticeBannerHtml
  */
 
-use OceanViewFlats\Admin\Auth\AdminRole;
 use OceanViewFlats\Admin\Views\FinancialCurrencyFormatter;
 
 $activeQueryParams = $activeQueryParams ?? [];
-$currentUserRole = (string) ($currentUserRole ?? AdminRole::VIEWER->value);
-$canAdjustSettlement = in_array($currentUserRole, ['admin', 'superadmin'], true);
+$canAdjustSettlement = (bool) ($canAdjustSettlement ?? false);
 $sourceFilter = (string) ($filters['source'] ?? 'all');
 $searchFilter = trim((string) ($filters['search'] ?? ''));
 $hasActiveLedgerFilter = ($sourceFilter !== 'all' || $searchFilter !== '');

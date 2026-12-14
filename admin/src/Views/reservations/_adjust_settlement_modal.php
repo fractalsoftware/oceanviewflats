@@ -1,12 +1,6 @@
 <?php
 /**
- * @var array<string, mixed> $reservation
- * @var float $currentPolicyRetention
- * @var bool $isZeroPrice
- * @var bool $isMercadoPagoBacked
- * @var float $verifiedGatewayRefunded
- * @var bool $isPiiRedacted
- * @var bool $hasPlaceholderEmail
+ * @var \OceanViewFlats\Domain\Reservation\CancellationSettlementAdjustmentPreview $preview
  * @var string $returnContext
  * @var string|null $returnQuery
  * @var string|null $errorMessage
@@ -14,38 +8,56 @@
  * @var string $csrfToken
  */
 
-$uid = (string) ($reservation['reservation_uid'] ?? '');
+$reservation = $preview->reservation;
+$uid = $reservation->reservationUid;
 $returnQueryValue = isset($returnQuery) ? (string) $returnQuery : '';
-$propertyId = (string) ($reservation['property_id'] ?? '');
-$guestName = (string) ($reservation['guest_name'] ?? '');
-$guestEmail = (string) ($reservation['guest_email'] ?? '');
-$checkIn = (string) ($reservation['check_in'] ?? '');
-$checkOut = (string) ($reservation['check_out'] ?? '');
-$source = (string) ($reservation['source'] ?? 'web');
-$mpPaymentId = trim((string) ($reservation['mercadopago_payment_id'] ?? ''));
-$totalPrice = round(max(0.0, (float) ($reservation['total_price'] ?? 0.0)), 2);
-$currentRefunded = round(max(0.0, (float) ($reservation['refunded_amount'] ?? 0.0)), 2);
-$verifiedGatewayRefunded = round(max(0.0, $verifiedGatewayRefunded), 2);
-$paymentStatus = (string) ($reservation['payment_status'] ?? '');
-$paymentStatusNorm = strtolower(trim($paymentStatus));
+$propertyId = $reservation->propertyId;
+$guestName = $reservation->guestName;
+$guestEmail = $reservation->guestEmail;
+$checkIn = $reservation->checkIn;
+$checkOut = $reservation->checkOut;
+$source = $reservation->source;
+$mpPaymentId = trim((string) ($reservation->mercadopagoPaymentId ?? ''));
+$totalPrice = $preview->totalPriceCop;
+$currentRefunded = $preview->currentRefundedCop;
+$currentPolicyRetention = $preview->currentPolicyRetentionCop;
+$isZeroPrice = $preview->isZeroPrice;
+$isMercadoPagoBacked = $preview->isMercadoPagoBacked;
+$verifiedGatewayRefunded = $preview->verifiedGatewayRefundedCop;
+$isPiiRedacted = $preview->isPiiRedacted;
+$hasPlaceholderEmail = $preview->hasExternalOrPlaceholderEmail;
+$canPartialRefund = $preview->canPartialRefund;
+$minPartialCop = $preview->minPartialCop;
+$maxPartialCop = $preview->maxPartialCop;
+$isFullyGatewayRefunded = $preview->isFullyGatewayRefunded;
+$allModesBlockedByGatewayFloor = $preview->allModesBlockedByGatewayFloor;
 
+$paymentStatus = (string) ($reservation->paymentStatus ?? '');
+$paymentStatusNorm = strtolower(trim($paymentStatus));
 $hasVerifiedFloor = $verifiedGatewayRefunded > 0.0;
-$minPartialCop = $hasVerifiedFloor ? max(1, (int) ceil($verifiedGatewayRefunded)) : 1;
-$maxPartialCop = max(1, (int) floor(max(1.0, $totalPrice - 1.0)));
+
+$fullRefundDisabled = $isZeroPrice || $allModesBlockedByGatewayFloor;
+$partialRefundDisabled = !$canPartialRefund || $allModesBlockedByGatewayFloor;
+$policyRetentionDisabled = $isZeroPrice || $hasVerifiedFloor || $allModesBlockedByGatewayFloor;
+$voidDisabled = $hasVerifiedFloor || $allModesBlockedByGatewayFloor;
 
 $defaultMode = match (true) {
+    $allModesBlockedByGatewayFloor => '',
     $isZeroPrice => 'void',
-    $paymentStatusNorm === 'refunded' => $hasVerifiedFloor ? 'partial_refund' : 'policy_retention',
+    $paymentStatusNorm === 'refunded' => $canPartialRefund ? 'partial_refund' : ($hasVerifiedFloor ? '' : 'policy_retention'),
     $paymentStatusNorm === 'voided' => 'policy_retention',
     default => 'full_refund',
 };
 
-$selectedMode = (string) ($oldInput['settlement_mode'] ?? $defaultMode);
+$selectedMode = $allModesBlockedByGatewayFloor
+    ? ''
+    : (string) ($oldInput['settlement_mode'] ?? $defaultMode);
+
 $defaultPartial = $currentRefunded > 0.0 && $currentRefunded < $totalPrice
     ? $currentRefunded
     : ($totalPrice > 1.0 ? floor($totalPrice / 2) : 0.0);
-if ($hasVerifiedFloor && $defaultPartial < $verifiedGatewayRefunded && $verifiedGatewayRefunded < $totalPrice) {
-    $defaultPartial = $verifiedGatewayRefunded;
+if ($canPartialRefund) {
+    $defaultPartial = max((float) $minPartialCop, min((float) $maxPartialCop, $defaultPartial));
 }
 $inputPartialRaw = isset($oldInput['target_refunded_amount']) && trim((string) $oldInput['target_refunded_amount']) !== ''
     ? (string) $oldInput['target_refunded_amount']
@@ -63,16 +75,13 @@ $initialTargetRefunded = match ($selectedMode) {
     default => 0.0,
 };
 $initialDelta = round($initialTargetRefunded - $currentRefunded, 2);
-$canLiveGatewayRefund = $isMercadoPagoBacked && $initialDelta >= 0.005;
+$canLiveGatewayRefund = !$allModesBlockedByGatewayFloor && $isMercadoPagoBacked && $initialDelta >= 0.005;
 $dispatchGatewaySelected = $canLiveGatewayRefund && (($oldInput['dispatch_gateway_refund'] ?? '0') === '1');
 
-$emailPermanentlyDisabled = $isPiiRedacted || $hasPlaceholderEmail;
+$emailPermanentlyDisabled = !$preview->emailNotificationAllowed || $allModesBlockedByGatewayFloor;
 $isVoidSelected = $selectedMode === 'void';
 $emailCheckboxDisabled = $emailPermanentlyDisabled || $isVoidSelected;
 $sendCancellationEmailChecked = !$emailCheckboxDisabled && (($oldInput['send_cancellation_email'] ?? '0') === '1');
-
-$policyRetentionDisabled = $isZeroPrice || $hasVerifiedFloor;
-$voidDisabled = $hasVerifiedFloor;
 
 $formatDeltaLabel = static function (float $delta): string {
     if (abs($delta) < 0.005) {
@@ -185,7 +194,19 @@ $formatDeltaLabel = static function (float $delta): string {
                     <?php endif; ?>
                 </div>
 
-                <?php if ($isZeroPrice): ?>
+                <?php if ($allModesBlockedByGatewayFloor): ?>
+                    <div id="adjust-fully-gateway-refunded-notice" class="p-3.5 bg-indigo-50 border border-indigo-200 rounded-xl text-xs text-indigo-900 flex items-start space-x-2">
+                        <svg class="w-4 h-4 text-indigo-600 mt-0.5 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
+                            <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd"></path>
+                        </svg>
+                        <div>
+                            <span class="font-bold block">100% of Quote Already Refunded via Mercado Pago</span>
+                            <p class="mt-0.5 text-[11px] text-indigo-800">
+                                Verified Mercado Pago Gateway Refunds cover 100% of the Quote ($<?= number_format($verifiedGatewayRefunded, 0, '.', ',') ?> COP). Because verified gateway refunds establish an immutable floor, no further settlement adjustment is available.
+                            </p>
+                        </div>
+                    </div>
+                <?php elseif ($isZeroPrice): ?>
                     <div class="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800">
                         <span class="font-bold block">Zero-Price Reservation Guard</span>
                         <p class="mt-0.5 text-[11px] text-amber-700">
@@ -201,12 +222,12 @@ $formatDeltaLabel = static function (float $delta): string {
                     </label>
                     <div class="space-y-2 text-xs">
                         <!-- 1. Full Refund -->
-                        <label class="flex items-start p-3 border border-gray-200 rounded-xl hover:bg-gray-50 cursor-pointer transition <?= $isZeroPrice ? 'opacity-50 cursor-not-allowed' : '' ?>">
+                        <label class="flex items-start p-3 border border-gray-200 rounded-xl hover:bg-gray-50 cursor-pointer transition <?= $fullRefundDisabled ? 'opacity-50 cursor-not-allowed' : '' ?>">
                             <input type="radio"
                                    name="settlement_mode"
                                    value="full_refund"
-                                   <?= $selectedMode === 'full_refund' ? 'checked' : '' ?>
-                                   <?= $isZeroPrice ? 'disabled' : '' ?>
+                                   <?= $selectedMode === 'full_refund' && !$fullRefundDisabled ? 'checked' : '' ?>
+                                   <?= $fullRefundDisabled ? 'disabled' : '' ?>
                                    data-action="adjust-settlement-mode"
                                    class="mt-0.5 text-amber-600 focus:ring-amber-500 h-4 w-4 border-gray-300">
                             <div class="ml-3">
@@ -220,12 +241,12 @@ $formatDeltaLabel = static function (float $delta): string {
                         </label>
 
                         <!-- 2. Partial Refund / Partial Policy Retention -->
-                        <label class="flex items-start p-3 border border-gray-200 rounded-xl hover:bg-gray-50 cursor-pointer transition <?= $isZeroPrice ? 'opacity-50 cursor-not-allowed' : '' ?>">
+                        <label class="flex items-start p-3 border border-gray-200 rounded-xl hover:bg-gray-50 cursor-pointer transition <?= $partialRefundDisabled ? 'opacity-50 cursor-not-allowed' : '' ?>">
                             <input type="radio"
                                    name="settlement_mode"
                                    value="partial_refund"
-                                   <?= $selectedMode === 'partial_refund' ? 'checked' : '' ?>
-                                   <?= $isZeroPrice ? 'disabled' : '' ?>
+                                   <?= $selectedMode === 'partial_refund' && !$partialRefundDisabled ? 'checked' : '' ?>
+                                   <?= $partialRefundDisabled ? 'disabled' : '' ?>
                                    data-action="adjust-settlement-mode"
                                    class="mt-0.5 text-amber-600 focus:ring-amber-500 h-4 w-4 border-gray-300">
                             <div class="ml-3 flex-1">
@@ -235,47 +256,54 @@ $formatDeltaLabel = static function (float $delta): string {
                                 <span class="block text-gray-500 text-[11px]">
                                     Set the exact total refunded amount. The remainder is recognized as Policy Retention in Gross Revenue.
                                 </span>
+                                <?php if (!$canPartialRefund && !$isZeroPrice && $hasVerifiedFloor): ?>
+                                    <span class="block text-indigo-700 text-[11px] mt-0.5 font-medium">
+                                        Unavailable: verified Mercado Pago Gateway Refunds ($<?= number_format($verifiedGatewayRefunded, 0, '.', ',') ?> COP) already cover the full Quote.
+                                    </span>
+                                <?php endif; ?>
                             </div>
                         </label>
 
-                        <!-- Partial Amount Input + Live Breakdown -->
-                        <div id="adjust-partial-amount-container" class="ml-7 p-3 bg-indigo-50/40 border border-indigo-100 rounded-xl space-y-2.5 <?= $selectedMode === 'partial_refund' && !$isZeroPrice ? '' : 'hidden' ?>">
-                            <div>
-                                <label for="adjust-partial-refund-amount" class="block text-[11px] font-semibold text-gray-700 mb-1">
-                                    Target Cumulative Refunded Amount (COP) &mdash; Must be between $<?= number_format($minPartialCop, 0, '.', ',') ?> and $<?= number_format($maxPartialCop, 0, '.', ',') ?>
-                                    <?php if ($hasVerifiedFloor): ?>
-                                        <span class="text-indigo-700">(Verified Gateway Floor: $<?= number_format($verifiedGatewayRefunded, 0, '.', ',') ?> COP)</span>
-                                    <?php endif; ?>
-                                </label>
-                                <div class="relative rounded-md shadow-2xs w-52">
-                                    <span class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-gray-400 text-xs">$</span>
-                                    <input type="number"
-                                           id="adjust-partial-refund-amount"
-                                           name="target_refunded_amount"
-                                           min="<?= $minPartialCop ?>"
-                                           max="<?= $maxPartialCop ?>"
-                                           step="any"
-                                           value="<?= htmlspecialchars($inputPartialRaw, ENT_QUOTES, 'UTF-8') ?>"
-                                           data-action="adjust-settlement-partial-input"
-                                           <?= $selectedMode === 'partial_refund' && !$isZeroPrice ? 'required' : 'disabled' ?>
-                                           class="pl-6 pr-3 py-1.5 text-xs border border-gray-300 rounded-lg w-full font-mono focus:ring-1 focus:ring-amber-500 focus:border-amber-500 bg-white">
+                        <?php if ($canPartialRefund && !$allModesBlockedByGatewayFloor): ?>
+                            <!-- Partial Amount Input + Live Breakdown -->
+                            <div id="adjust-partial-amount-container" class="ml-7 p-3 bg-indigo-50/40 border border-indigo-100 rounded-xl space-y-2.5 <?= $selectedMode === 'partial_refund' ? '' : 'hidden' ?>">
+                                <div>
+                                    <label for="adjust-partial-refund-amount" class="block text-[11px] font-semibold text-gray-700 mb-1">
+                                        Target Cumulative Refunded Amount (COP) &mdash; Must be between $<?= number_format($minPartialCop, 0, '.', ',') ?> and $<?= number_format($maxPartialCop, 0, '.', ',') ?>
+                                        <?php if ($hasVerifiedFloor): ?>
+                                            <span class="text-indigo-700">(Verified Gateway Floor: $<?= number_format($verifiedGatewayRefunded, 0, '.', ',') ?> COP)</span>
+                                        <?php endif; ?>
+                                    </label>
+                                    <div class="relative rounded-md shadow-2xs w-52">
+                                        <span class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-gray-400 text-xs">$</span>
+                                        <input type="number"
+                                               id="adjust-partial-refund-amount"
+                                               name="target_refunded_amount"
+                                               min="<?= $minPartialCop ?>"
+                                               max="<?= $maxPartialCop ?>"
+                                               step="any"
+                                               value="<?= htmlspecialchars($inputPartialRaw, ENT_QUOTES, 'UTF-8') ?>"
+                                               data-action="adjust-settlement-partial-input"
+                                               <?= $selectedMode === 'partial_refund' ? 'required' : 'disabled' ?>
+                                               class="pl-6 pr-3 py-1.5 text-xs border border-gray-300 rounded-lg w-full font-mono focus:ring-1 focus:ring-amber-500 focus:border-amber-500 bg-white">
+                                    </div>
+                                </div>
+                                <div class="grid grid-cols-3 gap-2 pt-2 border-t border-indigo-100 text-[11px]">
+                                    <div>
+                                        <span class="block text-[10px] uppercase text-gray-500 font-semibold">Refunded Amount</span>
+                                        <strong id="adjust-preview-refunded" class="text-rose-700 font-mono">$<?= number_format($inputPartialFloat, 0, '.', ',') ?> COP</strong>
+                                    </div>
+                                    <div>
+                                        <span class="block text-[10px] uppercase text-gray-500 font-semibold">Policy Retention</span>
+                                        <strong id="adjust-preview-retention" class="text-amber-700 font-mono">$<?= number_format($previewRetention, 0, '.', ',') ?> COP</strong>
+                                    </div>
+                                    <div>
+                                        <span class="block text-[10px] uppercase text-gray-500 font-semibold">Ledger Entry</span>
+                                        <strong id="adjust-preview-delta" class="text-gray-800 font-mono"><?= htmlspecialchars($formatDeltaLabel($previewDelta), ENT_QUOTES, 'UTF-8') ?></strong>
+                                    </div>
                                 </div>
                             </div>
-                            <div class="grid grid-cols-3 gap-2 pt-2 border-t border-indigo-100 text-[11px]">
-                                <div>
-                                    <span class="block text-[10px] uppercase text-gray-500 font-semibold">Refunded Amount</span>
-                                    <strong id="adjust-preview-refunded" class="text-rose-700 font-mono">$<?= number_format($inputPartialFloat, 0, '.', ',') ?> COP</strong>
-                                </div>
-                                <div>
-                                    <span class="block text-[10px] uppercase text-gray-500 font-semibold">Policy Retention</span>
-                                    <strong id="adjust-preview-retention" class="text-amber-700 font-mono">$<?= number_format($previewRetention, 0, '.', ',') ?> COP</strong>
-                                </div>
-                                <div>
-                                    <span class="block text-[10px] uppercase text-gray-500 font-semibold">Ledger Entry</span>
-                                    <strong id="adjust-preview-delta" class="text-gray-800 font-mono"><?= htmlspecialchars($formatDeltaLabel($previewDelta), ENT_QUOTES, 'UTF-8') ?></strong>
-                                </div>
-                            </div>
-                        </div>
+                        <?php endif; ?>
 
                         <!-- 3. Full Policy Retention -->
                         <label class="flex items-start p-3 border border-gray-200 rounded-xl hover:bg-gray-50 cursor-pointer transition <?= $policyRetentionDisabled ? 'opacity-50 cursor-not-allowed' : '' ?>">
@@ -327,7 +355,7 @@ $formatDeltaLabel = static function (float $delta): string {
                     </div>
                 </div>
 
-                <?php if ($isMercadoPagoBacked): ?>
+                <?php if ($isMercadoPagoBacked && !$allModesBlockedByGatewayFloor): ?>
                     <!-- Mercado Pago Execution Mode -->
                     <div class="pt-2 border-t border-gray-200 space-y-2.5">
                         <label class="block text-xs font-semibold text-gray-700 uppercase tracking-wider">
@@ -413,9 +441,9 @@ $formatDeltaLabel = static function (float $delta): string {
                     <textarea id="adjust-settlement-reason"
                               name="reason"
                               rows="2"
-                              required
+                              <?= $allModesBlockedByGatewayFloor ? 'disabled' : 'required' ?>
                               placeholder="e.g. Airbnb refunded guest directly with $0 host payout, bank transfer never received, post-cancellation customer service refund..."
-                              class="w-full px-3 py-2 text-xs border border-gray-300 rounded-lg focus:ring-1 focus:ring-amber-500 focus:border-amber-500"><?= htmlspecialchars($inputReason, ENT_QUOTES, 'UTF-8') ?></textarea>
+                              class="w-full px-3 py-2 text-xs border border-gray-300 rounded-lg focus:ring-1 focus:ring-amber-500 focus:border-amber-500 <?= $allModesBlockedByGatewayFloor ? 'bg-gray-100 text-gray-400 cursor-not-allowed' : '' ?>"><?= htmlspecialchars($inputReason, ENT_QUOTES, 'UTF-8') ?></textarea>
                 </div>
 
                 <!-- Opt-In Guest Cancellation Notice Checkbox -->
@@ -438,6 +466,10 @@ $formatDeltaLabel = static function (float $delta): string {
                             <span class="text-amber-700 block text-[11px] mt-0.5">
                                 Disabled: guest email (<code><?= htmlspecialchars($guestEmail !== '' ? $guestEmail : 'none', ENT_QUOTES, 'UTF-8') ?></code>) is a placeholder or external address.
                             </span>
+                        <?php elseif ($allModesBlockedByGatewayFloor): ?>
+                            <span class="text-indigo-700 block text-[11px] mt-0.5">
+                                Disabled: no further settlement adjustment is available on this reservation.
+                            </span>
                         <?php else: ?>
                             <span class="text-gray-500 block text-[11px]">
                                 Optional (unchecked by default). Dispatches a localized Cancellation Notice with the updated Refunded Amount and Policy Retention to <code><?= htmlspecialchars($guestEmail, ENT_QUOTES, 'UTF-8') ?></code>.
@@ -459,10 +491,12 @@ $formatDeltaLabel = static function (float $delta): string {
                     <button type="button"
                             data-action="close-modal"
                             class="px-3.5 py-2 border border-gray-300 rounded-lg text-xs font-medium text-gray-700 bg-white hover:bg-gray-50 transition cursor-pointer">
-                        Cancel
+                        <?= $allModesBlockedByGatewayFloor ? 'Close' : 'Cancel' ?>
                     </button>
                     <button type="submit"
-                            class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-lg shadow-2xs transition cursor-pointer flex items-center">
+                            id="adjust-settlement-submit"
+                            <?= $allModesBlockedByGatewayFloor ? 'disabled' : '' ?>
+                            class="px-4 py-2 bg-amber-600 text-white text-xs font-semibold rounded-lg shadow-2xs transition flex items-center <?= $allModesBlockedByGatewayFloor ? 'opacity-50 cursor-not-allowed' : 'hover:bg-amber-700 cursor-pointer' ?>">
                         Save Settlement Adjustment
                     </button>
                 </div>

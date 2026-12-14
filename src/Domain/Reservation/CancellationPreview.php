@@ -19,7 +19,9 @@ final class CancellationPreview
         public readonly float $suggestedMaxRefundCop,
         public readonly bool $isOnlinePayment,
         public readonly ?string $mercadopagoPaymentId = null,
-        public readonly ReservationStatus $reservationStatus = ReservationStatus::CONFIRMED
+        public readonly ReservationStatus $reservationStatus = ReservationStatus::CONFIRMED,
+        public readonly bool $isFinanciallySettled = true,
+        public readonly float $noRefundPolicyRetentionCop = 0.0
     ) {
     }
 }

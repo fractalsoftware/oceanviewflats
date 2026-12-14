@@ -1254,7 +1254,9 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
             suggestedMaxRefundCop: $suggestedMaxRefund,
             isOnlinePayment: $isOnlinePayment,
             mercadopagoPaymentId: $mpPaymentId,
-            reservationStatus: $reservation->status
+            reservationStatus: $reservation->status,
+            isFinanciallySettled: $reservation->isFinanciallySettled(),
+            noRefundPolicyRetentionCop: $reservation->computePolicyRetention()
         );
     }
 
@@ -1337,9 +1339,21 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
         $tz = new DateTimeZone('America/Bogota');
         $now = new DateTimeImmutable('now', $tz);
         $newRefundedAmount = round($alreadyRefunded + $refundAmount, 2);
-        $policyRetention = $isVoid
-            ? 0.0
-            : max(0.0, round($totalPrice - $newRefundedAmount, 2));
+
+        if ($isVoid) {
+            $newPaymentStatus = 'voided';
+        } else {
+            $newPaymentStatus = $reservation->paymentStatus ?? 'pending_payment';
+            if ($newRefundedAmount >= $totalPrice && $totalPrice > 0.0) {
+                $newPaymentStatus = 'refunded';
+            } elseif ($newRefundedAmount > 0.0) {
+                $newPaymentStatus = 'partially_refunded';
+            }
+        }
+
+        // Actual recognized Policy Retention aligns strictly with FinancialReportEngine:
+        // $0 whenever voided OR financially unsettled (e.g. unpaid pending_payment stay).
+        $policyRetention = Reservation::calculatePolicyRetention($totalPrice, $newRefundedAmount, $newPaymentStatus);
 
         /** @var array{0: Reservation, 1: int|null} $transactionResult */
         $transactionResult = $this->persistencePort->executeInTransaction(function () use (
@@ -1349,8 +1363,8 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
             $refundAmount,
             $alreadyRefunded,
             $newRefundedAmount,
+            $newPaymentStatus,
             $policyRetention,
-            $totalPrice,
             $isOnlinePayment,
             $isVoid,
             $mpPaymentId,
@@ -1374,17 +1388,6 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
 
             $existingNotes = $reservation->notes !== null ? trim($reservation->notes) : '';
             $updatedNotes = $existingNotes !== '' ? $existingNotes . "\n" . $cancelNote : $cancelNote;
-
-            if ($isVoid) {
-                $newPaymentStatus = 'voided';
-            } else {
-                $newPaymentStatus = $reservation->paymentStatus ?? 'pending_payment';
-                if ($newRefundedAmount >= $totalPrice && $totalPrice > 0.0) {
-                    $newPaymentStatus = 'refunded';
-                } elseif ($newRefundedAmount > 0.0) {
-                    $newPaymentStatus = 'partially_refunded';
-                }
-            }
 
             $cancelledReservation = $reservation->withRefund(
                 additionalRefundAmount: $refundAmount,
@@ -1493,6 +1496,79 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
     /**
      * @inheritDoc
      */
+    public function previewCancellationSettlementAdjustment(
+        string $reservationUid
+    ): CancellationSettlementAdjustmentPreview {
+        $reservation = $this->persistencePort->getReservation($reservationUid);
+        if ($reservation === null) {
+            throw new ReservationNotFoundException(sprintf('Reservation not found: %s', $reservationUid));
+        }
+
+        $ineligibleReason = $this->evaluateSettlementAdjustmentEligibility($reservation);
+        $eligible = $ineligibleReason === null;
+
+        $totalPrice = round(max(0.0, $reservation->totalPrice), 2);
+        $currentRefunded = round(max(0.0, $reservation->refundedAmount), 2);
+        $isZeroPrice = $totalPrice <= 0.0;
+        $isSettled = $reservation->isFinanciallySettled();
+        $currentPolicyRetention = $reservation->computePolicyRetention();
+        $isMercadoPagoBacked = trim((string) ($reservation->mercadopagoPaymentId ?? '')) !== '';
+        $verifiedGatewayRefunded = round(
+            max(0.0, $this->persistencePort->getVerifiedGatewayRefundedAmount($reservationUid)),
+            2
+        );
+
+        $isPiiRedacted = $reservation->isPiiRedacted();
+        $hasExternalOrPlaceholderEmail = Reservation::isPlaceholderEmail($reservation->guestEmail)
+            || filter_var(trim($reservation->guestEmail), FILTER_VALIDATE_EMAIL) === false;
+        $emailNotificationAllowed = !$isPiiRedacted && !$hasExternalOrPlaceholderEmail;
+        $emailDisabledReason = null;
+        if ($isPiiRedacted) {
+            $emailDisabledReason = 'Disabled: this reservation has undergone PII Redaction (Law 1581).';
+        } elseif ($hasExternalOrPlaceholderEmail) {
+            $emailDisabledReason = sprintf(
+                'Disabled: guest email (%s) is a placeholder or external address.',
+                $reservation->guestEmail !== '' ? $reservation->guestEmail : 'none'
+            );
+        }
+
+        $hasVerifiedFloor = $verifiedGatewayRefunded > 0.0;
+        $minPartialCop = $hasVerifiedFloor ? max(1, (int) ceil($verifiedGatewayRefunded)) : 1;
+        $maxPartialCop = $totalPrice > 1.0 ? (int) floor($totalPrice - 1.0) : 0;
+        $canPartialRefund = !$isZeroPrice && $maxPartialCop >= $minPartialCop && $verifiedGatewayRefunded < $totalPrice;
+
+        $isFullyGatewayRefunded = !$isZeroPrice && $verifiedGatewayRefunded >= $totalPrice;
+        $paymentStatusNorm = strtolower(trim((string) ($reservation->paymentStatus ?? '')));
+        $allModesBlockedByGatewayFloor = $isFullyGatewayRefunded
+            && $paymentStatusNorm === 'refunded'
+            && abs($currentRefunded - $totalPrice) < 0.005;
+
+        return new CancellationSettlementAdjustmentPreview(
+            reservation: $reservation,
+            eligible: $eligible,
+            ineligibleReason: $ineligibleReason,
+            isSettled: $isSettled,
+            totalPriceCop: $totalPrice,
+            currentRefundedCop: $currentRefunded,
+            currentPolicyRetentionCop: $currentPolicyRetention,
+            isMercadoPagoBacked: $isMercadoPagoBacked,
+            verifiedGatewayRefundedCop: $verifiedGatewayRefunded,
+            isZeroPrice: $isZeroPrice,
+            isPiiRedacted: $isPiiRedacted,
+            hasExternalOrPlaceholderEmail: $hasExternalOrPlaceholderEmail,
+            emailNotificationAllowed: $emailNotificationAllowed,
+            emailDisabledReason: $emailDisabledReason,
+            canPartialRefund: $canPartialRefund,
+            minPartialCop: $minPartialCop,
+            maxPartialCop: $maxPartialCop,
+            isFullyGatewayRefunded: $isFullyGatewayRefunded,
+            allModesBlockedByGatewayFloor: $allModesBlockedByGatewayFloor
+        );
+    }
+
+    /**
+     * @inheritDoc
+     */
     public function adjustCancellationSettlement(
         string $reservationUid,
         CancellationSettlementAdjustmentRequest $request
@@ -1505,84 +1581,42 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
             );
         }
 
-        $reservation = $this->persistencePort->getReservation($reservationUid);
-        if ($reservation === null) {
-            throw new ReservationNotFoundException(sprintf('Reservation not found: %s', $reservationUid));
-        }
+        $preview = $this->previewCancellationSettlementAdjustment($reservationUid);
+        $reservation = $preview->reservation;
 
         // 1. Eligibility & Terminal Invariants (ADR 0009 & ADR 0011)
-        if ($reservation->isConcluded()) {
-            throw InvalidReservationStateException::alreadyConcluded(
-                $reservationUid,
-                'adjust_cancellation_settlement'
-            );
-        }
+        if (!$preview->eligible) {
+            if ($reservation->isConcluded()) {
+                throw InvalidReservationStateException::alreadyConcluded(
+                    $reservationUid,
+                    'adjust_cancellation_settlement'
+                );
+            }
 
-        if ($reservation->status !== ReservationStatus::CANCELLED) {
             throw new InvalidReservationStateException(
                 reservationUid: $reservationUid,
                 currentStatus: $reservation->status->value,
                 attemptedTransition: 'adjust_cancellation_settlement',
-                message: sprintf(
-                    'Cancellation settlement adjustment is only allowed for cancelled reservations (current status: %s).',
-                    $reservation->status->value
-                )
-            );
-        }
-
-        if (strtolower(trim($reservation->source)) === 'owner_stay') {
-            throw new InvalidReservationStateException(
-                reservationUid: $reservationUid,
-                currentStatus: $reservation->status->value,
-                attemptedTransition: 'adjust_cancellation_settlement',
-                message: 'Cancellation settlement adjustment is not allowed for non-commercial owner stays.'
+                message: (string) $preview->ineligibleReason
             );
         }
 
         $mpPaymentId = trim((string) ($reservation->mercadopagoPaymentId ?? ''));
-        $isOnlinePayment = $mpPaymentId !== '';
+        $isOnlinePayment = $preview->isMercadoPagoBacked;
 
         // 2. Current Financial Snapshot & Verified Mercado Pago Gateway Refund Floor (ADR 0011)
-        $totalPrice = round(max(0.0, $reservation->totalPrice), 2);
-        $currentRefunded = round(max(0.0, $reservation->refundedAmount), 2);
-        $verifiedGatewayRefunded = $this->persistencePort->getVerifiedGatewayRefundedAmount($reservationUid);
-        $currentPaymentStatusRaw = $reservation->paymentStatus;
-        $currentPaymentStatusNorm = strtolower(trim((string) ($currentPaymentStatusRaw ?? '')));
-        $wasSettled = in_array($currentPaymentStatusNorm, ['approved', 'partially_refunded', 'refunded'], true)
-            || $currentRefunded > 0.0;
-        $previousPolicyRetention = $wasSettled
-            ? max(0.0, round($totalPrice - $currentRefunded, 2))
-            : 0.0;
+        $totalPrice = $preview->totalPriceCop;
+        $currentRefunded = $preview->currentRefundedCop;
+        $verifiedGatewayRefunded = $preview->verifiedGatewayRefundedCop;
+        $currentPaymentStatusNorm = strtolower(trim((string) ($reservation->paymentStatus ?? '')));
+        $previousPolicyRetention = $preview->currentPolicyRetentionCop;
 
-        // 3. Zero-Price Stay Guard & Target Settlement Resolution
-        if ($totalPrice <= 0.0) {
-            if (!$request->targetMode->isVoid()) {
-                throw ReservationValidationException::withViolations(
-                    ['Monetary refund and retention modes are not allowed on $0 reservations. Only voiding an erroneous approved status is permitted.'],
-                    'ZERO_PRICE_MONETARY_ADJUSTMENT_DISALLOWED'
-                );
-            }
-            if ($verifiedGatewayRefunded > 0.0) {
-                throw ReservationValidationException::withViolations(
-                    [sprintf(
-                        'Cannot mark reservation as Void because $%s COP has already been refunded via verified Mercado Pago Gateway Refunds.',
-                        number_format($verifiedGatewayRefunded, 0, '.', ',')
-                    )],
-                    'VOID_DISALLOWED_WITH_VERIFIED_GATEWAY_REFUND'
-                );
-            }
-            if ($currentPaymentStatusNorm === 'voided' && $currentRefunded < 0.005) {
-                throw ReservationValidationException::withViolations(
-                    ['No settlement changes detected: the selected settlement matches the current reservation state.'],
-                    'NOOP_SETTLEMENT_ADJUSTMENT'
-                );
-            }
-            if ($currentPaymentStatusNorm !== 'approved') {
-                throw ReservationValidationException::withViolations(
-                    ['Zero-price cancelled reservations can only be voided when erroneously marked as approved.'],
-                    'ZERO_PRICE_VOID_ONLY_FROM_APPROVED'
-                );
-            }
+        // 3. Zero-Price Monetary Guard & Target Settlement Resolution
+        if ($preview->isZeroPrice && !$request->targetMode->isVoid()) {
+            throw ReservationValidationException::withViolations(
+                ['Monetary refund and retention modes are not allowed on $0 reservations. Only voiding an erroneous approved status is permitted.'],
+                'ZERO_PRICE_MONETARY_ADJUSTMENT_DISALLOWED'
+            );
         }
 
         switch ($request->targetMode) {
@@ -1650,11 +1684,18 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
             );
         }
 
-        // 5. No-Op Rejection
+        // 5. No-Op Rejection & Zero-Price Void Source Guard
         if ($currentPaymentStatusNorm === $targetPaymentStatus && abs($targetRefundedAmount - $currentRefunded) < 0.005) {
             throw ReservationValidationException::withViolations(
                 ['No settlement changes detected: the selected settlement matches the current reservation state.'],
                 'NOOP_SETTLEMENT_ADJUSTMENT'
+            );
+        }
+
+        if ($preview->isZeroPrice && $currentPaymentStatusNorm !== 'approved') {
+            throw ReservationValidationException::withViolations(
+                ['Zero-price cancelled reservations can only be voided when erroneously marked as approved.'],
+                'ZERO_PRICE_VOID_ONLY_FROM_APPROVED'
             );
         }
 
@@ -1687,12 +1728,9 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
         }
 
         // 7. Guest Cancellation Notice Opt-In & Suppression Rules (Law 1581 PII, placeholder/external email, void)
-        $isEmailSuppressedByReservation = $reservation->isPiiRedacted()
-            || Reservation::isPlaceholderEmail($reservation->guestEmail)
-            || filter_var(trim($reservation->guestEmail), FILTER_VALIDATE_EMAIL) === false;
         $effectiveSendEmail = $request->sendCancellationEmail
             && !$request->targetMode->isVoid()
-            && !$isEmailSuppressedByReservation;
+            && $preview->emailNotificationAllowed;
 
         // 8. Atomic Local Persistence, Append-Only Refund Ledger, Note, and Audit Log
         $tz = new DateTimeZone('America/Bogota');
@@ -1823,6 +1861,26 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
         }
 
         return $adjustmentResult;
+    }
+
+    private function evaluateSettlementAdjustmentEligibility(Reservation $reservation): ?string
+    {
+        if ($reservation->isConcluded()) {
+            return sprintf('Reservation %s has already concluded past departure threshold (ADR 0009).', $reservation->reservationUid);
+        }
+
+        if ($reservation->status !== ReservationStatus::CANCELLED) {
+            return sprintf(
+                'Cancellation settlement adjustment is only allowed for cancelled reservations (current status: %s).',
+                $reservation->status->value
+            );
+        }
+
+        if ($reservation->isOwnerStay()) {
+            return 'Cancellation settlement adjustment is not allowed for non-commercial owner stays.';
+        }
+
+        return null;
     }
 
     private function validateDates(string $checkIn, string $checkOut): void

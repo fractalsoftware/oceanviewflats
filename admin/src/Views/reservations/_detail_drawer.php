@@ -6,14 +6,16 @@
  * @var \OceanViewFlats\Domain\Fulfillment\CondominiumClearance|null $condominiumClearance
  * @var bool|null $clearanceAlertDismissed
  * @var string $csrfToken
- * @var string|null $currentUserRole
+ * @var bool|null $isPrivileged
+ * @var bool|null $canAdjustSettlement
  * @var string $publicSiteUrl
  * @var \OceanViewFlats\Admin\Service\PublicUrlBuilder|null $urlBuilder
  */
 
 $condominiumClearance = $condominiumClearance ?? null;
 $clearanceAlertDismissed = (bool) ($clearanceAlertDismissed ?? false);
-$currentUserRole = (string) ($currentUserRole ?? \OceanViewFlats\Admin\Auth\AdminRole::VIEWER->value);
+$isPrivileged = (bool) ($isPrivileged ?? false);
+$canAdjustSettlementRole = (bool) ($canAdjustSettlement ?? $isPrivileged);
 $urlBuilder = $urlBuilder ?? new \OceanViewFlats\Admin\Service\PublicUrlBuilder($publicSiteUrl);
 
 $refunds = $refunds ?? [];
@@ -46,7 +48,7 @@ $isConcluded = \OceanViewFlats\Domain\Reservation\Reservation::isStayConcluded($
 $isEditable = ($status === 'confirmed' && !$isConcluded && !$isPiiRedacted);
 $canRedactPii = !$isPiiRedacted
     && ($isConcluded || $status === 'cancelled')
-    && in_array($currentUserRole, ['admin', 'superadmin'], true);
+    && $isPrivileged;
 $todayCot = (new \DateTimeImmutable('today', new \DateTimeZone('America/Bogota')))->format('Y-m-d');
 $isFutureOrActiveClearance = $status !== 'cancelled' && $checkOut !== '' && $checkOut > $todayCot;
 $canSyncClearance = $registryCompleted
@@ -59,13 +61,13 @@ $canDismissClearanceAlert = $condominiumClearance !== null
 $paymentStatusNorm = strtolower(trim($paymentStatus));
 $isVoidedCancellation = $status === 'cancelled' && $paymentStatusNorm === 'voided';
 $isSettledCancellation = $status === 'cancelled'
-    && (in_array($paymentStatusNorm, ['approved', 'partially_refunded', 'refunded'], true) || $refundedAmount > 0.0);
-$cancelledPolicyRetention = $isSettledCancellation
-    ? max(0.0, round($totalPrice - $refundedAmount, 2))
+    && \OceanViewFlats\Domain\Reservation\Reservation::isPaymentStatusSettled($paymentStatus, $refundedAmount);
+$cancelledPolicyRetention = $status === 'cancelled'
+    ? \OceanViewFlats\Domain\Reservation\Reservation::calculatePolicyRetention($totalPrice, $refundedAmount, $paymentStatus)
     : 0.0;
 $canAdjustSettlement = $status === 'cancelled'
     && strtolower(trim($source)) !== 'owner_stay'
-    && in_array($currentUserRole, ['admin', 'superadmin'], true);
+    && $canAdjustSettlementRole;
 ?>
 
 <div class="fixed inset-0 z-40 overflow-hidden" aria-labelledby="slide-over-title" role="dialog" aria-modal="true">

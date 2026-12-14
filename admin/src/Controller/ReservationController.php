@@ -7,6 +7,7 @@ namespace OceanViewFlats\Admin\Controller;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use OceanViewFlats\Admin\Audit\AuditLogger;
+use OceanViewFlats\Admin\Auth\AdminRole;
 use OceanViewFlats\Admin\Http\Request;
 use OceanViewFlats\Admin\Http\Response;
 use OceanViewFlats\Admin\Service\AdminReservationUpdateService;
@@ -32,6 +33,7 @@ use OceanViewFlats\Domain\Quote\QuoteEngineInterface;
 use OceanViewFlats\Domain\Reservation\ActorContext;
 use OceanViewFlats\Domain\Reservation\CancellationPreview;
 use OceanViewFlats\Domain\Reservation\CancellationRequest;
+use OceanViewFlats\Domain\Reservation\CancellationSettlementAdjustmentPreview;
 use OceanViewFlats\Domain\Reservation\CancellationSettlementAdjustmentRequest;
 use OceanViewFlats\Domain\Reservation\CancellationSettlementMode;
 use OceanViewFlats\Domain\Reservation\Dashboard\AlertType;
@@ -41,7 +43,6 @@ use OceanViewFlats\Domain\Reservation\ExcessiveRefundException;
 use OceanViewFlats\Domain\Reservation\GatewayRefundException;
 use OceanViewFlats\Domain\Reservation\InvalidReservationStateException;
 use OceanViewFlats\Domain\Reservation\Port\AuditPort;
-use OceanViewFlats\Domain\Reservation\Port\ReservationPersistencePort;
 use OceanViewFlats\Domain\Reservation\PrimaryGuest;
 use OceanViewFlats\Domain\Reservation\RefundInstruction;
 use OceanViewFlats\Domain\Reservation\Reservation;
@@ -99,8 +100,7 @@ final class ReservationController
         private readonly ?BookingFulfillmentInterface $bookingFulfillment = null,
         ?AdminReservationUpdateService $updateService = null,
         ?OperationalAlertDismissalRepositoryInterface $alertDismissalRepo = null,
-        ?PiiRedactionServiceInterface $piiRedactionService = null,
-        private readonly ?ReservationPersistencePort $persistencePort = null
+        ?PiiRedactionServiceInterface $piiRedactionService = null
     ) {
         $this->cancellationEmailRenderer = $cancellationEmailRenderer ?? new CancellationEmailRenderer($this->publicSiteUrl);
         $this->urlBuilder = $urlBuilder ?? new PublicUrlBuilder($this->publicSiteUrl);
@@ -923,6 +923,8 @@ final class ReservationController
             ? $alertDismissalRepo->isDismissed(AlertType::clearanceAlertId($uid))
             : false;
 
+        $isPrivileged = AdminRole::fromSession($session)->isPrivileged();
+
         return $viewRenderer->renderPartial('reservations/_detail_drawer.php', [
             'reservation' => $reservationData,
             'auditLogs' => $auditLogs,
@@ -930,7 +932,8 @@ final class ReservationController
             'condominiumClearance' => $resolvedClearance,
             'clearanceAlertDismissed' => $clearanceAlertDismissed,
             'csrfToken' => (string) ($session['csrf_token'] ?? ''),
-            'currentUserRole' => \OceanViewFlats\Admin\Auth\AdminRole::fromSession($session)->value,
+            'isPrivileged' => $isPrivileged,
+            'canAdjustSettlement' => $isPrivileged,
             'publicSiteUrl' => $publicSiteUrl,
             'urlBuilder' => $urlBuilder ?? new PublicUrlBuilder($publicSiteUrl),
         ]);
@@ -1198,8 +1201,7 @@ final class ReservationController
      */
     public function adjustSettlementModal(Request $request, array &$session): Response
     {
-        $currentUser = $this->buildCurrentUser($session);
-        if (!in_array($currentUser['role'], self::AUTHORIZED_PII_REDACTION_ROLES, true)) {
+        if (!AdminRole::fromSession($session)->isPrivileged()) {
             if ($request->isHtmx()) {
                 return Response::forbidden('<div class="p-4 text-xs text-rose-600 font-semibold">Forbidden: Administrator privileges required to adjust cancellation settlement.</div>', isHtmx: true);
             }
@@ -1207,16 +1209,15 @@ final class ReservationController
         }
 
         $uid = (string) ($request->getAttribute('uid') ?? '');
-        $reservation = $this->repository->findByUid($uid);
-
-        if ($reservation === null) {
+        try {
+            $preview = $this->lifecycleEngine->previewCancellationSettlementAdjustment($uid);
+        } catch (ReservationNotFoundException) {
             return Response::html('<div class="p-4 text-xs text-rose-600 font-semibold">Reservation not found</div>', 404);
         }
 
-        $eligibilityError = $this->validateSettlementAdjustmentEligibility($reservation);
-        if ($eligibilityError !== null) {
+        if (!$preview->eligible) {
             return Response::html(
-                '<div class="p-4 text-xs text-rose-600 font-semibold">' . htmlspecialchars($eligibilityError, ENT_QUOTES, 'UTF-8') . '</div>',
+                '<div class="p-4 text-xs text-rose-600 font-semibold">' . htmlspecialchars((string) $preview->ineligibleReason, ENT_QUOTES, 'UTF-8') . '</div>',
                 422
             );
         }
@@ -1227,7 +1228,7 @@ final class ReservationController
             : '';
 
         return $this->renderAdjustSettlementModal(
-            reservation: $reservation,
+            preview: $preview,
             returnContext: $returnContext,
             errorMessage: null,
             oldInput: [],
@@ -1244,8 +1245,7 @@ final class ReservationController
      */
     public function adjustSettlement(Request $request, array &$session): Response
     {
-        $currentUser = $this->buildCurrentUser($session);
-        if (!in_array($currentUser['role'], self::AUTHORIZED_PII_REDACTION_ROLES, true)) {
+        if (!AdminRole::fromSession($session)->isPrivileged()) {
             if ($request->isHtmx()) {
                 return Response::forbidden('<div class="p-4 text-xs text-rose-600 font-semibold">Forbidden: Administrator privileges required to adjust cancellation settlement.</div>', isHtmx: true);
             }
@@ -1264,17 +1264,17 @@ final class ReservationController
             return Response::html('<div class="p-4 text-xs text-rose-600 font-semibold">Invalid or expired CSRF token. Please refresh.</div>', 403);
         }
 
-        // 2. Acquire reservation and check eligibility
+        // 2. Acquire authoritative domain preview & verify eligibility
         $uid = (string) ($request->getAttribute('uid') ?? '');
-        $reservation = $this->repository->findByUid($uid);
-        if ($reservation === null) {
+        try {
+            $preview = $this->lifecycleEngine->previewCancellationSettlementAdjustment($uid);
+        } catch (ReservationNotFoundException) {
             return Response::html('<div class="p-4 text-xs text-rose-600 font-semibold">Reservation not found</div>', 404);
         }
 
-        $eligibilityError = $this->validateSettlementAdjustmentEligibility($reservation);
-        if ($eligibilityError !== null) {
+        if (!$preview->eligible) {
             return Response::html(
-                '<div class="p-4 text-xs text-rose-600 font-semibold">' . htmlspecialchars($eligibilityError, ENT_QUOTES, 'UTF-8') . '</div>',
+                '<div class="p-4 text-xs text-rose-600 font-semibold">' . htmlspecialchars((string) $preview->ineligibleReason, ENT_QUOTES, 'UTF-8') . '</div>',
                 422
             );
         }
@@ -1298,7 +1298,7 @@ final class ReservationController
         ];
 
         $failWithModalError = fn(string $errorMessage): Response => $this->renderAdjustSettlementModal(
-            reservation: $reservation,
+            preview: $preview,
             returnContext: $returnContext,
             errorMessage: $errorMessage,
             oldInput: $oldInput,
@@ -1325,6 +1325,7 @@ final class ReservationController
             $targetRefundedAmount = (float) $rawStr;
         }
 
+        $currentUser = $this->buildCurrentUser($session);
         $adminUserId = $currentUser['id'];
         $actor = $adminUserId !== null
             ? ActorContext::admin($adminUserId, $request->getClientIp(), (string) $request->getHeader('User-Agent', ''))
@@ -1387,48 +1388,6 @@ final class ReservationController
         return Response::redirect('/reservations/' . urlencode($uid));
     }
 
-    private function validateSettlementAdjustmentEligibility(Reservation $reservation): ?string
-    {
-        if ($reservation->isConcluded()) {
-            return sprintf('Reservation %s has already concluded past departure threshold (ADR 0009).', $reservation->reservationUid);
-        }
-
-        if (!$reservation->status->isCancelled()) {
-            return sprintf(
-                'Cancellation settlement adjustment is only allowed for cancelled reservations (current status: %s).',
-                $reservation->status->value
-            );
-        }
-
-        if (strtolower(trim($reservation->source)) === 'owner_stay') {
-            return 'Cancellation settlement adjustment is not allowed for non-commercial owner stays.';
-        }
-
-        return null;
-    }
-
-    private function resolveVerifiedGatewayRefundedAmount(string $reservationUid): float
-    {
-        if ($this->persistencePort !== null) {
-            return $this->persistencePort->getVerifiedGatewayRefundedAmount($reservationUid);
-        }
-
-        $sum = 0.0;
-        foreach ($this->search->findRefunds($reservationUid) as $refund) {
-            $status = strtolower(trim((string) ($refund['status'] ?? '')));
-            if ($status !== 'approved') {
-                continue;
-            }
-            $mpRefundId = $refund['mercadopago_refund_id'] ?? null;
-            if (!is_scalar($mpRefundId) || trim((string) $mpRefundId) === '') {
-                continue;
-            }
-            $sum += (float) ($refund['amount'] ?? 0.0);
-        }
-
-        return round(max(0.0, $sum), 2);
-    }
-
     private function normalizeAdjustmentReturnContext(string $raw): string
     {
         return trim($raw) === 'financial_report' ? 'financial_report' : 'drawer';
@@ -1486,7 +1445,7 @@ final class ReservationController
      * @param array<string, mixed> $oldInput
      */
     private function renderAdjustSettlementModal(
-        Reservation $reservation,
+        CancellationSettlementAdjustmentPreview $preview,
         string $returnContext,
         ?string $errorMessage,
         array $oldInput,
@@ -1494,29 +1453,8 @@ final class ReservationController
         int $statusCode = 200,
         string $returnQuery = ''
     ): Response {
-        $totalPrice = round(max(0.0, $reservation->totalPrice), 2);
-        $currentRefunded = round(max(0.0, $reservation->refundedAmount), 2);
-        $paymentStatusNorm = strtolower(trim((string) ($reservation->paymentStatus ?? '')));
-        $wasSettled = in_array($paymentStatusNorm, ['approved', 'partially_refunded', 'refunded'], true)
-            || $currentRefunded > 0.0;
-        $currentPolicyRetention = $wasSettled
-            ? max(0.0, round($totalPrice - $currentRefunded, 2))
-            : 0.0;
-
-        $isMercadoPagoBacked = trim((string) ($reservation->mercadopagoPaymentId ?? '')) !== '';
-        $verifiedGatewayRefunded = $this->resolveVerifiedGatewayRefundedAmount($reservation->reservationUid);
-        $isPiiRedacted = $reservation->isPiiRedacted();
-        $hasPlaceholderEmail = Reservation::isPlaceholderEmail($reservation->guestEmail)
-            || filter_var(trim($reservation->guestEmail), FILTER_VALIDATE_EMAIL) === false;
-
         $modalHtml = $this->viewRenderer->renderPartial('reservations/_adjust_settlement_modal.php', [
-            'reservation' => $reservation->toArray(),
-            'currentPolicyRetention' => $currentPolicyRetention,
-            'isZeroPrice' => $totalPrice <= 0.0,
-            'isMercadoPagoBacked' => $isMercadoPagoBacked,
-            'verifiedGatewayRefunded' => $verifiedGatewayRefunded,
-            'isPiiRedacted' => $isPiiRedacted,
-            'hasPlaceholderEmail' => $hasPlaceholderEmail,
+            'preview' => $preview,
             'returnContext' => $returnContext,
             'returnQuery' => $returnQuery,
             'errorMessage' => $errorMessage,
@@ -1718,7 +1656,7 @@ final class ReservationController
             'id' => isset($session['admin_user_id']) ? (int) $session['admin_user_id'] : null,
             'name' => (string) ($session['admin_user_name'] ?? 'Admin'),
             'email' => (string) ($session['admin_user_email'] ?? ''),
-            'role' => \OceanViewFlats\Admin\Auth\AdminRole::fromSession($session)->value,
+            'role' => AdminRole::fromSession($session)->value,
         ];
     }
 
