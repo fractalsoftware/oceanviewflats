@@ -867,11 +867,15 @@
 		}
 	});
 
+	const copWholeFormatter = new Intl.NumberFormat("en-US", {
+		maximumFractionDigits: 0,
+	});
+
 	function formatCopAmount(amount) {
 		const rounded = Math.round(
 			Math.max(0, Number.isFinite(amount) ? amount : 0),
 		);
-		return `$${rounded.toLocaleString("en-US")} COP`;
+		return `$${copWholeFormatter.format(rounded)} COP`;
 	}
 
 	function updateCancelPartialPreview(inputEl) {
@@ -899,6 +903,37 @@
 		}
 		if (retentionEl) {
 			retentionEl.textContent = formatCopAmount(retention);
+		}
+	}
+
+	function updateAdjustSettlementPreview(form) {
+		const partialInput = form.querySelector("#adjust-partial-refund-amount");
+		const refundedEl = form.querySelector("#adjust-preview-refunded");
+		const retentionEl = form.querySelector("#adjust-preview-retention");
+		const deltaEl = form.querySelector("#adjust-preview-delta");
+		if (!partialInput || !refundedEl || !retentionEl) return;
+
+		const totalPrice = Number.parseFloat(form.dataset.totalPrice || "0") || 0;
+		const currentRefunded =
+			Number.parseFloat(form.dataset.currentRefunded || "0") || 0;
+		const rawVal = Number.parseFloat(partialInput.value);
+		const targetRefunded = Number.isFinite(rawVal)
+			? Math.max(0, Math.min(totalPrice, rawVal))
+			: 0;
+		const policyRetention = Math.max(0, totalPrice - targetRefunded);
+		const delta = targetRefunded - currentRefunded;
+
+		refundedEl.textContent = formatCopAmount(targetRefunded);
+		retentionEl.textContent = formatCopAmount(policyRetention);
+
+		if (deltaEl) {
+			if (Math.abs(delta) < 0.005) {
+				deltaEl.textContent = "$0 COP (No ledger entry)";
+			} else if (delta > 0) {
+				deltaEl.textContent = `+${formatCopAmount(delta)} refund`;
+			} else {
+				deltaEl.textContent = `-${formatCopAmount(Math.abs(delta))} reversal`;
+			}
 		}
 	}
 
@@ -973,6 +1008,25 @@
 				if (voidEmailHint) {
 					voidEmailHint.classList.toggle("hidden", !isVoid);
 				}
+			} else if (action === "adjust-settlement-mode") {
+				const partialContainer = document.getElementById(
+					"adjust-partial-amount-container",
+				);
+				const partialInput = document.getElementById(
+					"adjust-partial-refund-amount",
+				);
+				const isPartial = el.value === "partial_refund";
+				if (partialContainer) {
+					partialContainer.classList.toggle("hidden", !isPartial);
+				}
+				if (partialInput) {
+					partialInput.disabled = !isPartial;
+					partialInput.required = isPartial;
+				}
+				const form = el.closest("form");
+				if (form) {
+					updateAdjustSettlementPreview(form);
+				}
 			} else if (action === "financial-period-change") {
 				const isCustom = el.value === "custom";
 				const customRow = document.getElementById("custom-date-range-fields");
@@ -1009,6 +1063,11 @@
 		const action = el.getAttribute("data-action");
 		if (action === "cancel-partial-amount") {
 			updateCancelPartialPreview(el);
+		} else if (action === "adjust-settlement-partial-input") {
+			const form = el.closest("form");
+			if (form) {
+				updateAdjustSettlementPreview(form);
+			}
 		}
 	});
 

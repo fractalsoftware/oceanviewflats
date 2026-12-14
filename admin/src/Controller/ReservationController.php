@@ -32,6 +32,8 @@ use OceanViewFlats\Domain\Quote\QuoteEngineInterface;
 use OceanViewFlats\Domain\Reservation\ActorContext;
 use OceanViewFlats\Domain\Reservation\CancellationPreview;
 use OceanViewFlats\Domain\Reservation\CancellationRequest;
+use OceanViewFlats\Domain\Reservation\CancellationSettlementAdjustmentRequest;
+use OceanViewFlats\Domain\Reservation\CancellationSettlementMode;
 use OceanViewFlats\Domain\Reservation\Dashboard\AlertType;
 use OceanViewFlats\Domain\Reservation\Dashboard\OperationalAlertDismissalRepositoryInterface;
 use OceanViewFlats\Domain\Reservation\Dashboard\PdoOperationalAlertDismissalRepository;
@@ -1185,6 +1187,246 @@ final class ReservationController
         ]);
 
         return Response::html($modalHtml, 422);
+    }
+
+    /**
+     * Renders the Cancellation Settlement Adjustment modal for eligible Cancelled Reservations.
+     *
+     * @param array<string, mixed> $session
+     */
+    public function adjustSettlementModal(Request $request, array &$session): Response
+    {
+        $currentUser = $this->buildCurrentUser($session);
+        if (!in_array($currentUser['role'], self::AUTHORIZED_PII_REDACTION_ROLES, true)) {
+            if ($request->isHtmx()) {
+                return Response::forbidden('<div class="p-4 text-xs text-rose-600 font-semibold">Forbidden: Administrator privileges required to adjust cancellation settlement.</div>', isHtmx: true);
+            }
+            return Response::forbidden('403 Forbidden: Administrator privileges required to adjust cancellation settlement.', isHtmx: false);
+        }
+
+        $uid = (string) ($request->getAttribute('uid') ?? '');
+        $reservation = $this->repository->findByUid($uid);
+
+        if ($reservation === null) {
+            return Response::html('<div class="p-4 text-xs text-rose-600 font-semibold">Reservation not found</div>', 404);
+        }
+
+        $eligibilityError = $this->validateSettlementAdjustmentEligibility($reservation);
+        if ($eligibilityError !== null) {
+            return Response::html(
+                '<div class="p-4 text-xs text-rose-600 font-semibold">' . htmlspecialchars($eligibilityError, ENT_QUOTES, 'UTF-8') . '</div>',
+                422
+            );
+        }
+
+        $returnContext = $this->normalizeAdjustmentReturnContext((string) $request->getQuery('return_context', 'drawer'));
+
+        return $this->renderAdjustSettlementModal(
+            reservation: $reservation,
+            returnContext: $returnContext,
+            errorMessage: null,
+            oldInput: [],
+            csrfToken: (string) ($session['csrf_token'] ?? ''),
+            statusCode: 200
+        );
+    }
+
+    /**
+     * Executes a Cancellation Settlement Adjustment on an eligible Cancelled Reservation.
+     *
+     * @param array<string, mixed> $session
+     */
+    public function adjustSettlement(Request $request, array &$session): Response
+    {
+        $currentUser = $this->buildCurrentUser($session);
+        if (!in_array($currentUser['role'], self::AUTHORIZED_PII_REDACTION_ROLES, true)) {
+            if ($request->isHtmx()) {
+                return Response::forbidden('<div class="p-4 text-xs text-rose-600 font-semibold">Forbidden: Administrator privileges required to adjust cancellation settlement.</div>', isHtmx: true);
+            }
+            return Response::forbidden('403 Forbidden: Administrator privileges required to adjust cancellation settlement.', isHtmx: false);
+        }
+
+        // 1. Verify CSRF Token (supports HX-CSRF-TOKEN, X-CSRF-TOKEN, or POST csrf_token)
+        $sessionCsrf = (string) ($session['csrf_token'] ?? '');
+        $clientCsrf = (string) (
+            $request->getHeader('HX-CSRF-TOKEN')
+            ?? $request->getHeader('X-CSRF-TOKEN')
+            ?? $request->getPost('csrf_token')
+            ?? ''
+        );
+        if ($sessionCsrf === '' || $clientCsrf === '' || !hash_equals($sessionCsrf, $clientCsrf)) {
+            return Response::html('<div class="p-4 text-xs text-rose-600 font-semibold">Invalid or expired CSRF token. Please refresh.</div>', 403);
+        }
+
+        // 2. Acquire reservation and check eligibility
+        $uid = (string) ($request->getAttribute('uid') ?? '');
+        $reservation = $this->repository->findByUid($uid);
+        if ($reservation === null) {
+            return Response::html('<div class="p-4 text-xs text-rose-600 font-semibold">Reservation not found</div>', 404);
+        }
+
+        $eligibilityError = $this->validateSettlementAdjustmentEligibility($reservation);
+        if ($eligibilityError !== null) {
+            return Response::html(
+                '<div class="p-4 text-xs text-rose-600 font-semibold">' . htmlspecialchars($eligibilityError, ENT_QUOTES, 'UTF-8') . '</div>',
+                422
+            );
+        }
+
+        $returnContext = $this->normalizeAdjustmentReturnContext((string) $request->getPost('return_context', 'drawer'));
+        $modeRaw = trim((string) $request->getPost('settlement_mode', ''));
+        $reason = trim((string) $request->getPost('reason', ''));
+        $targetRefundedRaw = $request->getPost('target_refunded_amount');
+
+        $oldInput = [
+            'settlement_mode' => $modeRaw,
+            'target_refunded_amount' => $targetRefundedRaw !== null ? (string) $targetRefundedRaw : '',
+            'reason' => $reason,
+        ];
+
+        $failWithModalError = fn(string $errorMessage): Response => $this->renderAdjustSettlementModal(
+            reservation: $reservation,
+            returnContext: $returnContext,
+            errorMessage: $errorMessage,
+            oldInput: $oldInput,
+            csrfToken: $sessionCsrf,
+            statusCode: 422
+        );
+
+        $mode = CancellationSettlementMode::tryFrom($modeRaw);
+        if ($mode === null) {
+            return $failWithModalError('Please select a valid settlement outcome.');
+        }
+
+        if ($reason === '') {
+            return $failWithModalError('Adjustment reason is required.');
+        }
+
+        $targetRefundedAmount = null;
+        if ($mode->isPartialRefund()) {
+            $rawStr = trim((string) ($targetRefundedRaw ?? ''));
+            if ($rawStr === '' || !is_numeric($rawStr)) {
+                return $failWithModalError('Partial refund target amount must be a valid number greater than 0 COP.');
+            }
+            $targetRefundedAmount = (float) $rawStr;
+        }
+
+        $adminUserId = $currentUser['id'];
+        $actor = $adminUserId !== null
+            ? ActorContext::admin($adminUserId, $request->getClientIp(), (string) $request->getHeader('User-Agent', ''))
+            : new ActorContext(adminUserId: null, ipAddress: $request->getClientIp(), userAgent: (string) $request->getHeader('User-Agent', ''), source: 'admin');
+
+        $adjustmentRequest = new CancellationSettlementAdjustmentRequest(
+            targetMode: $mode,
+            reason: $reason,
+            targetRefundedAmountCop: $targetRefundedAmount,
+            dispatchGatewayRefund: false,
+            idempotencyKey: null,
+            actor: $actor,
+            sendCancellationEmail: false
+        );
+
+        try {
+            $result = $this->lifecycleEngine->adjustCancellationSettlement($uid, $adjustmentRequest);
+        } catch (ReservationNotFoundException) {
+            return Response::html('<div class="p-4 text-xs text-rose-600 font-semibold">Reservation not found</div>', 404);
+        } catch (ReservationValidationException|ExcessiveRefundException|InvalidArgumentException $e) {
+            return $failWithModalError($e->getMessage());
+        } catch (InvalidReservationStateException $e) {
+            return Response::html('<div class="p-4 text-xs text-rose-600 font-semibold">' . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') . '</div>', 422);
+        } catch (Throwable $e) {
+            return Response::html('<div class="p-4 text-xs text-rose-600 font-semibold">Settlement adjustment failed unexpectedly: ' . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') . '</div>', 500);
+        }
+
+        if ($returnContext === 'financial_report') {
+            if ($request->isHtmx()) {
+                return new Response(
+                    statusCode: 200,
+                    headers: [
+                        'Content-Type' => 'text/html; charset=UTF-8',
+                        'HX-Trigger' => 'reservationUpdated',
+                    ],
+                    body: '<div id="modal-container" hx-swap-oob="innerHTML"></div>'
+                );
+            }
+
+            return Response::redirect('/financial-report');
+        }
+
+        $savedReservation = $result->reservation;
+        $updatedDossier = $this->search->findWithAuditTrail($uid);
+        $drawerHtml = $this->renderDetailDrawerHtml(
+            $updatedDossier !== null ? $updatedDossier->toArray() : ['reservation' => $savedReservation->toArray()],
+            $session
+        );
+
+        if ($request->isHtmx()) {
+            return $this->buildCloseModalAndOpenDrawerResponse($drawerHtml);
+        }
+
+        return Response::redirect('/reservations/' . urlencode($uid));
+    }
+
+    private function validateSettlementAdjustmentEligibility(Reservation $reservation): ?string
+    {
+        if ($reservation->isConcluded()) {
+            return sprintf('Reservation %s has already concluded past departure threshold (ADR 0009).', $reservation->reservationUid);
+        }
+
+        if (!$reservation->status->isCancelled()) {
+            return sprintf(
+                'Cancellation settlement adjustment is only allowed for cancelled reservations (current status: %s).',
+                $reservation->status->value
+            );
+        }
+
+        if (strtolower(trim($reservation->source)) === 'owner_stay') {
+            return 'Cancellation settlement adjustment is not allowed for non-commercial owner stays.';
+        }
+
+        if (trim((string) ($reservation->mercadopagoPaymentId ?? '')) !== '') {
+            return 'Cancellation settlement adjustment is not yet supported for Mercado Pago payment-backed reservations.';
+        }
+
+        return null;
+    }
+
+    private function normalizeAdjustmentReturnContext(string $raw): string
+    {
+        return trim($raw) === 'financial_report' ? 'financial_report' : 'drawer';
+    }
+
+    /**
+     * @param array<string, mixed> $oldInput
+     */
+    private function renderAdjustSettlementModal(
+        Reservation $reservation,
+        string $returnContext,
+        ?string $errorMessage,
+        array $oldInput,
+        string $csrfToken,
+        int $statusCode = 200
+    ): Response {
+        $totalPrice = round(max(0.0, $reservation->totalPrice), 2);
+        $currentRefunded = round(max(0.0, $reservation->refundedAmount), 2);
+        $paymentStatusNorm = strtolower(trim((string) ($reservation->paymentStatus ?? '')));
+        $wasSettled = in_array($paymentStatusNorm, ['approved', 'partially_refunded', 'refunded'], true)
+            || $currentRefunded > 0.0;
+        $currentPolicyRetention = $wasSettled
+            ? max(0.0, round($totalPrice - $currentRefunded, 2))
+            : 0.0;
+
+        $modalHtml = $this->viewRenderer->renderPartial('reservations/_adjust_settlement_modal.php', [
+            'reservation' => $reservation->toArray(),
+            'currentPolicyRetention' => $currentPolicyRetention,
+            'isZeroPrice' => $totalPrice <= 0.0,
+            'returnContext' => $returnContext,
+            'errorMessage' => $errorMessage,
+            'oldInput' => $oldInput,
+            'csrfToken' => $csrfToken,
+        ]);
+
+        return Response::html($modalHtml, $statusCode);
     }
 
     /**

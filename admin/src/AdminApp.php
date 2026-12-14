@@ -448,6 +448,8 @@ final class AdminApp
             ->post('/reservations/{uid}/redact-pii', [$reservationController, 'redactPii'], RouteAccess::PRIVILEGED)
             ->get('/reservations/{uid}/cancel-modal', [$reservationController, 'cancelModal'], RouteAccess::PRIVILEGED)
             ->post('/reservations/{uid}/cancel', [$reservationController, 'cancel'], RouteAccess::PRIVILEGED)
+            ->get('/reservations/{uid}/adjust-settlement', [$reservationController, 'adjustSettlementModal'], RouteAccess::PRIVILEGED)
+            ->post('/reservations/{uid}/adjust-settlement', [$reservationController, 'adjustSettlement'], RouteAccess::PRIVILEGED)
             ->get('/rates', [$rateController, 'index'], RouteAccess::AUTHENTICATED)
             ->get('/rates/new', [$rateController, 'newTier'], RouteAccess::PRIVILEGED)
             ->post('/rates', [$rateController, 'create'], RouteAccess::PRIVILEGED)

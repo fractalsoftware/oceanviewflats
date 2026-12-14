@@ -72,4 +72,20 @@ interface ReservationLifecycleEngineInterface
      * @throws \InvalidArgumentException If reservation does not exist.
      */
     public function cancel(string $reservationUid, CancellationRequest $request): CancellationResult;
+
+    /**
+     * Reconciles the financial settlement of an existing Cancelled Reservation
+     * (full/partial refund, Policy Retention, or unpaid void) without altering
+     * terminal stay status, calendar dates, or Access Credentials (ADR 0011).
+     *
+     * @throws ReservationNotFoundException If reservation does not exist.
+     * @throws InvalidReservationStateException If reservation is not an eligible commercial cancelled stay.
+     * @throws ReservationValidationException If adjustment inputs, eligibility, or no-op checks fail.
+     * @throws ExcessiveRefundException If requested refunded amount exceeds total Quote.
+     * @throws GatewayRefundException If external payment refund gateway rejects or fails.
+     */
+    public function adjustCancellationSettlement(
+        string $reservationUid,
+        CancellationSettlementAdjustmentRequest $request
+    ): CancellationSettlementAdjustmentResult;
 }
