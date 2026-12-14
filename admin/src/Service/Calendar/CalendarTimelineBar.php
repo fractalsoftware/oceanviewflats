@@ -62,7 +62,7 @@ final class CalendarTimelineBar
     }
 
     /**
-     * Returns an immutable copy of this bar flagged with booking conflict metadata.
+     * Returns an immutable copy of this bar flagged with Reservation conflict metadata.
      *
      * @param list<string> $conflictMessages
      */
@@ -141,7 +141,7 @@ final class CalendarTimelineBar
      * Booking Source group, Pending status, Concluded status, conflict state, and
      * non-destructive Highlight Filter dimming state.
      *
-     * Note: Rose is strictly reserved for Operational Warning Indicators and booking conflicts.
+     * Note: Rose is strictly reserved for Operational Warning Indicators and Reservation conflicts.
      */
     public function getBarCssClasses(bool $isDimmed = false): string
     {

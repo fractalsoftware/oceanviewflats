@@ -13,28 +13,14 @@
 
 $isCalendar = ($activeView === 'calendar');
 
-$calendarSwitchParams = ['view' => 'calendar'];
-if ($monthParam !== '') {
-    $calendarSwitchParams['month'] = $monthParam;
-}
-if ($propertyFilter !== 'all') {
-    $calendarSwitchParams['property_id'] = $propertyFilter;
-}
-if (isset($filters['show_rates']) && in_array(strtolower(trim((string) $filters['show_rates'])), ['0', 'false', 'off', 'no'], true)) {
-    $calendarSwitchParams['show_rates'] = '0';
-}
-if (isset($filters['show_holidays']) && in_array(strtolower(trim((string) $filters['show_holidays'])), ['0', 'false', 'off', 'no'], true)) {
-    $calendarSwitchParams['show_holidays'] = '0';
-}
-$normalizedHighlightSource = \OceanViewFlats\Admin\Service\ReservationCalendarQueryService::normalizeHighlightSource($filters['highlight_source'] ?? null);
-if ($normalizedHighlightSource !== 'all') {
-    $calendarSwitchParams['highlight_source'] = $normalizedHighlightSource;
-}
-$normalizedHighlightRegistry = \OceanViewFlats\Admin\Service\ReservationCalendarQueryService::normalizeHighlightRegistry($filters['highlight_registry'] ?? null);
-if ($normalizedHighlightRegistry === 'pending') {
-    $calendarSwitchParams['highlight_registry'] = 'pending';
-}
-$calendarSwitchUrl = '/reservations?' . http_build_query($calendarSwitchParams);
+$calendarSwitchUrl = \OceanViewFlats\Admin\Service\ReservationCalendarQueryService::buildCalendarUrl(
+    month: $monthParam,
+    propertyFilter: $propertyFilter,
+    showRates: \OceanViewFlats\Admin\Service\ReservationCalendarQueryService::parseLayerToggle($filters['show_rates'] ?? null, true),
+    showHolidays: \OceanViewFlats\Admin\Service\ReservationCalendarQueryService::parseLayerToggle($filters['show_holidays'] ?? null, true),
+    highlightSource: \OceanViewFlats\Admin\Service\ReservationCalendarQueryService::normalizeHighlightSource($filters['highlight_source'] ?? null),
+    highlightRegistry: \OceanViewFlats\Admin\Service\ReservationCalendarQueryService::normalizeHighlightRegistry($filters['highlight_registry'] ?? null)
+);
 
 $listSwitchParams = ['view' => 'list'];
 if ($propertyFilter !== 'all') {

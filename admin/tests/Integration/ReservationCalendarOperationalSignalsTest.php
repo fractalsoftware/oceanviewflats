@@ -296,6 +296,7 @@ final class ReservationCalendarOperationalSignalsTest extends TestCase
         $day1Payload = json_decode($day1El->getAttribute('data-calendar-popover'), true);
         $this->assertIsArray($day1Payload);
         $this->assertSame('turnover', $day1Payload['type']);
+        $this->assertSame('Turnover', $day1Payload['status']);
         $this->assertSame('2026-05-01', $day1Payload['date']);
         $this->assertSame([PiiRedactionServiceInterface::REDACTED_GUEST_NAME], $day1Payload['departingGuests']);
         $this->assertSame(['Elena Morales'], $day1Payload['arrivingGuests']);
@@ -754,5 +755,92 @@ final class ReservationCalendarOperationalSignalsTest extends TestCase
         $concludedBar = $this->requireBarById($xpathCleared, 'res-concluded-ext');
         $this->assertStringContainsString('opacity-60', $concludedBar->getAttribute('class'));
         $this->assertSame(0, $this->xpathCount($xpathCleared, '//*[@data-calendar-highlight-clear="true"]'));
+    }
+
+    public function testReservationPopoverIncludesCondominiumClearanceStatusAcrossStates(): void
+    {
+        // 1. Synced Condominium Clearance with Clearance Number (#12345)
+        $this->insertReservation([
+            'reservation_uid' => 'res-clr-synced',
+            'property_id' => '1606',
+            'guest_name' => 'Synced Guest',
+            'check_in' => '2026-05-16',
+            'check_out' => '2026-05-18',
+            'registry_completed' => 1,
+        ]);
+        $this->clearanceRepo->save(new CondominiumClearance(
+            id: null,
+            reservationUid: 'res-clr-synced',
+            propertyId: '1606',
+            status: CondominiumClearance::STATUS_SYNCED,
+            clearanceNumber: '12345',
+            errorMessage: null,
+            requestPayload: null,
+            attempts: 1,
+            lastAttemptAt: '2026-05-15 09:00:00',
+            syncedAt: '2026-05-15 09:00:05'
+        ));
+
+        // 2. Failed Condominium Clearance
+        $this->insertReservation([
+            'reservation_uid' => 'res-clr-failed',
+            'property_id' => '1606',
+            'guest_name' => 'Failed Clearance Guest',
+            'check_in' => '2026-05-19',
+            'check_out' => '2026-05-21',
+            'registry_completed' => 1,
+        ]);
+        $this->insertFailedClearance('res-clr-failed', '1606', 'HTTP 502 Bad Gateway');
+
+        // 3. Explicit Pending Condominium Clearance record
+        $this->insertReservation([
+            'reservation_uid' => 'res-clr-pending-record',
+            'property_id' => '1606',
+            'guest_name' => 'Pending Record Guest',
+            'check_in' => '2026-05-22',
+            'check_out' => '2026-05-24',
+            'registry_completed' => 1,
+        ]);
+        $this->clearanceRepo->save(CondominiumClearance::createPending('res-clr-pending-record', '1606'));
+
+        // 4. Guest Registry completed with no clearance record yet -> Pending
+        $this->insertReservation([
+            'reservation_uid' => 'res-clr-pending-implicit',
+            'property_id' => '1707',
+            'guest_name' => 'Registered Pending Guest',
+            'check_in' => '2026-05-16',
+            'check_out' => '2026-05-19',
+            'registry_completed' => 1,
+        ]);
+
+        // 5. Guest Registry incomplete with no clearance record -> Awaiting Guest Registry
+        $this->insertReservation([
+            'reservation_uid' => 'res-clr-awaiting-reg',
+            'property_id' => '1707',
+            'guest_name' => 'Unregistered Guest',
+            'check_in' => '2026-05-20',
+            'check_out' => '2026-05-23',
+            'registry_completed' => 0,
+        ]);
+
+        $response = $this->getCalendar();
+        $this->assertSame(200, $response->getStatusCode());
+        $xpath = $this->createXPath($response->getBody());
+
+        $expectedStates = [
+            'res-clr-synced' => ['Synced (#12345)', 'synced'],
+            'res-clr-failed' => ['Failed', 'failed'],
+            'res-clr-pending-record' => ['Pending', 'pending'],
+            'res-clr-pending-implicit' => ['Pending', 'pending'],
+            'res-clr-awaiting-reg' => ['Awaiting Guest Registry', 'awaiting_registry'],
+        ];
+
+        foreach ($expectedStates as $uid => [$expectedLabel, $expectedKey]) {
+            $bar = $this->requireBarById($xpath, $uid);
+            $payload = json_decode($bar->getAttribute('data-calendar-popover'), true, 512, JSON_THROW_ON_ERROR);
+            $this->assertIsArray($payload);
+            $this->assertSame($expectedLabel, $payload['clearance_status'] ?? null, "Unexpected clearance_status for {$uid}");
+            $this->assertSame($expectedKey, $payload['clearanceStatusKey'] ?? null, "Unexpected clearanceStatusKey for {$uid}");
+        }
     }
 }

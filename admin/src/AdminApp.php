@@ -281,13 +281,9 @@ final class AdminApp
             cacheDir: $cacheDir
         );
 
-        $calendarNow = null;
-        foreach (['reservation_calendar_now', 'calendar_now', 'now'] as $clockKey) {
-            if (isset($options[$clockKey]) && $options[$clockKey] instanceof \DateTimeImmutable) {
-                $calendarNow = $options[$clockKey];
-                break;
-            }
-        }
+        $calendarNow = isset($options['calendar_now']) && $options['calendar_now'] instanceof \DateTimeImmutable
+            ? $options['calendar_now']
+            : null;
 
         // 7. Channel Sync & Calendar Blocks Controllers
         $channelSyncController = new ChannelSyncController(

@@ -25,7 +25,7 @@ use PHPUnit\Framework\TestCase;
 /**
  * Full-kernel in-process HTTP integration tests for Ticket #401:
  * Maintenance Blocks, un-onboarded Channel Blocks, Channel Block Absorption (ADR 0007),
- * dynamic overlap sub-lane stacking, booking conflict indicators, ADR 0006 coexistence
+ * dynamic overlap sub-lane stacking, Reservation conflict indicators, ADR 0006 coexistence
  * & concluded immutability, Maintenance Block detail drawer RBAC across all 4 roles,
  * and OOB-safe live-refresh mutations from /reservations.
  */
@@ -338,6 +338,10 @@ final class ReservationCalendarBlocksAndSublanesTest extends TestCase
 
         $this->assertStringContainsString('data-calendar-lane="1"', $html);
         $this->assertStringContainsString('data-calendar-conflict="true"', $html);
+        $this->assertStringContainsString('title="Reservation conflict detected"', $html);
+        $this->assertStringContainsString('aria-label="Reservation conflict"', $html);
+        $this->assertStringContainsString('Reservation conflict: overlaps Reservation', $html);
+        $this->assertStringNotContainsString('Booking conflict', $html);
         $this->assertStringContainsString('ring-rose-500', $html);
         $this->assertMatchesRegularExpression('/data-reservation-uid="res-overlap-a"[^>]*data-has-conflict="1"/', $html);
         $this->assertMatchesRegularExpression('/data-reservation-uid="res-overlap-b"[^>]*data-has-conflict="1"/', $html);

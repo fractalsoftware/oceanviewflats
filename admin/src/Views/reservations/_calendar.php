@@ -20,45 +20,14 @@ $highlightRegistryFilter = \OceanViewFlats\Admin\Service\ReservationCalendarQuer
 $isRegistryPendingHighlighted = ($highlightRegistryFilter === 'pending');
 $isHighlightActive = ($highlightSourceFilter !== 'all') || $isRegistryPendingHighlighted;
 
-$buildCalendarUrl = static function (
-    string $targetMonth,
-    string $targetProperty,
-    bool $targetShowRates,
-    bool $targetShowHolidays,
-    string $targetHighlightSource = 'all',
-    string $targetHighlightRegistry = 'all'
-): string {
-    $params = [
-        'view' => 'calendar',
-        'month' => $targetMonth,
-    ];
-    if ($targetProperty !== 'all') {
-        $params['property_id'] = $targetProperty;
-    }
-    if (!$targetShowRates) {
-        $params['show_rates'] = '0';
-    }
-    if (!$targetShowHolidays) {
-        $params['show_holidays'] = '0';
-    }
-    if ($targetHighlightSource !== 'all') {
-        $params['highlight_source'] = $targetHighlightSource;
-    }
-    if ($targetHighlightRegistry === 'pending') {
-        $params['highlight_registry'] = 'pending';
-    }
-
-    return '/reservations?' . http_build_query($params);
-};
-
-$currentCalendarUrl = $buildCalendarUrl($calendar->month, $calendar->propertyFilter, $showRatesLayer, $showHolidaysLayer, $highlightSourceFilter, $highlightRegistryFilter);
-$prevCalendarUrl = $buildCalendarUrl($calendar->previousMonth, $calendar->propertyFilter, $showRatesLayer, $showHolidaysLayer, $highlightSourceFilter, $highlightRegistryFilter);
-$nextCalendarUrl = $buildCalendarUrl($calendar->nextMonth, $calendar->propertyFilter, $showRatesLayer, $showHolidaysLayer, $highlightSourceFilter, $highlightRegistryFilter);
-$todayCalendarUrl = $buildCalendarUrl($calendar->todayMonth, $calendar->propertyFilter, $showRatesLayer, $showHolidaysLayer, $highlightSourceFilter, $highlightRegistryFilter);
-$toggleRatesUrl = $buildCalendarUrl($calendar->month, $calendar->propertyFilter, !$showRatesLayer, $showHolidaysLayer, $highlightSourceFilter, $highlightRegistryFilter);
-$toggleHolidaysUrl = $buildCalendarUrl($calendar->month, $calendar->propertyFilter, $showRatesLayer, !$showHolidaysLayer, $highlightSourceFilter, $highlightRegistryFilter);
-$toggleRegistryHighlightUrl = $buildCalendarUrl($calendar->month, $calendar->propertyFilter, $showRatesLayer, $showHolidaysLayer, $highlightSourceFilter, $isRegistryPendingHighlighted ? 'all' : 'pending');
-$clearHighlightUrl = $buildCalendarUrl($calendar->month, $calendar->propertyFilter, $showRatesLayer, $showHolidaysLayer, 'all', 'all');
+$currentCalendarUrl = \OceanViewFlats\Admin\Service\ReservationCalendarQueryService::buildCalendarUrl($calendar->month, $calendar->propertyFilter, $showRatesLayer, $showHolidaysLayer, $highlightSourceFilter, $highlightRegistryFilter);
+$prevCalendarUrl = \OceanViewFlats\Admin\Service\ReservationCalendarQueryService::buildCalendarUrl($calendar->previousMonth, $calendar->propertyFilter, $showRatesLayer, $showHolidaysLayer, $highlightSourceFilter, $highlightRegistryFilter);
+$nextCalendarUrl = \OceanViewFlats\Admin\Service\ReservationCalendarQueryService::buildCalendarUrl($calendar->nextMonth, $calendar->propertyFilter, $showRatesLayer, $showHolidaysLayer, $highlightSourceFilter, $highlightRegistryFilter);
+$todayCalendarUrl = \OceanViewFlats\Admin\Service\ReservationCalendarQueryService::buildCalendarUrl($calendar->todayMonth, $calendar->propertyFilter, $showRatesLayer, $showHolidaysLayer, $highlightSourceFilter, $highlightRegistryFilter);
+$toggleRatesUrl = \OceanViewFlats\Admin\Service\ReservationCalendarQueryService::buildCalendarUrl($calendar->month, $calendar->propertyFilter, !$showRatesLayer, $showHolidaysLayer, $highlightSourceFilter, $highlightRegistryFilter);
+$toggleHolidaysUrl = \OceanViewFlats\Admin\Service\ReservationCalendarQueryService::buildCalendarUrl($calendar->month, $calendar->propertyFilter, $showRatesLayer, !$showHolidaysLayer, $highlightSourceFilter, $highlightRegistryFilter);
+$toggleRegistryHighlightUrl = \OceanViewFlats\Admin\Service\ReservationCalendarQueryService::buildCalendarUrl($calendar->month, $calendar->propertyFilter, $showRatesLayer, $showHolidaysLayer, $highlightSourceFilter, $isRegistryPendingHighlighted ? 'all' : 'pending');
+$clearHighlightUrl = \OceanViewFlats\Admin\Service\ReservationCalendarQueryService::buildCalendarUrl($calendar->month, $calendar->propertyFilter, $showRatesLayer, $showHolidaysLayer, 'all', 'all');
 
 $monthNames = [
     1 => 'January',
@@ -520,7 +489,7 @@ $canManage = $userRole !== null && $userRole->canManage();
                                                 $nightWord,
                                                 $bar->sourceLabel,
                                                 ucfirst($bar->status),
-                                                $bar->hasConflict ? ', Booking conflict' : '',
+                                                $bar->hasConflict ? ', Reservation conflict' : '',
                                                 $bar->hasWarning ? ', Operational Warning: ' . implode('; ', $bar->warningMessages) : ''
                                             );
 
@@ -573,8 +542,8 @@ $canManage = $userRole !== null && $userRole->canManage();
                                                 <?php if ($bar->hasConflict): ?>
                                                     <span data-calendar-conflict="true"
                                                           class="shrink-0 inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-rose-600 text-white text-3xs font-bold leading-none ring-1 ring-white shadow-2xs"
-                                                          title="Booking conflict detected"
-                                                          aria-label="Booking conflict">!</span>
+                                                          title="Reservation conflict detected"
+                                                          aria-label="Reservation conflict">!</span>
                                                 <?php endif; ?>
                                                 <?php if ($bar->hasWarning): ?>
                                                     <span data-calendar-warning="true"

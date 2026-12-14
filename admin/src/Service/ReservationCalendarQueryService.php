@@ -19,6 +19,7 @@ use OceanViewFlats\Admin\Service\Calendar\ReservationCalendarViewData;
 use OceanViewFlats\Domain\Finance\ColombianStatutoryCalendar;
 use OceanViewFlats\Domain\Finance\FinancialReportEngineInterface;
 use OceanViewFlats\Domain\Finance\ParafiscalPeriod;
+use OceanViewFlats\Domain\Fulfillment\CondominiumClearance;
 use OceanViewFlats\Domain\Fulfillment\CondominiumClearanceRepositoryInterface;
 use OceanViewFlats\Domain\Privacy\PiiRedactionServiceInterface;
 use OceanViewFlats\Domain\Quote\PropertyRatesConfig;
@@ -42,7 +43,7 @@ use Throwable;
  * (inclusively on departure so stays checking out on the 1st of the month render a morning
  * departure stub), excludes Cancelled Reservations and expired Pending Reservations (ADR 0003),
  * handles Concluded Reservations and Law 1581 PII Redaction (ADR 0009, ADR 0012), flags genuine
- * booking collisions, and packs bars into non-overlapping half-open Night sub-lanes per Property.
+ * Reservation conflicts, and packs bars into non-overlapping half-open Night sub-lanes per Property.
  */
 final class ReservationCalendarQueryService
 {
@@ -125,7 +126,6 @@ final class ReservationCalendarQueryService
         if ($isPrivileged) {
             $parafiscalMilestones = $this->resolveParafiscalMilestonesForMonth(
                 year: $year,
-                monthNumber: $monthNumber,
                 monthStart: $monthStart,
                 monthEnd: $monthEnd,
                 targetProperties: $targetProperties,
@@ -255,13 +255,22 @@ final class ReservationCalendarQueryService
                 dismissedAlertIds: $dismissedAlertIds
             );
 
+            $clearance = $this->loadClearanceForReservation($reservation->reservationUid);
+            [$clearanceStatusLabel, $clearanceStatusKey] = $this->resolveClearanceStatus(
+                reservation: $reservation,
+                clearance: $clearance,
+                failedClearanceMap: $failedClearanceMap
+            );
+
             $bar = $this->buildReservationBar(
                 reservation: $reservation,
                 monthStart: $monthStart,
                 monthEnd: $monthEnd,
                 daysInMonth: $daysInMonth,
                 referenceNow: $referenceNow,
-                warningMessages: $reservationWarnings
+                warningMessages: $reservationWarnings,
+                clearanceStatus: $clearanceStatusLabel,
+                clearanceStatusKey: $clearanceStatusKey
             );
             if ($bar === null) {
                 continue;
@@ -414,7 +423,7 @@ final class ReservationCalendarQueryService
             }
         }
 
-        // 5. Detect genuine booking collisions, pack bars into non-overlapping sub-lanes,
+        // 5. Detect genuine Reservation conflicts, pack bars into non-overlapping sub-lanes,
         // resolve Turnover Indicators, Seasonal Rate Tier bands, and Month Summary Strip metrics
         $propertyTimelines = [];
         /** @var list<CalendarPropertySummaryMetric> $propertySummaryMetrics */
@@ -425,7 +434,7 @@ final class ReservationCalendarQueryService
         $totalTurnovers = 0;
 
         foreach ($targetProperties as $pid) {
-            $barsWithConflicts = $this->applyBookingConflicts($barsByProperty[$pid]);
+            $barsWithConflicts = $this->applyReservationConflicts($barsByProperty[$pid]);
             $lanes = $this->packIntoLanes($barsWithConflicts);
             $rateBands = $this->buildRateBandsForProperty(
                 propertyId: $pid,
@@ -574,22 +583,96 @@ final class ReservationCalendarQueryService
     }
 
     /**
-     * @param list<string> $warningMessages
+     * Parses a boolean contextual layer toggle query parameter (`show_rates`, `show_holidays`).
      */
-    private function buildReservationBar(
-        Reservation $reservation,
+    public static function parseLayerToggle(mixed $rawValue, bool $default = true): bool
+    {
+        if ($rawValue === null || !is_scalar($rawValue)) {
+            return $default;
+        }
+
+        $normalized = strtolower(trim((string) $rawValue));
+        if ($normalized === '') {
+            return $default;
+        }
+
+        if (in_array($normalized, ['0', 'false', 'off', 'no'], true)) {
+            return false;
+        }
+
+        if (in_array($normalized, ['1', 'true', 'on', 'yes'], true)) {
+            return true;
+        }
+
+        return $default;
+    }
+
+    /**
+     * Assembles a canonical `/reservations?view=calendar...` URL preserving active month,
+     * Property Filter, contextual layer toggles, and non-destructive Highlight Filters.
+     */
+    public static function buildCalendarUrl(
+        string $month = '',
+        string $propertyFilter = 'all',
+        bool $showRates = true,
+        bool $showHolidays = true,
+        string $highlightSource = 'all',
+        string $highlightRegistry = 'all'
+    ): string {
+        $params = ['view' => 'calendar'];
+        $trimmedMonth = trim($month);
+        if ($trimmedMonth !== '') {
+            $params['month'] = $trimmedMonth;
+        }
+        $normalizedProperty = self::normalizePropertyFilter($propertyFilter);
+        if ($normalizedProperty !== 'all') {
+            $params['property_id'] = $normalizedProperty;
+        }
+        if (!$showRates) {
+            $params['show_rates'] = '0';
+        }
+        if (!$showHolidays) {
+            $params['show_holidays'] = '0';
+        }
+        $normalizedSource = self::normalizeHighlightSource($highlightSource);
+        if ($normalizedSource !== 'all') {
+            $params['highlight_source'] = $normalizedSource;
+        }
+        $normalizedRegistry = self::normalizeHighlightRegistry($highlightRegistry);
+        if ($normalizedRegistry === 'pending') {
+            $params['highlight_registry'] = 'pending';
+        }
+
+        return '/reservations?' . http_build_query($params);
+    }
+
+    /**
+     * Computes half-open Night bar geometry with half-day inset Check-in / Check-out edges.
+     *
+     * @return ?array{
+     *     leftPercent: float,
+     *     widthPercent: float,
+     *     visibleStartDayIndex: int,
+     *     visibleEndDayIndex: int,
+     *     continuesFromPreviousMonth: bool,
+     *     continuesIntoNextMonth: bool,
+     *     isCheckoutStubOnly: bool,
+     *     nights: int
+     * }
+     */
+    private function computeBarGeometry(
+        string $startDate,
+        string $endDate,
         string $monthStart,
         string $monthEnd,
-        int $daysInMonth,
-        DateTimeImmutable $referenceNow,
-        array $warningMessages = []
-    ): ?CalendarTimelineBar {
-        $startOffset = $this->daysBetween($monthStart, $reservation->checkIn);
-        $endOffset = $this->daysBetween($monthStart, $reservation->checkOut);
+        int $daysInMonth
+    ): ?array {
+        $startOffset = $this->daysBetween($monthStart, $startDate);
+        $endOffset = $this->daysBetween($monthStart, $endDate);
 
-        $continuesFromPreviousMonth = ($reservation->checkIn < $monthStart);
-        $continuesIntoNextMonth = ($reservation->checkOut > $monthEnd);
-        $isCheckoutStubOnly = ($reservation->checkOut === $monthStart);
+        $continuesFromPreviousMonth = ($startDate < $monthStart);
+        $continuesIntoNextMonth = ($endDate > $monthEnd);
+        $isCheckoutStubOnly = ($endDate === $monthStart);
 
         // Half-open Night geometry with half-day inset Check-in / Check-out edges:
         // Column i spans [i, i+1), with morning departure [i, i+0.5) and afternoon arrival [i+0.5, i+1).
@@ -608,7 +691,44 @@ final class ReservationCalendarQueryService
             ? 0
             : max(0, min($daysInMonth - 1, $endOffset));
 
-        $nights = max(1, $this->daysBetween($reservation->checkIn, $reservation->checkOut));
+        $nights = max(1, $this->daysBetween($startDate, $endDate));
+
+        return [
+            'leftPercent' => $leftPercent,
+            'widthPercent' => $widthPercent,
+            'visibleStartDayIndex' => $visibleStartDayIndex,
+            'visibleEndDayIndex' => $visibleEndDayIndex,
+            'continuesFromPreviousMonth' => $continuesFromPreviousMonth,
+            'continuesIntoNextMonth' => $continuesIntoNextMonth,
+            'isCheckoutStubOnly' => $isCheckoutStubOnly,
+            'nights' => $nights,
+        ];
+    }
+
+    /**
+     * @param list<string> $warningMessages
+     */
+    private function buildReservationBar(
+        Reservation $reservation,
+        string $monthStart,
+        string $monthEnd,
+        int $daysInMonth,
+        DateTimeImmutable $referenceNow,
+        array $warningMessages = [],
+        string $clearanceStatus = 'Awaiting Guest Registry',
+        string $clearanceStatusKey = 'awaiting_registry'
+    ): ?CalendarTimelineBar {
+        $geometry = $this->computeBarGeometry(
+            startDate: $reservation->checkIn,
+            endDate: $reservation->checkOut,
+            monthStart: $monthStart,
+            monthEnd: $monthEnd,
+            daysInMonth: $daysInMonth
+        );
+        if ($geometry === null) {
+            return null;
+        }
+
         $isPending = $reservation->status->isPending();
         $isConcluded = $reservation->isConcluded($referenceNow);
         $isPiiRedacted = ($reservation->piiRedactedAt !== null)
@@ -633,17 +753,19 @@ final class ReservationCalendarQueryService
             'property' => 'Property ' . $reservation->propertyId,
             'checkIn' => $reservation->checkIn,
             'checkOut' => $reservation->checkOut,
-            'nights' => $nights,
+            'nights' => $geometry['nights'],
             'sourceLabel' => $sourceLabel,
             'sourceGroup' => $sourceGroup,
             'status' => $statusDisplay,
             'statusKey' => $statusKey,
             'totalCop' => number_format($reservation->totalPrice, 0, '.', ','),
             'registryCompleted' => $reservation->registryCompleted,
+            'clearance_status' => $clearanceStatus,
+            'clearanceStatusKey' => $clearanceStatusKey,
             'isPiiRedacted' => $isPiiRedacted,
-            'isCheckoutStubOnly' => $isCheckoutStubOnly,
-            'continuesFromPreviousMonth' => $continuesFromPreviousMonth,
-            'continuesIntoNextMonth' => $continuesIntoNextMonth,
+            'isCheckoutStubOnly' => $geometry['isCheckoutStubOnly'],
+            'continuesFromPreviousMonth' => $geometry['continuesFromPreviousMonth'],
+            'continuesIntoNextMonth' => $geometry['continuesIntoNextMonth'],
             'hasWarning' => $hasWarning,
         ];
         if ($hasWarning) {
@@ -656,7 +778,7 @@ final class ReservationCalendarQueryService
             propertyId: $reservation->propertyId,
             startDate: $reservation->checkIn,
             endDate: $reservation->checkOut,
-            nights: $nights,
+            nights: $geometry['nights'],
             label: $label,
             status: $statusKey,
             source: strtolower($reservation->source),
@@ -667,13 +789,13 @@ final class ReservationCalendarQueryService
             isPiiRedacted: $isPiiRedacted,
             totalPriceCop: $reservation->totalPrice,
             registryCompleted: $reservation->registryCompleted,
-            leftPercent: $leftPercent,
-            widthPercent: $widthPercent,
-            visibleStartDayIndex: $visibleStartDayIndex,
-            visibleEndDayIndex: $visibleEndDayIndex,
-            continuesFromPreviousMonth: $continuesFromPreviousMonth,
-            continuesIntoNextMonth: $continuesIntoNextMonth,
-            isCheckoutStubOnly: $isCheckoutStubOnly,
+            leftPercent: $geometry['leftPercent'],
+            widthPercent: $geometry['widthPercent'],
+            visibleStartDayIndex: $geometry['visibleStartDayIndex'],
+            visibleEndDayIndex: $geometry['visibleEndDayIndex'],
+            continuesFromPreviousMonth: $geometry['continuesFromPreviousMonth'],
+            continuesIntoNextMonth: $geometry['continuesIntoNextMonth'],
+            isCheckoutStubOnly: $geometry['isCheckoutStubOnly'],
             detailUrl: '/reservations/' . urlencode($reservation->reservationUid),
             hasWarning: $hasWarning,
             warningMessages: $warningMessages,
@@ -755,28 +877,17 @@ final class ReservationCalendarQueryService
         string $todayDate,
         DateTimeImmutable $referenceBogota
     ): ?CalendarTimelineBar {
-        $startOffset = $this->daysBetween($monthStart, $block->startDate);
-        $endOffset = $this->daysBetween($monthStart, $block->endDate);
-
-        $continuesFromPreviousMonth = ($block->startDate < $monthStart);
-        $continuesIntoNextMonth = ($block->endDate > $monthEnd);
-        $isCheckoutStubOnly = ($block->endDate === $monthStart);
-
-        $visualStart = max(0.0, $startOffset + 0.5);
-        $visualEnd = min((float) $daysInMonth, $endOffset + 0.5);
-        if ($visualEnd <= $visualStart) {
+        $geometry = $this->computeBarGeometry(
+            startDate: $block->startDate,
+            endDate: $block->endDate,
+            monthStart: $monthStart,
+            monthEnd: $monthEnd,
+            daysInMonth: $daysInMonth
+        );
+        if ($geometry === null) {
             return null;
         }
 
-        $leftPercent = round(($visualStart / $daysInMonth) * 100.0, 4);
-        $widthPercent = round((($visualEnd - $visualStart) / $daysInMonth) * 100.0, 4);
-
-        $visibleStartDayIndex = max(0, min($daysInMonth - 1, $startOffset));
-        $visibleEndDayIndex = $isCheckoutStubOnly
-            ? 0
-            : max(0, min($daysInMonth - 1, $endOffset));
-
-        $nights = max(1, $this->daysBetween($block->startDate, $block->endDate));
         $isConcluded = $block->isConcluded($referenceBogota);
         $isActive = !$isConcluded && $block->startDate <= $todayDate && $block->endDate > $todayDate;
 
@@ -799,16 +910,16 @@ final class ReservationCalendarQueryService
             'property' => 'Property ' . $block->propertyId,
             'checkIn' => $block->startDate,
             'checkOut' => $block->endDate,
-            'nights' => $nights,
+            'nights' => $geometry['nights'],
             'sourceLabel' => 'Maintenance Block',
             'status' => $statusDisplay,
             'statusKey' => $statusKey,
             'createdByName' => $creatorName,
             'createdAt' => $block->getCreatedAtString(),
             'isConcluded' => $isConcluded,
-            'isCheckoutStubOnly' => $isCheckoutStubOnly,
-            'continuesFromPreviousMonth' => $continuesFromPreviousMonth,
-            'continuesIntoNextMonth' => $continuesIntoNextMonth,
+            'isCheckoutStubOnly' => $geometry['isCheckoutStubOnly'],
+            'continuesFromPreviousMonth' => $geometry['continuesFromPreviousMonth'],
+            'continuesIntoNextMonth' => $geometry['continuesIntoNextMonth'],
         ];
 
         return new CalendarTimelineBar(
@@ -817,7 +928,7 @@ final class ReservationCalendarQueryService
             propertyId: $block->propertyId,
             startDate: $block->startDate,
             endDate: $block->endDate,
-            nights: $nights,
+            nights: $geometry['nights'],
             label: $block->reason,
             status: $statusKey,
             source: 'maintenance',
@@ -828,13 +939,13 @@ final class ReservationCalendarQueryService
             isPiiRedacted: false,
             totalPriceCop: 0.0,
             registryCompleted: false,
-            leftPercent: $leftPercent,
-            widthPercent: $widthPercent,
-            visibleStartDayIndex: $visibleStartDayIndex,
-            visibleEndDayIndex: $visibleEndDayIndex,
-            continuesFromPreviousMonth: $continuesFromPreviousMonth,
-            continuesIntoNextMonth: $continuesIntoNextMonth,
-            isCheckoutStubOnly: $isCheckoutStubOnly,
+            leftPercent: $geometry['leftPercent'],
+            widthPercent: $geometry['widthPercent'],
+            visibleStartDayIndex: $geometry['visibleStartDayIndex'],
+            visibleEndDayIndex: $geometry['visibleEndDayIndex'],
+            continuesFromPreviousMonth: $geometry['continuesFromPreviousMonth'],
+            continuesIntoNextMonth: $geometry['continuesIntoNextMonth'],
+            isCheckoutStubOnly: $geometry['isCheckoutStubOnly'],
             detailUrl: $detailUrl,
             popoverPayload: $popoverPayload,
             htmxTarget: '#drawer-container'
@@ -853,28 +964,17 @@ final class ReservationCalendarQueryService
         int $daysInMonth,
         array $warningMessages = []
     ): ?CalendarTimelineBar {
-        $startOffset = $this->daysBetween($monthStart, $channelBlock->startDate);
-        $endOffset = $this->daysBetween($monthStart, $channelBlock->endDate);
-
-        $continuesFromPreviousMonth = ($channelBlock->startDate < $monthStart);
-        $continuesIntoNextMonth = ($channelBlock->endDate > $monthEnd);
-        $isCheckoutStubOnly = ($channelBlock->endDate === $monthStart);
-
-        $visualStart = max(0.0, $startOffset + 0.5);
-        $visualEnd = min((float) $daysInMonth, $endOffset + 0.5);
-        if ($visualEnd <= $visualStart) {
+        $geometry = $this->computeBarGeometry(
+            startDate: $channelBlock->startDate,
+            endDate: $channelBlock->endDate,
+            monthStart: $monthStart,
+            monthEnd: $monthEnd,
+            daysInMonth: $daysInMonth
+        );
+        if ($geometry === null) {
             return null;
         }
 
-        $leftPercent = round(($visualStart / $daysInMonth) * 100.0, 4);
-        $widthPercent = round((($visualEnd - $visualStart) / $daysInMonth) * 100.0, 4);
-
-        $visibleStartDayIndex = max(0, min($daysInMonth - 1, $startOffset));
-        $visibleEndDayIndex = $isCheckoutStubOnly
-            ? 0
-            : max(0, min($daysInMonth - 1, $endOffset));
-
-        $nights = max(1, $this->daysBetween($channelBlock->startDate, $channelBlock->endDate));
         $rawSource = strtolower(trim($channelBlock->source));
         $normalizedSource = $rawSource !== '' ? $rawSource : 'airbnb';
         $channelDisplayName = $normalizedSource === 'airbnb'
@@ -900,14 +1000,14 @@ final class ReservationCalendarQueryService
             'property' => 'Property ' . $channelBlock->propertyId,
             'checkIn' => $channelBlock->startDate,
             'checkOut' => $channelBlock->endDate,
-            'nights' => $nights,
+            'nights' => $geometry['nights'],
             'sourceLabel' => $sourceLabel,
             'status' => 'Un-onboarded',
             'statusKey' => 'unonboarded',
             'channelBlockUid' => $uid,
-            'isCheckoutStubOnly' => $isCheckoutStubOnly,
-            'continuesFromPreviousMonth' => $continuesFromPreviousMonth,
-            'continuesIntoNextMonth' => $continuesIntoNextMonth,
+            'isCheckoutStubOnly' => $geometry['isCheckoutStubOnly'],
+            'continuesFromPreviousMonth' => $geometry['continuesFromPreviousMonth'],
+            'continuesIntoNextMonth' => $geometry['continuesIntoNextMonth'],
             'hasWarning' => $hasWarning,
         ];
         if ($hasWarning) {
@@ -920,7 +1020,7 @@ final class ReservationCalendarQueryService
             propertyId: $channelBlock->propertyId,
             startDate: $channelBlock->startDate,
             endDate: $channelBlock->endDate,
-            nights: $nights,
+            nights: $geometry['nights'],
             label: $label,
             status: 'unonboarded',
             source: $normalizedSource,
@@ -931,13 +1031,13 @@ final class ReservationCalendarQueryService
             isPiiRedacted: false,
             totalPriceCop: 0.0,
             registryCompleted: false,
-            leftPercent: $leftPercent,
-            widthPercent: $widthPercent,
-            visibleStartDayIndex: $visibleStartDayIndex,
-            visibleEndDayIndex: $visibleEndDayIndex,
-            continuesFromPreviousMonth: $continuesFromPreviousMonth,
-            continuesIntoNextMonth: $continuesIntoNextMonth,
-            isCheckoutStubOnly: $isCheckoutStubOnly,
+            leftPercent: $geometry['leftPercent'],
+            widthPercent: $geometry['widthPercent'],
+            visibleStartDayIndex: $geometry['visibleStartDayIndex'],
+            visibleEndDayIndex: $geometry['visibleEndDayIndex'],
+            continuesFromPreviousMonth: $geometry['continuesFromPreviousMonth'],
+            continuesIntoNextMonth: $geometry['continuesIntoNextMonth'],
+            isCheckoutStubOnly: $geometry['isCheckoutStubOnly'],
             detailUrl: $detailUrl,
             hasWarning: $hasWarning,
             warningMessages: $warningMessages,
@@ -947,16 +1047,16 @@ final class ReservationCalendarQueryService
     }
 
     /**
-     * Detects genuine same-Night booking collisions between two Reservations or between
+     * Detects genuine same-Night Reservation conflicts between two Reservations or between
      * a Reservation and an un-onboarded Channel Block.
      *
      * Note: Maintenance Block + Channel Block coexistence (ADR 0006) stacks into separate
-     * sub-lanes without triggering a false booking conflict indicator.
+     * sub-lanes without triggering a false Reservation conflict indicator.
      *
      * @param list<CalendarTimelineBar> $bars
      * @return list<CalendarTimelineBar>
      */
-    private function applyBookingConflicts(array $bars): array
+    private function applyReservationConflicts(array $bars): array
     {
         $count = count($bars);
         if ($count < 2) {
@@ -976,7 +1076,7 @@ final class ReservationCalendarQueryService
                     continue;
                 }
 
-                if (!$this->isBookingConflictPair($a, $b)) {
+                if (!$this->isReservationConflictPair($a, $b)) {
                     continue;
                 }
 
@@ -1001,7 +1101,7 @@ final class ReservationCalendarQueryService
         return $result;
     }
 
-    private function isBookingConflictPair(CalendarTimelineBar $a, CalendarTimelineBar $b): bool
+    private function isReservationConflictPair(CalendarTimelineBar $a, CalendarTimelineBar $b): bool
     {
         $aIsRes = $a->entityType === CalendarTimelineBar::TYPE_RESERVATION;
         $bIsRes = $b->entityType === CalendarTimelineBar::TYPE_RESERVATION;
@@ -1017,7 +1117,7 @@ final class ReservationCalendarQueryService
     {
         if ($other->entityType === CalendarTimelineBar::TYPE_CHANNEL_BLOCK) {
             return sprintf(
-                'Booking conflict: overlaps un-onboarded %s (%s → %s).',
+                'Reservation conflict: overlaps un-onboarded %s (%s → %s).',
                 $other->sourceLabel,
                 $other->startDate,
                 $other->endDate
@@ -1025,7 +1125,7 @@ final class ReservationCalendarQueryService
         }
 
         return sprintf(
-            'Booking conflict: overlaps Reservation %s (%s → %s).',
+            'Reservation conflict: overlaps Reservation %s (%s → %s).',
             $other->label,
             $other->startDate,
             $other->endDate
@@ -1255,129 +1355,130 @@ final class ReservationCalendarQueryService
      */
     private function resolveParafiscalMilestonesForMonth(
         int $year,
-        int $monthNumber,
         string $monthStart,
         string $monthEnd,
         array $targetProperties,
         DateTimeImmutable $referenceNow,
         string $todayDate
     ): array {
-        $candidatePeriodKey = match ($monthNumber) {
-            1 => sprintf('%04d-Q4', $year - 1),
-            4 => sprintf('%04d-Q1', $year),
-            7 => sprintf('%04d-Q2', $year),
-            10 => sprintf('%04d-Q3', $year),
-            default => null,
-        };
-
-        if ($candidatePeriodKey === null) {
-            return [];
-        }
-
-        $dueDate = ColombianStatutoryCalendar::calculateQuarterDueDate($candidatePeriodKey);
-        if ($dueDate < $monthStart || $dueDate > $monthEnd) {
-            return [];
-        }
-
-        $qMeta = ColombianStatutoryCalendar::parseQuarterKey($candidatePeriodKey);
-        $dayIndex = $this->daysBetween($monthStart, $dueDate);
-        $ratesConfig = $this->ratesConfig ?? PropertyRatesConfig::createDefault();
-
-        /** @var list<array{propertyId: string, rntNumber: string, status: string, statusLabel: string, calculatedContributionCop: string}> $propertyStatuses */
-        $propertyStatuses = [];
-        foreach ($targetProperties as $pid) {
-            if ($this->financialReportEngine !== null) {
-                $period = $this->financialReportEngine->evaluateSingleParafiscalPeriod(
-                    periodKey: $candidatePeriodKey,
-                    propertyId: $pid,
-                    now: $referenceNow
-                );
-                $propertyStatuses[] = [
-                    'propertyId' => $pid,
-                    'rntNumber' => $period->rntNumber,
-                    'status' => $period->status,
-                    'statusLabel' => $period->statusBadgeLabel(),
-                    'calculatedContributionCop' => number_format(round($period->calculatedContribution), 0, '.', ','),
-                ];
-            } else {
-                $fallbackStatus = $todayDate < $qMeta['period_end']
-                    ? ParafiscalPeriod::STATUS_IN_PROGRESS
-                    : ($todayDate <= $dueDate ? ParafiscalPeriod::STATUS_PENDING : ParafiscalPeriod::STATUS_OVERDUE);
-                $fallbackLabel = match ($fallbackStatus) {
-                    ParafiscalPeriod::STATUS_IN_PROGRESS => 'In Progress',
-                    ParafiscalPeriod::STATUS_PENDING => 'Pending',
-                    default => 'Overdue',
-                };
-                $propertyStatuses[] = [
-                    'propertyId' => $pid,
-                    'rntNumber' => $ratesConfig->getRntNumber($pid),
-                    'status' => $fallbackStatus,
-                    'statusLabel' => $fallbackLabel,
-                    'calculatedContributionCop' => '0',
-                ];
-            }
-        }
-
-        $totalCount = count($propertyStatuses);
-        $settledCount = 0;
-        $anyOverdue = false;
-        $anyPending = false;
-        foreach ($propertyStatuses as $ps) {
-            if ($ps['status'] === ParafiscalPeriod::STATUS_SETTLED) {
-                $settledCount++;
-            } elseif ($ps['status'] === ParafiscalPeriod::STATUS_OVERDUE) {
-                $anyOverdue = true;
-            } elseif ($ps['status'] === ParafiscalPeriod::STATUS_PENDING) {
-                $anyPending = true;
-            }
-        }
-
-        $allSettled = ($totalCount > 0 && $settledCount === $totalCount);
-        if ($allSettled) {
-            $aggregateStatus = CalendarParafiscalMilestone::STATUS_SETTLED;
-            $aggregateStatusLabel = 'Settled';
-        } elseif ($anyOverdue) {
-            $aggregateStatus = CalendarParafiscalMilestone::STATUS_OVERDUE;
-            $aggregateStatusLabel = $settledCount > 0
-                ? sprintf('Overdue (%d/%d Settled)', $settledCount, $totalCount)
-                : 'Overdue';
-        } elseif ($anyPending) {
-            $aggregateStatus = CalendarParafiscalMilestone::STATUS_PENDING;
-            $aggregateStatusLabel = $settledCount > 0
-                ? sprintf('Pending (%d/%d Settled)', $settledCount, $totalCount)
-                : 'Pending';
-        } else {
-            $aggregateStatus = CalendarParafiscalMilestone::STATUS_IN_PROGRESS;
-            $aggregateStatusLabel = 'In Progress';
-        }
-
-        $propertySummaryLines = [];
-        foreach ($propertyStatuses as $ps) {
-            $propertySummaryLines[] = sprintf(
-                'Property %s (RNT #%s): %s ($%s COP)',
-                $ps['propertyId'],
-                $ps['rntNumber'],
-                $ps['statusLabel'],
-                $ps['calculatedContributionCop']
-            );
-        }
-
-        $shortLabel = sprintf('Q%d', $qMeta['quarter']);
-        $popoverPayload = [
-            'type' => 'parafiscal',
-            'title' => 'FONTUR Parafiscal Due Date',
-            'periodKey' => $candidatePeriodKey,
-            'periodLabel' => $qMeta['label'],
-            'dueDate' => $dueDate,
-            'status' => $aggregateStatusLabel,
-            'statusKey' => $aggregateStatus,
-            'isSettled' => $allSettled,
-            'propertyStatuses' => $propertySummaryLines,
-            'subtitle' => 'Click to review FONTUR Parafiscal Period in Financial Report',
+        // Evaluate every candidate Parafiscal Period whose 20th Colombian business day
+        // statutory due date can land in the visible calendar month (including months 2, 5, 8, 11
+        // when Colombian holidays push the 20th business day into the following month).
+        $candidatePeriodKeys = [
+            sprintf('%04d-Q4', $year - 1),
+            sprintf('%04d-Q1', $year),
+            sprintf('%04d-Q2', $year),
+            sprintf('%04d-Q3', $year),
+            sprintf('%04d-Q4', $year),
         ];
 
-        return [
-            new CalendarParafiscalMilestone(
+        $ratesConfig = $this->ratesConfig ?? PropertyRatesConfig::createDefault();
+        /** @var list<CalendarParafiscalMilestone> $milestones */
+        $milestones = [];
+
+        foreach ($candidatePeriodKeys as $candidatePeriodKey) {
+            $dueDate = ColombianStatutoryCalendar::calculateQuarterDueDate($candidatePeriodKey);
+            if ($dueDate < $monthStart || $dueDate > $monthEnd) {
+                continue;
+            }
+
+            $qMeta = ColombianStatutoryCalendar::parseQuarterKey($candidatePeriodKey);
+            $dayIndex = $this->daysBetween($monthStart, $dueDate);
+
+            /** @var list<array{propertyId: string, rntNumber: string, status: string, statusLabel: string, calculatedContributionCop: string}> $propertyStatuses */
+            $propertyStatuses = [];
+            foreach ($targetProperties as $pid) {
+                if ($this->financialReportEngine !== null) {
+                    $period = $this->financialReportEngine->evaluateSingleParafiscalPeriod(
+                        periodKey: $candidatePeriodKey,
+                        propertyId: $pid,
+                        now: $referenceNow
+                    );
+                    $propertyStatuses[] = [
+                        'propertyId' => $pid,
+                        'rntNumber' => $period->rntNumber,
+                        'status' => $period->status,
+                        'statusLabel' => $period->statusBadgeLabel(),
+                        'calculatedContributionCop' => number_format(round($period->calculatedContribution), 0, '.', ','),
+                    ];
+                } else {
+                    $fallbackStatus = $todayDate < $qMeta['period_end']
+                        ? ParafiscalPeriod::STATUS_IN_PROGRESS
+                        : ($todayDate <= $dueDate ? ParafiscalPeriod::STATUS_PENDING : ParafiscalPeriod::STATUS_OVERDUE);
+                    $fallbackLabel = match ($fallbackStatus) {
+                        ParafiscalPeriod::STATUS_IN_PROGRESS => 'In Progress',
+                        ParafiscalPeriod::STATUS_PENDING => 'Pending',
+                        default => 'Overdue',
+                    };
+                    $propertyStatuses[] = [
+                        'propertyId' => $pid,
+                        'rntNumber' => $ratesConfig->getRntNumber($pid),
+                        'status' => $fallbackStatus,
+                        'statusLabel' => $fallbackLabel,
+                        'calculatedContributionCop' => '0',
+                    ];
+                }
+            }
+
+            $totalCount = count($propertyStatuses);
+            $settledCount = 0;
+            $anyOverdue = false;
+            $anyPending = false;
+            foreach ($propertyStatuses as $ps) {
+                if ($ps['status'] === ParafiscalPeriod::STATUS_SETTLED) {
+                    $settledCount++;
+                } elseif ($ps['status'] === ParafiscalPeriod::STATUS_OVERDUE) {
+                    $anyOverdue = true;
+                } elseif ($ps['status'] === ParafiscalPeriod::STATUS_PENDING) {
+                    $anyPending = true;
+                }
+            }
+
+            $allSettled = ($totalCount > 0 && $settledCount === $totalCount);
+            if ($allSettled) {
+                $aggregateStatus = CalendarParafiscalMilestone::STATUS_SETTLED;
+                $aggregateStatusLabel = 'Settled';
+            } elseif ($anyOverdue) {
+                $aggregateStatus = CalendarParafiscalMilestone::STATUS_OVERDUE;
+                $aggregateStatusLabel = $settledCount > 0
+                    ? sprintf('Overdue (%d/%d Settled)', $settledCount, $totalCount)
+                    : 'Overdue';
+            } elseif ($anyPending) {
+                $aggregateStatus = CalendarParafiscalMilestone::STATUS_PENDING;
+                $aggregateStatusLabel = $settledCount > 0
+                    ? sprintf('Pending (%d/%d Settled)', $settledCount, $totalCount)
+                    : 'Pending';
+            } else {
+                $aggregateStatus = CalendarParafiscalMilestone::STATUS_IN_PROGRESS;
+                $aggregateStatusLabel = 'In Progress';
+            }
+
+            $propertySummaryLines = [];
+            foreach ($propertyStatuses as $ps) {
+                $propertySummaryLines[] = sprintf(
+                    'Property %s (RNT #%s): %s ($%s COP)',
+                    $ps['propertyId'],
+                    $ps['rntNumber'],
+                    $ps['statusLabel'],
+                    $ps['calculatedContributionCop']
+                );
+            }
+
+            $shortLabel = sprintf('Q%d', $qMeta['quarter']);
+            $popoverPayload = [
+                'type' => 'parafiscal',
+                'title' => 'FONTUR Parafiscal Due Date',
+                'periodKey' => $candidatePeriodKey,
+                'periodLabel' => $qMeta['label'],
+                'dueDate' => $dueDate,
+                'status' => $aggregateStatusLabel,
+                'statusKey' => $aggregateStatus,
+                'isSettled' => $allSettled,
+                'propertyStatuses' => $propertySummaryLines,
+                'subtitle' => 'Click to review FONTUR Parafiscal Period in Financial Report',
+            ];
+
+            $milestones[] = new CalendarParafiscalMilestone(
                 periodKey: $candidatePeriodKey,
                 periodLabel: $qMeta['label'],
                 dueDate: $dueDate,
@@ -1389,8 +1490,63 @@ final class ReservationCalendarQueryService
                 targetUrl: ParafiscalPeriod::DEEP_LINK_URL,
                 propertyStatuses: $propertyStatuses,
                 popoverPayload: $popoverPayload
-            ),
-        ];
+            );
+        }
+
+        return $milestones;
+    }
+
+    /**
+     * Loads the persisted Condominium Clearance Sync record for a visible Reservation (ADR 0008).
+     */
+    private function loadClearanceForReservation(string $reservationUid): ?CondominiumClearance
+    {
+        if ($this->clearanceRepository === null) {
+            return null;
+        }
+
+        try {
+            return $this->clearanceRepository->findByReservationUid($reservationUid);
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Resolves canonical display label and state key for Condominium Clearance Sync in hover popovers.
+     *
+     * @param array<string, string> $failedClearanceMap
+     * @return array{0: string, 1: string} [displayLabel, statusKey]
+     */
+    private function resolveClearanceStatus(
+        Reservation $reservation,
+        ?CondominiumClearance $clearance,
+        array $failedClearanceMap
+    ): array {
+        if ($clearance !== null && $clearance->isSynced()) {
+            $num = trim((string) ($clearance->clearanceNumber ?? ''));
+            return [
+                $num !== '' ? sprintf('Synced (#%s)', $num) : 'Synced',
+                'synced',
+            ];
+        }
+
+        if (
+            ($clearance !== null && $clearance->isFailed())
+            || isset($failedClearanceMap[$reservation->reservationUid])
+        ) {
+            return ['Failed', 'failed'];
+        }
+
+        if ($clearance !== null && $clearance->isPending()) {
+            return ['Pending', 'pending'];
+        }
+
+        if ($reservation->registryCompleted) {
+            return ['Pending', 'pending'];
+        }
+
+        return ['Awaiting Guest Registry', 'awaiting_registry'];
     }
 
     /**
@@ -1570,7 +1726,7 @@ final class ReservationCalendarQueryService
                     'title' => 'Same-Day Turnover',
                     'property' => 'Property ' . $propertyId,
                     'date' => $dateStr,
-                    'status' => 'Turnaround',
+                    'status' => 'Turnover',
                     'statusKey' => 'turnover',
                     'departingGuests' => $departing,
                     'arrivingGuests' => $arriving,
