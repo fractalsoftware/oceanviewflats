@@ -135,7 +135,7 @@ final class AdminReservationRoutesTest extends TestCase
             VALUES ('res-int-1', '1606', 'Maria Test', 'maria@test.com', '+573001234567', '{$checkIn}', '{$checkOut}', 1000000.00, 'confirmed');
         ");
 
-        $response = $this->dispatchAdmin(new Request('GET', '/reservations'));
+        $response = $this->dispatchAdmin(new Request('GET', '/reservations', query: ['month' => substr($checkIn, 0, 7)]));
 
         $this->assertSame(200, $response->getStatusCode());
         $this->assertStringContainsString('Reservations Management', $response->getBody());
@@ -530,7 +530,12 @@ final class AdminReservationRoutesTest extends TestCase
         ");
 
         // 1. Reservations table shows Edit Reservation only for active confirmed reservations
-        $tableRes = $this->dispatchAdmin(new Request('GET', '/reservations', server: ['HTTP_HX_REQUEST' => 'true']));
+        $tableRes = $this->dispatchAdmin(new Request(
+            'GET',
+            '/reservations',
+            query: ['view' => 'list'],
+            server: ['HTTP_HX_REQUEST' => 'true', 'HTTP_HX_TARGET' => 'reservations-table-container']
+        ));
         $this->assertSame(200, $tableRes->getStatusCode());
         $tableHtml = $tableRes->getBody();
         $this->assertStringContainsString('hx-get="/reservations/res-edit-active/edit"', $tableHtml);

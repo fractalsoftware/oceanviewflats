@@ -525,7 +525,7 @@ final class AdminAppTest extends TestCase
 
         $captured = ErrorHandlingTestHelper::withAppEnvAndCapturedErrorLog(
             'development',
-            static fn (): Response => $app->handle(new Request('GET', '/reservations'), $session)
+            static fn (): Response => $app->handle(new Request('GET', '/reservations', query: ['view' => 'list']), $session)
         );
 
         $response = $captured['result'];
@@ -561,7 +561,7 @@ final class AdminAppTest extends TestCase
         ];
 
         // Direction 1: Request APP_ENV=development overrides global $_ENV['APP_ENV']='production'
-        $devOverrideReq = new Request('GET', '/reservations', server: ['APP_ENV' => 'development']);
+        $devOverrideReq = new Request('GET', '/reservations', query: ['view' => 'list'], server: ['APP_ENV' => 'development']);
         $devCaptured = ErrorHandlingTestHelper::withAppEnvAndCapturedErrorLog(
             'production',
             function () use ($app, $devOverrideReq, &$session): Response {
@@ -574,9 +574,9 @@ final class AdminAppTest extends TestCase
         $this->assertStringContainsString('Sensitive diagnostic detail for precedence test', $devCaptured['result']->getBody());
 
         // Direction 2: Request APP_ENV=production (and fail-closed unknown values like 'staging') overrides global $_ENV['APP_ENV']='development'
-        $prodOverrideReq = new Request('GET', '/reservations', server: ['APP_ENV' => 'production']);
-        $stagingOverrideReq = new Request('GET', '/reservations', server: ['APP_ENV' => 'staging']);
-        $blankOverrideReq = new Request('GET', '/reservations', server: ['APP_ENV' => '   ']);
+        $prodOverrideReq = new Request('GET', '/reservations', query: ['view' => 'list'], server: ['APP_ENV' => 'production']);
+        $stagingOverrideReq = new Request('GET', '/reservations', query: ['view' => 'list'], server: ['APP_ENV' => 'staging']);
+        $blankOverrideReq = new Request('GET', '/reservations', query: ['view' => 'list'], server: ['APP_ENV' => '   ']);
 
         $prodCaptured = ErrorHandlingTestHelper::withAppEnvAndCapturedErrorLog(
             'development',
@@ -675,7 +675,7 @@ final class AdminAppTest extends TestCase
         try {
             $captured = ErrorHandlingTestHelper::withAppEnvAndCapturedErrorLog(
                 'production',
-                static fn (): Response => $app->handle(new Request('GET', '/reservations'), $session)
+                static fn (): Response => $app->handle(new Request('GET', '/reservations', query: ['view' => 'list']), $session)
             );
 
             $response = $captured['result'];

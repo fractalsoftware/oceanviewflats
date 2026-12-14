@@ -119,6 +119,23 @@
 	// =========================================================================
 	// 1. Drawer, Dispatch, and Clipboard Helpers
 	// =========================================================================
+	let lastReservationsWorkspaceUrl =
+		window.location.pathname === "/reservations"
+			? `${window.location.pathname}${window.location.search}`
+			: null;
+
+	function captureReservationsWorkspaceUrl() {
+		if (window.location.pathname === "/reservations") {
+			lastReservationsWorkspaceUrl = `${window.location.pathname}${window.location.search}`;
+		}
+	}
+
+	document.body.addEventListener(
+		"htmx:pushedIntoHistory",
+		captureReservationsWorkspaceUrl,
+	);
+	window.addEventListener("popstate", captureReservationsWorkspaceUrl);
+
 	function closeDrawer(basePath) {
 		const container = document.getElementById("drawer-container");
 		if (container) {
@@ -128,7 +145,11 @@
 			return;
 		}
 		if (window.location.pathname.startsWith(`${basePath}/`)) {
-			window.history.pushState(null, "", basePath);
+			const restoreUrl =
+				basePath === "/reservations" && lastReservationsWorkspaceUrl
+					? lastReservationsWorkspaceUrl
+					: basePath;
+			window.history.pushState(null, "", restoreUrl);
 		}
 	}
 
@@ -1134,6 +1155,13 @@
 				if (customRow && el.value) {
 					customRow.classList.remove("hidden");
 				}
+			} else if (action === "sync-calendar-month") {
+				const monthPart = document.getElementById("calendar-month-part");
+				const yearPart = document.getElementById("calendar-year-part");
+				const hiddenMonth = document.getElementById("calendar-month-value");
+				if (monthPart && yearPart && hiddenMonth) {
+					hiddenMonth.value = `${yearPart.value}-${monthPart.value}`;
+				}
 			}
 		},
 		true,
@@ -1357,6 +1385,270 @@
 
 		window.addEventListener("scroll", hidePopover, { passive: true });
 		window.addEventListener("resize", hidePopover, { passive: true });
+	})();
+
+	// =========================================================================
+	// 5b. Reservation Calendar Popover Tooltip (DOM-safe, zero innerHTML)
+	// =========================================================================
+	(() => {
+		if (window._calendarTooltipInitialized) return;
+		window._calendarTooltipInitialized = true;
+
+		let activeTrigger = null;
+
+		function getCalendarPopover() {
+			return document.getElementById("calendar-popover");
+		}
+
+		function appendKeyValueRow(parent, labelText, valueText, valueClass) {
+			const row = document.createElement("div");
+			row.className = "flex items-center justify-between gap-2 text-[11px]";
+			const label = document.createElement("span");
+			label.className = "text-slate-400";
+			label.textContent = labelText;
+			const val = document.createElement("span");
+			val.className = valueClass || "text-slate-100 font-medium text-right";
+			val.textContent = valueText;
+			row.appendChild(label);
+			row.appendChild(val);
+			parent.appendChild(row);
+		}
+
+		function showCalendarPopover(trigger) {
+			const popover = getCalendarPopover();
+			if (!popover) return;
+
+			const raw = trigger.getAttribute("data-calendar-popover");
+			if (!raw) return;
+
+			let data;
+			try {
+				data = JSON.parse(raw);
+			} catch {
+				return;
+			}
+
+			if (activeTrigger && activeTrigger !== trigger) {
+				if (activeTrigger.getAttribute("aria-describedby") === popover.id) {
+					activeTrigger.removeAttribute("aria-describedby");
+				}
+			}
+
+			popover.replaceChildren();
+
+			// Header row: Guest / Title + Status Pill
+			const headerRow = document.createElement("div");
+			headerRow.className =
+				"flex items-start justify-between gap-2 border-b border-slate-700/60 pb-1.5 mb-2";
+
+			const titleSpan = document.createElement("span");
+			titleSpan.className = "font-bold text-slate-100 leading-snug break-words";
+			titleSpan.textContent = String(data.title || "Reservation");
+			headerRow.appendChild(titleSpan);
+
+			if (data.status) {
+				const statusBadge = document.createElement("span");
+				const statusKey = String(data.statusKey || "");
+				let badgeStyle =
+					"bg-emerald-500/20 text-emerald-300 border-emerald-400/40";
+				if (statusKey === "pending") {
+					badgeStyle = "bg-amber-500/20 text-amber-300 border-amber-400/40";
+				} else if (statusKey === "concluded") {
+					badgeStyle = "bg-slate-600/50 text-slate-300 border-slate-500/50";
+				}
+				statusBadge.className = `shrink-0 text-[10px] px-1.5 py-0.5 rounded border font-semibold ${badgeStyle}`;
+				statusBadge.textContent = String(data.status);
+				headerRow.appendChild(statusBadge);
+			}
+			popover.appendChild(headerRow);
+
+			// Metadata rows
+			const body = document.createElement("div");
+			body.className = "space-y-1";
+
+			if (data.property) {
+				appendKeyValueRow(
+					body,
+					"Property",
+					String(data.property),
+					"text-slate-100 font-semibold",
+				);
+			}
+
+			if (data.checkIn && data.checkOut) {
+				const nightsCount = Number(data.nights || 1);
+				const nightsLabel = `${nightsCount} ${nightsCount === 1 ? "Night" : "Nights"}`;
+				appendKeyValueRow(
+					body,
+					"Stay Dates",
+					`${String(data.checkIn)} → ${String(data.checkOut)}`,
+					"text-slate-100 font-mono text-[10px]",
+				);
+				appendKeyValueRow(
+					body,
+					"Duration",
+					nightsLabel,
+					"text-slate-200 font-medium",
+				);
+			}
+
+			if (data.sourceLabel) {
+				appendKeyValueRow(
+					body,
+					"Booking Source",
+					String(data.sourceLabel),
+					"text-slate-200 font-medium",
+				);
+			}
+
+			if (data.totalCop !== undefined && data.totalCop !== null) {
+				appendKeyValueRow(
+					body,
+					"Quote Total",
+					`$${String(data.totalCop)} COP`,
+					"text-emerald-400 font-semibold font-mono",
+				);
+			}
+
+			if (typeof data.registryCompleted === "boolean") {
+				appendKeyValueRow(
+					body,
+					"Guest Registry",
+					data.registryCompleted ? "Completed" : "Pending",
+					data.registryCompleted
+						? "text-emerald-300 font-semibold"
+						: "text-amber-300 font-semibold",
+				);
+			}
+
+			if (data.subtitle) {
+				const sub = document.createElement("div");
+				sub.className = "text-[11px] text-slate-300 mt-1";
+				sub.textContent = String(data.subtitle);
+				body.appendChild(sub);
+			}
+
+			popover.appendChild(body);
+
+			if (data.isPiiRedacted) {
+				const piiRow = document.createElement("div");
+				piiRow.className =
+					"mt-2 pt-1.5 border-t border-slate-700/60 text-[10px] text-slate-400 italic";
+				piiRow.textContent =
+					"Guest identity redacted under Colombian Law 1581.";
+				popover.appendChild(piiRow);
+			}
+
+			if (Array.isArray(data.warnings) && data.warnings.length > 0) {
+				const warnBox = document.createElement("div");
+				warnBox.className =
+					"mt-2 pt-1.5 border-t border-slate-700/60 space-y-1";
+				for (const warning of data.warnings) {
+					const warnRow = document.createElement("div");
+					warnRow.className =
+						"text-[10px] text-rose-300 flex items-start gap-1.5 font-medium leading-tight";
+					const dot = document.createElement("span");
+					dot.className = "w-1.5 h-1.5 rounded-full bg-rose-400 mt-1 shrink-0";
+					const text = document.createElement("span");
+					text.textContent = String(warning);
+					warnRow.appendChild(dot);
+					warnRow.appendChild(text);
+					warnBox.appendChild(warnRow);
+				}
+				popover.appendChild(warnBox);
+			}
+
+			popover.classList.remove("hidden");
+			popover.setAttribute("aria-hidden", "false");
+			if (!trigger.hasAttribute("aria-describedby")) {
+				trigger.setAttribute("aria-describedby", popover.id);
+			}
+			activeTrigger = trigger;
+
+			const rect = trigger.getBoundingClientRect();
+			const popWidth = popover.offsetWidth || 288;
+			const popHeight = popover.offsetHeight || 140;
+
+			let left = rect.left + rect.width / 2 - popWidth / 2;
+			const minLeft = 12;
+			const maxLeft = Math.max(minLeft, window.innerWidth - popWidth - 12);
+			left = Math.max(minLeft, Math.min(left, maxLeft));
+
+			let top = rect.top - popHeight - 8;
+			if (top < 12) {
+				top = rect.bottom + 8;
+			}
+			if (top + popHeight > window.innerHeight - 12) {
+				top = Math.max(12, window.innerHeight - popHeight - 12);
+			}
+
+			popover.style.left = `${left}px`;
+			popover.style.top = `${top}px`;
+		}
+
+		function hideCalendarPopover() {
+			const popover = getCalendarPopover();
+			if (popover) {
+				popover.classList.add("hidden");
+				popover.setAttribute("aria-hidden", "true");
+			}
+			if (activeTrigger) {
+				if (
+					popover &&
+					activeTrigger.getAttribute("aria-describedby") === popover.id
+				) {
+					activeTrigger.removeAttribute("aria-describedby");
+				}
+				activeTrigger = null;
+			}
+		}
+
+		document.addEventListener("mouseover", (e) => {
+			const trigger = e.target?.closest?.("[data-calendar-popover]");
+			if (trigger) {
+				showCalendarPopover(trigger);
+			}
+		});
+
+		document.addEventListener("mouseout", (e) => {
+			const trigger = e.target?.closest?.("[data-calendar-popover]");
+			if (trigger) {
+				const related = e.relatedTarget?.closest?.("[data-calendar-popover]");
+				if (related !== trigger) {
+					hideCalendarPopover();
+				}
+			}
+		});
+
+		document.addEventListener("focusin", (e) => {
+			const trigger = e.target?.closest?.("[data-calendar-popover]");
+			if (trigger) {
+				showCalendarPopover(trigger);
+			}
+		});
+
+		document.addEventListener("focusout", (e) => {
+			const trigger = e.target?.closest?.("[data-calendar-popover]");
+			if (trigger) {
+				hideCalendarPopover();
+			}
+		});
+
+		document.addEventListener("keydown", (e) => {
+			if (e.key === "Escape" && activeTrigger) {
+				hideCalendarPopover();
+			}
+		});
+
+		document.addEventListener("click", (e) => {
+			if (e.target?.closest?.("[data-calendar-popover]")) {
+				hideCalendarPopover();
+			}
+		});
+
+		document.body.addEventListener("htmx:beforeSwap", hideCalendarPopover);
+		window.addEventListener("scroll", hideCalendarPopover, { passive: true });
+		window.addEventListener("resize", hideCalendarPopover, { passive: true });
 	})();
 
 	// =========================================================================
@@ -2175,11 +2467,78 @@
 		}
 	}
 
+	function initReservationCalendar() {
+		const container = document.getElementById("reservation-calendar-container");
+		if (!container) return;
+
+		captureReservationsWorkspaceUrl();
+
+		// Keep Calendar | List view switcher links aligned with active month and Property Filter
+		const activeMonth = container.getAttribute("data-calendar-month") || "";
+		const activeProperty =
+			container.getAttribute("data-calendar-property") || "all";
+
+		const calTab = document.querySelector('[data-view-switcher="calendar"]');
+		if (calTab) {
+			const calParams = new URLSearchParams({ view: "calendar" });
+			if (activeMonth) calParams.set("month", activeMonth);
+			if (activeProperty && activeProperty !== "all") {
+				calParams.set("property_id", activeProperty);
+			}
+			const calUrl = `/reservations?${calParams.toString()}`;
+			calTab.setAttribute("href", calUrl);
+			calTab.setAttribute("hx-get", calUrl);
+			if (window.htmx && typeof window.htmx.process === "function") {
+				window.htmx.process(calTab);
+			}
+		}
+
+		const listTab = document.querySelector('[data-view-switcher="list"]');
+		if (listTab) {
+			const listParams = new URLSearchParams({ view: "list" });
+			if (activeProperty && activeProperty !== "all") {
+				listParams.set("property_id", activeProperty);
+			}
+			const listUrl = `/reservations?${listParams.toString()}`;
+			listTab.setAttribute("href", listUrl);
+			listTab.setAttribute("hx-get", listUrl);
+			if (window.htmx && typeof window.htmx.process === "function") {
+				window.htmx.process(listTab);
+			}
+		}
+
+		// Auto-scroll horizontally to Today column on narrow viewports when viewing current month
+		const scrollEl = document.getElementById("reservation-calendar-scroll");
+		if (scrollEl && scrollEl.dataset.adminScrollBound !== "1") {
+			scrollEl.dataset.adminScrollBound = "1";
+			const todayIndex = scrollEl.getAttribute("data-today-index");
+			if (todayIndex !== null && todayIndex !== "") {
+				const todayHeader = scrollEl.querySelector(
+					'[data-calendar-today="true"]',
+				);
+				if (todayHeader && scrollEl.scrollWidth > scrollEl.clientWidth) {
+					const stickyColWidth = 152;
+					const visibleTrackWidth = Math.max(
+						0,
+						scrollEl.clientWidth - stickyColWidth,
+					);
+					const targetOffset =
+						todayHeader.offsetLeft -
+						stickyColWidth -
+						visibleTrackWidth / 2 +
+						todayHeader.offsetWidth / 2;
+					scrollEl.scrollLeft = Math.max(0, targetOffset);
+				}
+			}
+		}
+	}
+
 	function initDynamicFragments() {
 		initCalendarBlockModal();
 		initCreateReservationModal();
 		initEditReservationModal();
 		processQuotePreview();
+		initReservationCalendar();
 	}
 
 	document.body.addEventListener("htmx:load", initDynamicFragments);
