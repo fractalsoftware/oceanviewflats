@@ -7,6 +7,8 @@
  * @var array<string, mixed> $filters
  * @var array<string, mixed> $currentUser
  */
+$userRole = \OceanViewFlats\Admin\Auth\AdminRole::tryFrom((string) ($currentUser['role'] ?? ''));
+$canManage = $userRole !== null && $userRole->canManage();
 ?>
 
 <div class="space-y-6">
@@ -45,6 +47,17 @@
          role="tooltip"
          aria-hidden="true">
     </div>
+
+    <?php if ($canManage): ?>
+        <!-- Viewport-Fixed Contextual Action Popover for Vacant-Night Selection (MANAGER+ only) -->
+        <div id="calendar-selection-popover"
+             data-calendar-selection-popover="true"
+             class="fixed hidden z-50 bg-white text-gray-900 rounded-xl shadow-2xl border border-gray-200 p-3 w-64 text-xs"
+             role="dialog"
+             aria-label="Create from selected Nights"
+             aria-hidden="true">
+        </div>
+    <?php endif; ?>
 
     <!-- Slide-over Detail Drawer Container (z-40) -->
     <div id="drawer-container">
