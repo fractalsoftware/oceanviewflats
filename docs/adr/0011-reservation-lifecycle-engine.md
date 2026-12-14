@@ -22,6 +22,7 @@ We establish an authoritative, deep **Reservation Lifecycle Engine** (`Reservati
 │                                                                                │
 │  holdDirect()    confirmOrRecord()    settleDirectCheckout()                   │
 │  reconcileWebhookPayment()    previewCancellation()    cancel()                │
+│  adjustCancellationSettlement()                                                │
 └──────────────────────────────────────┬─────────────────────────────────────────┘
                                        │ Coordinates:
      ┌─────────────────────────────────┼────────────────────────────────┐
@@ -39,7 +40,7 @@ We establish an authoritative, deep **Reservation Lifecycle Engine** (`Reservati
 
 ### 1. Unified Domain Interface (`ReservationLifecycleEngineInterface`)
 
-The public interface replaces scattered procedural orchestration (`BookingPaymentProcessor`, `WebhookSettlementProcessor`, and inline endpoint email scripts) with six cohesive entry points:
+The public interface replaces scattered procedural orchestration (`BookingPaymentProcessor`, `WebhookSettlementProcessor`, and inline endpoint email scripts) with seven cohesive entry points:
 
 ```php
 namespace OceanViewFlats\Domain\Reservation;
@@ -89,6 +90,16 @@ interface ReservationLifecycleEngineInterface
      * updates database state, records audit log, and delivers cancellation notices.
      */
     public function cancel(string $reservationUid, CancellationRequest $request): CancellationResult;
+
+    /**
+     * Reconciles the financial settlement of an existing Cancelled Reservation
+     * (full/partial refund, Policy Retention, or unpaid void) without altering
+     * terminal stay status, calendar dates, or Access Credentials.
+     */
+    public function adjustCancellationSettlement(
+        string $reservationUid,
+        CancellationSettlementAdjustmentRequest $request
+    ): CancellationSettlementAdjustmentResult;
 }
 ```
 
@@ -125,9 +136,12 @@ The engine owns all business logic and orchestration, interacting with infrastru
 3. **Channel Block Absorption ([ADR 0007](0007-external-platform-reservations-and-guest-onboarding.md))**:
    - Availability validation blocks conflicting reservations, active holds, and maintenance blocks.
    - When onboarding an External Reservation originating from Airbnb, overlapping ephemeral Channel Blocks from 'airbnb' are absorbed rather than reported as conflicts.
-4. **Resurrection Defense & Terminal States**:
-   - `CANCELLED` and `CONCLUDED` ([ADR 0009](0009-concluded-reservation-credential-and-metadata-redaction.md)) are strictly terminal.
-   - Delayed asynchronous webhooks (e.g. late Mercado Pago IPN approvals) are rejected and logged to prevent resurrecting voided or departed stays.
+4. **Resurrection Defense & Terminal States (with Financial Reconciliation Seam)**:
+   - `CANCELLED` and `CONCLUDED` ([ADR 0009](0009-concluded-reservation-credential-and-metadata-redaction.md)) are strictly terminal with respect to stay status, calendar dates, and access fulfillment: delayed asynchronous webhooks (e.g. late Mercado Pago IPN approvals) are rejected and logged to prevent resurrecting voided or departed stays.
+   - Financial settlement reconciliation on an already-`CANCELLED` commercial reservation is explicitly permitted through two guarded seams: asynchronous Mercado Pago refund webhooks (`reconcileWebhookPayment()`) and privileged administrative **Cancellation Settlement Adjustments** (`adjustCancellationSettlement()`).
+   - Unpaid/voided cancellations (where no payment was ever collected, e.g. an External Reservation cancelled on Airbnb with $0 host payout or an unpaid Manual Reservation) are persisted as `payment_status = 'voided'` with `refunded_amount = 0.00`, excluding them from **Policy Retention**, **Gross Revenue**, and **Refunded** totals without requiring a separate adjustment ledger table.
+   - `reservation_refunds` remains strictly append-only: positive refund deltas append `'approved'` rows (`admin_pms` for live Gateway Refunds, `admin_adjustment` for ledger-only entries), while downward offline corrections append signed reversal rows (`status = 'reversed'`) so ledger history reconciles to `reservations.refunded_amount` without erasing prior entries.
+   - Verified Mercado Pago **Gateway Refunds** (`mercadopago_refund_id IS NOT NULL`) establish an immutable floor: adjustments can never reduce `refunded_amount` below verified gateway refunds or void a reservation with verified gateway refunds, and live incremental gateway refunds follow the same pre-transaction idempotency invariant as `cancel()`.
 5. **Statutory Access Credential Shielding ([ADR 0001](0001-mandatory-registry-before-access.md))**:
    - Access Credentials (door PINs) are generated at confirmation but strictly suppressed from guest communications until statutory Guest Registry verification is submitted.
 6. **Eradication of the 26-Argument Constructor & Procedural Bypasses**:

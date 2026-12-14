@@ -102,7 +102,7 @@ A Confirmed Reservation whose stay duration has completed past 23:59:59 COT on t
 _Avoid_: Ended Reservation, Expired Reservation, Finished Booking, Past Booking
 
 **Resurrection Defense**:
-The architectural invariant preventing delayed asynchronous payment webhooks, out-of-order gateway notifications, or duplicate submissions from reactivating, confirming, or altering a Cancelled Reservation or Concluded Reservation.
+The architectural invariant preventing delayed asynchronous payment webhooks, out-of-order gateway notifications, or duplicate submissions from reactivating, confirming, or altering the stay status, dates, or **Access Credentials** of a **Cancelled Reservation** or **Concluded Reservation**, while still permitting authorized post-cancellation financial reconciliation (such as webhook refund synchronization or a **Cancellation Settlement Adjustment**).
 _Avoid_: Zombie Prevention, Late Webhook Lock, Status Guard
 
 **Cancellation Dry-Run**:
@@ -156,8 +156,12 @@ The remaining net monetary balance of a Reservation eligible for refund, defined
 _Avoid_: Available balance, remaining charge, credit
 
 **Policy Retention**:
-The portion of the Quote withheld upon cancellation according to cancellation policy terms rather than refunded.
+The portion of a settled **Quote** withheld upon cancellation according to cancellation policy terms rather than refunded. Excludes cancelled stays marked as unpaid or voided where no payment was ever collected.
 _Avoid_: Cancellation penalty, forfeit, withheld fee
+
+**Cancellation Settlement Adjustment**:
+An administrative post-cancellation reconciliation of a **Cancelled Reservation**'s financial disposition—updating its refunded amount and **Policy Retention**, optionally dispatching an incremental **Gateway Refund**, or voiding it as unpaid with no payment collected—without reactivating stay status, calendar dates, or **Access Credentials**.
+_Avoid_: Refund Edit, Retention Override, Cancel Fix, Re-cancel
 
 **Gross Revenue**:
 The realized monetary inflow from Reservations in Settlement Currency (COP) after deducting any Refunded Amount, including retained Policy Retention from Cancelled Reservations where applicable.
