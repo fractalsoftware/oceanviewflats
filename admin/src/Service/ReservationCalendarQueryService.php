@@ -12,17 +12,23 @@ use OceanViewFlats\Admin\Service\Calendar\CalendarPropertyTimeline;
 use OceanViewFlats\Admin\Service\Calendar\CalendarTimelineBar;
 use OceanViewFlats\Admin\Service\Calendar\ReservationCalendarViewData;
 use OceanViewFlats\Domain\Privacy\PiiRedactionServiceInterface;
+use OceanViewFlats\Domain\Reservation\ChannelBlock;
+use OceanViewFlats\Domain\Reservation\MaintenanceBlock;
+use OceanViewFlats\Domain\Reservation\MaintenanceBlockRepositoryInterface;
 use OceanViewFlats\Domain\Reservation\Reservation;
+use OceanViewFlats\Domain\Reservation\ReservationLedgerInterface;
 use OceanViewFlats\Domain\Reservation\ReservationRepositoryInterface;
+use Throwable;
 
 /**
  * Read-side query and layout service for the Admin Console monthly Reservation Calendar.
  *
- * Aggregates Reservations overlapping the visible calendar month (inclusively on departure
- * so stays checking out on the 1st of the month render a morning departure stub), excludes
- * Cancelled Reservations and expired Pending Reservations (ADR 0003), handles Concluded
- * Reservations and Law 1581 PII Redaction (ADR 0009, ADR 0012), and packs bars into
- * non-overlapping half-open Night sub-lanes per Property.
+ * Aggregates Reservations, Maintenance Blocks (ADR 0006), and un-onboarded Channel Blocks
+ * (with Channel Block Absorption per ADR 0007) overlapping the visible calendar month
+ * (inclusively on departure so stays checking out on the 1st of the month render a morning
+ * departure stub), excludes Cancelled Reservations and expired Pending Reservations (ADR 0003),
+ * handles Concluded Reservations and Law 1581 PII Redaction (ADR 0009, ADR 0012), flags genuine
+ * booking collisions, and packs bars into non-overlapping half-open Night sub-lanes per Property.
  */
 final class ReservationCalendarQueryService
 {
@@ -34,7 +40,9 @@ final class ReservationCalendarQueryService
     public function __construct(
         private readonly ReservationRepositoryInterface $reservationRepository,
         private readonly int $standardHoldMinutes = Reservation::DEFAULT_STANDARD_HOLD_MINUTES,
-        private readonly int $voucherHoldHours = Reservation::DEFAULT_VOUCHER_HOLD_HOURS
+        private readonly int $voucherHoldHours = Reservation::DEFAULT_VOUCHER_HOLD_HOURS,
+        private readonly ?MaintenanceBlockRepositoryInterface $maintenanceBlockRepository = null,
+        private readonly ?ReservationLedgerInterface $ledger = null
     ) {
     }
 
@@ -120,12 +128,15 @@ final class ReservationCalendarQueryService
         $checkoutDatesByProperty = [];
         /** @var array<string, array<string, bool>> $checkinDatesByProperty */
         $checkinDatesByProperty = [];
+        /** @var array<string, list<array<string, mixed>>> $activeReservationRowsByProperty */
+        $activeReservationRowsByProperty = [];
 
         foreach ($targetProperties as $pid) {
             $barsByProperty[$pid] = [];
             $occupiedNightsByProperty[$pid] = [];
             $checkoutDatesByProperty[$pid] = [];
             $checkinDatesByProperty[$pid] = [];
+            $activeReservationRowsByProperty[$pid] = [];
         }
 
         foreach ($overlappingReservations as $reservation) {
@@ -152,6 +163,16 @@ final class ReservationCalendarQueryService
                 continue;
             }
 
+            // Record active non-cancelled Reservation row for Channel Block Absorption (ADR 0007)
+            $activeReservationRowsByProperty[$pid][] = [
+                'property_id' => $reservation->propertyId,
+                'status' => $reservation->status->value,
+                'channel_block_uid' => $reservation->channelBlockUid ?? '',
+                'check_in' => $reservation->checkIn,
+                'check_out' => $reservation->checkOut,
+                'source' => $reservation->source,
+            ];
+
             $bar = $this->buildReservationBar(
                 reservation: $reservation,
                 monthStart: $monthStart,
@@ -173,22 +194,104 @@ final class ReservationCalendarQueryService
                 $checkoutDatesByProperty[$pid][$reservation->checkOut] = true;
             }
 
-            $nightStart = $reservation->checkIn > $monthStart ? $reservation->checkIn : $monthStart;
-            $nightEndExclusive = $reservation->checkOut < $nextMonthStart ? $reservation->checkOut : $nextMonthStart;
-            if ($nightStart < $nightEndExclusive) {
-                $cursor = new DateTimeImmutable($nightStart . ' 00:00:00', $bogotaTz);
-                $limit = new DateTimeImmutable($nightEndExclusive . ' 00:00:00', $bogotaTz);
-                while ($cursor < $limit) {
-                    $occupiedNightsByProperty[$pid][$cursor->format('Y-m-d')] = true;
-                    $cursor = $cursor->modify('+1 day');
+            $this->markOccupiedNights(
+                occupiedNights: $occupiedNightsByProperty[$pid],
+                startDate: $reservation->checkIn,
+                endDate: $reservation->checkOut,
+                monthStart: $monthStart,
+                nextMonthStart: $nextMonthStart,
+                bogotaTz: $bogotaTz
+            );
+        }
+
+        // 3. Query Maintenance Blocks overlapping [monthStart, monthEnd] (ADR 0006)
+        if ($this->maintenanceBlockRepository !== null) {
+            $overlappingBlocks = $this->maintenanceBlockRepository->getBlocksForRange(
+                $normalizedProperty,
+                $queryStart,
+                $queryEnd
+            );
+
+            foreach ($overlappingBlocks as $block) {
+                $pid = $block->propertyId;
+                if (!isset($barsByProperty[$pid])) {
+                    continue;
+                }
+
+                if ($block->startDate > $monthEnd || $block->endDate < $monthStart) {
+                    continue;
+                }
+
+                $bar = $this->buildMaintenanceBlockBar(
+                    block: $block,
+                    monthStart: $monthStart,
+                    monthEnd: $monthEnd,
+                    daysInMonth: $daysInMonth,
+                    todayDate: $todayDate,
+                    referenceBogota: $referenceBogota
+                );
+                if ($bar === null) {
+                    continue;
+                }
+
+                $barsByProperty[$pid][] = $bar;
+                $this->markOccupiedNights(
+                    occupiedNights: $occupiedNightsByProperty[$pid],
+                    startDate: $block->startDate,
+                    endDate: $block->endDate,
+                    monthStart: $monthStart,
+                    nextMonthStart: $nextMonthStart,
+                    bogotaTz: $bogotaTz
+                );
+            }
+        }
+
+        // 4. Query ephemeral Channel Blocks & apply Channel Block Absorption (ADR 0007)
+        if ($this->ledger !== null) {
+            foreach ($targetProperties as $pid) {
+                try {
+                    $channelBlocks = $this->ledger->getChannelBlocks($pid);
+                } catch (Throwable) {
+                    $channelBlocks = [];
+                }
+
+                foreach ($channelBlocks as $channelBlock) {
+                    if ($channelBlock->startDate > $monthEnd || $channelBlock->endDate < $monthStart) {
+                        continue;
+                    }
+
+                    if ($this->isChannelBlockAbsorbed($channelBlock, $activeReservationRowsByProperty[$pid])) {
+                        continue;
+                    }
+
+                    $bar = $this->buildChannelBlockBar(
+                        channelBlock: $channelBlock,
+                        monthStart: $monthStart,
+                        monthEnd: $monthEnd,
+                        daysInMonth: $daysInMonth
+                    );
+                    if ($bar === null) {
+                        continue;
+                    }
+
+                    $barsByProperty[$pid][] = $bar;
+                    $this->markOccupiedNights(
+                        occupiedNights: $occupiedNightsByProperty[$pid],
+                        startDate: $channelBlock->startDate,
+                        endDate: $channelBlock->endDate,
+                        monthStart: $monthStart,
+                        nextMonthStart: $nextMonthStart,
+                        bogotaTz: $bogotaTz
+                    );
                 }
             }
         }
 
-        // 3. Pack bars into non-overlapping sub-lanes per Property
+        // 5. Detect genuine booking collisions & pack bars into non-overlapping sub-lanes per Property
         $propertyTimelines = [];
         foreach ($targetProperties as $pid) {
-            $lanes = $this->packIntoLanes($barsByProperty[$pid]);
+            $barsWithConflicts = $this->applyBookingConflicts($barsByProperty[$pid]);
+            $lanes = $this->packIntoLanes($barsWithConflicts);
             $propertyTimelines[] = new CalendarPropertyTimeline(
                 propertyId: $pid,
                 propertyLabel: 'Property ' . $pid,
@@ -362,6 +465,329 @@ final class ReservationCalendarQueryService
     }
 
     /**
+     * Marks all calendar Nights occupied by a half-open [startDate, endDate) interval
+     * within the visible month window.
+     *
+     * @param array<string, bool> $occupiedNights
+     */
+    private function markOccupiedNights(
+        array &$occupiedNights,
+        string $startDate,
+        string $endDate,
+        string $monthStart,
+        string $nextMonthStart,
+        DateTimeZone $bogotaTz
+    ): void {
+        $nightStart = $startDate > $monthStart ? $startDate : $monthStart;
+        $nightEndExclusive = $endDate < $nextMonthStart ? $endDate : $nextMonthStart;
+        if ($nightStart >= $nightEndExclusive) {
+            return;
+        }
+
+        $cursor = new DateTimeImmutable($nightStart . ' 00:00:00', $bogotaTz);
+        $limit = new DateTimeImmutable($nightEndExclusive . ' 00:00:00', $bogotaTz);
+        while ($cursor < $limit) {
+            $occupiedNights[$cursor->format('Y-m-d')] = true;
+            $cursor = $cursor->modify('+1 day');
+        }
+    }
+
+    /**
+     * Checks whether an imported Channel Block is absorbed by any active non-cancelled
+     * Reservation on the same Property per ADR 0007 (Channel Block Absorption).
+     *
+     * @param list<array<string, mixed>> $reservationRows
+     */
+    private function isChannelBlockAbsorbed(ChannelBlock $channelBlock, array $reservationRows): bool
+    {
+        foreach ($reservationRows as $row) {
+            if ($channelBlock->isAbsorbedByRow($row)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Builds a timeline bar DTO for an authoritative Maintenance Block (ADR 0006).
+     */
+    private function buildMaintenanceBlockBar(
+        MaintenanceBlock $block,
+        string $monthStart,
+        string $monthEnd,
+        int $daysInMonth,
+        string $todayDate,
+        DateTimeImmutable $referenceBogota
+    ): ?CalendarTimelineBar {
+        $startOffset = $this->daysBetween($monthStart, $block->startDate);
+        $endOffset = $this->daysBetween($monthStart, $block->endDate);
+
+        $continuesFromPreviousMonth = ($block->startDate < $monthStart);
+        $continuesIntoNextMonth = ($block->endDate > $monthEnd);
+        $isCheckoutStubOnly = ($block->endDate === $monthStart);
+
+        $visualStart = max(0.0, $startOffset + 0.5);
+        $visualEnd = min((float) $daysInMonth, $endOffset + 0.5);
+        if ($visualEnd <= $visualStart) {
+            return null;
+        }
+
+        $leftPercent = round(($visualStart / $daysInMonth) * 100.0, 4);
+        $widthPercent = round((($visualEnd - $visualStart) / $daysInMonth) * 100.0, 4);
+
+        $visibleStartDayIndex = max(0, min($daysInMonth - 1, $startOffset));
+        $visibleEndDayIndex = $isCheckoutStubOnly
+            ? 0
+            : max(0, min($daysInMonth - 1, $endOffset));
+
+        $nights = max(1, $this->daysBetween($block->startDate, $block->endDate));
+        $isConcluded = $block->isConcluded($referenceBogota);
+        $isActive = !$isConcluded && $block->startDate <= $todayDate && $block->endDate > $todayDate;
+
+        $statusKey = $isConcluded ? 'concluded' : ($isActive ? 'active' : 'upcoming');
+        $statusDisplay = $isConcluded
+            ? 'Concluded'
+            : ($isActive ? 'Active Hold' : 'Upcoming Hold');
+
+        $creatorName = trim((string) ($block->createdByName ?? ''));
+        if ($creatorName === '') {
+            $creatorName = 'Admin';
+        }
+        $blockId = $block->id !== null ? (string) $block->id : md5($block->propertyId . '_' . $block->startDate . '_' . $block->endDate);
+        $detailUrl = $block->id !== null ? '/calendar-blocks/' . $block->id : '/calendar-blocks';
+
+        $popoverPayload = [
+            'type' => CalendarTimelineBar::TYPE_MAINTENANCE_BLOCK,
+            'id' => $block->id,
+            'title' => $block->reason,
+            'property' => 'Property ' . $block->propertyId,
+            'checkIn' => $block->startDate,
+            'checkOut' => $block->endDate,
+            'nights' => $nights,
+            'sourceLabel' => 'Maintenance Block',
+            'status' => $statusDisplay,
+            'statusKey' => $statusKey,
+            'createdByName' => $creatorName,
+            'createdAt' => $block->getCreatedAtString(),
+            'isConcluded' => $isConcluded,
+            'isCheckoutStubOnly' => $isCheckoutStubOnly,
+            'continuesFromPreviousMonth' => $continuesFromPreviousMonth,
+            'continuesIntoNextMonth' => $continuesIntoNextMonth,
+        ];
+
+        return new CalendarTimelineBar(
+            id: $blockId,
+            entityType: CalendarTimelineBar::TYPE_MAINTENANCE_BLOCK,
+            propertyId: $block->propertyId,
+            startDate: $block->startDate,
+            endDate: $block->endDate,
+            nights: $nights,
+            label: $block->reason,
+            status: $statusKey,
+            source: 'maintenance',
+            sourceGroup: CalendarTimelineBar::SOURCE_MAINTENANCE,
+            sourceLabel: 'Maintenance Block',
+            isPending: false,
+            isConcluded: $isConcluded,
+            isPiiRedacted: false,
+            totalPriceCop: 0.0,
+            registryCompleted: false,
+            leftPercent: $leftPercent,
+            widthPercent: $widthPercent,
+            visibleStartDayIndex: $visibleStartDayIndex,
+            visibleEndDayIndex: $visibleEndDayIndex,
+            continuesFromPreviousMonth: $continuesFromPreviousMonth,
+            continuesIntoNextMonth: $continuesIntoNextMonth,
+            isCheckoutStubOnly: $isCheckoutStubOnly,
+            detailUrl: $detailUrl,
+            popoverPayload: $popoverPayload,
+            htmxTarget: '#drawer-container'
+        );
+    }
+
+    /**
+     * Builds a timeline bar DTO for an un-onboarded ephemeral Channel Block (ADR 0002 / ADR 0007).
+     */
+    private function buildChannelBlockBar(
+        ChannelBlock $channelBlock,
+        string $monthStart,
+        string $monthEnd,
+        int $daysInMonth
+    ): ?CalendarTimelineBar {
+        $startOffset = $this->daysBetween($monthStart, $channelBlock->startDate);
+        $endOffset = $this->daysBetween($monthStart, $channelBlock->endDate);
+
+        $continuesFromPreviousMonth = ($channelBlock->startDate < $monthStart);
+        $continuesIntoNextMonth = ($channelBlock->endDate > $monthEnd);
+        $isCheckoutStubOnly = ($channelBlock->endDate === $monthStart);
+
+        $visualStart = max(0.0, $startOffset + 0.5);
+        $visualEnd = min((float) $daysInMonth, $endOffset + 0.5);
+        if ($visualEnd <= $visualStart) {
+            return null;
+        }
+
+        $leftPercent = round(($visualStart / $daysInMonth) * 100.0, 4);
+        $widthPercent = round((($visualEnd - $visualStart) / $daysInMonth) * 100.0, 4);
+
+        $visibleStartDayIndex = max(0, min($daysInMonth - 1, $startOffset));
+        $visibleEndDayIndex = $isCheckoutStubOnly
+            ? 0
+            : max(0, min($daysInMonth - 1, $endOffset));
+
+        $nights = max(1, $this->daysBetween($channelBlock->startDate, $channelBlock->endDate));
+        $rawSource = strtolower(trim($channelBlock->source));
+        $normalizedSource = $rawSource !== '' ? $rawSource : 'airbnb';
+        $channelDisplayName = $normalizedSource === 'airbnb'
+            ? 'Airbnb'
+            : ucfirst($normalizedSource);
+        $sourceLabel = $channelDisplayName . ' Channel Block';
+        $label = $channelDisplayName . ' Channel Block';
+        $uid = $channelBlock->uid();
+
+        $detailUrl = '/reservations/new?' . http_build_query([
+            'property_id' => $channelBlock->propertyId,
+            'check_in' => $channelBlock->startDate,
+            'check_out' => $channelBlock->endDate,
+            'source' => $normalizedSource,
+            'channel_block_uid' => $uid,
+        ]);
+
+        $popoverPayload = [
+            'type' => CalendarTimelineBar::TYPE_CHANNEL_BLOCK,
+            'uid' => $uid,
+            'title' => $label,
+            'property' => 'Property ' . $channelBlock->propertyId,
+            'checkIn' => $channelBlock->startDate,
+            'checkOut' => $channelBlock->endDate,
+            'nights' => $nights,
+            'sourceLabel' => $sourceLabel,
+            'status' => 'Un-onboarded',
+            'statusKey' => 'unonboarded',
+            'channelBlockUid' => $uid,
+            'isCheckoutStubOnly' => $isCheckoutStubOnly,
+            'continuesFromPreviousMonth' => $continuesFromPreviousMonth,
+            'continuesIntoNextMonth' => $continuesIntoNextMonth,
+        ];
+
+        return new CalendarTimelineBar(
+            id: $uid,
+            entityType: CalendarTimelineBar::TYPE_CHANNEL_BLOCK,
+            propertyId: $channelBlock->propertyId,
+            startDate: $channelBlock->startDate,
+            endDate: $channelBlock->endDate,
+            nights: $nights,
+            label: $label,
+            status: 'unonboarded',
+            source: $normalizedSource,
+            sourceGroup: CalendarTimelineBar::SOURCE_CHANNEL_BLOCK,
+            sourceLabel: $sourceLabel,
+            isPending: false,
+            isConcluded: false,
+            isPiiRedacted: false,
+            totalPriceCop: 0.0,
+            registryCompleted: false,
+            leftPercent: $leftPercent,
+            widthPercent: $widthPercent,
+            visibleStartDayIndex: $visibleStartDayIndex,
+            visibleEndDayIndex: $visibleEndDayIndex,
+            continuesFromPreviousMonth: $continuesFromPreviousMonth,
+            continuesIntoNextMonth: $continuesIntoNextMonth,
+            isCheckoutStubOnly: $isCheckoutStubOnly,
+            detailUrl: $detailUrl,
+            popoverPayload: $popoverPayload,
+            htmxTarget: '#modal-container'
+        );
+    }
+
+    /**
+     * Detects genuine same-Night booking collisions between two Reservations or between
+     * a Reservation and an un-onboarded Channel Block.
+     *
+     * Note: Maintenance Block + Channel Block coexistence (ADR 0006) stacks into separate
+     * sub-lanes without triggering a false booking conflict indicator.
+     *
+     * @param list<CalendarTimelineBar> $bars
+     * @return list<CalendarTimelineBar>
+     */
+    private function applyBookingConflicts(array $bars): array
+    {
+        $count = count($bars);
+        if ($count < 2) {
+            return $bars;
+        }
+
+        /** @var array<int, list<string>> $conflictMessagesByIndex */
+        $conflictMessagesByIndex = [];
+
+        for ($i = 0; $i < $count; $i++) {
+            for ($j = $i + 1; $j < $count; $j++) {
+                $a = $bars[$i];
+                $b = $bars[$j];
+
+                // Half-open [startDate, endDate) Night overlap check
+                if (!($a->startDate < $b->endDate && $a->endDate > $b->startDate)) {
+                    continue;
+                }
+
+                if (!$this->isBookingConflictPair($a, $b)) {
+                    continue;
+                }
+
+                $conflictMessagesByIndex[$i][] = $this->formatConflictMessage($b);
+                $conflictMessagesByIndex[$j][] = $this->formatConflictMessage($a);
+            }
+        }
+
+        if ($conflictMessagesByIndex === []) {
+            return $bars;
+        }
+
+        $result = [];
+        foreach ($bars as $idx => $bar) {
+            if (isset($conflictMessagesByIndex[$idx])) {
+                $result[] = $bar->withConflict($conflictMessagesByIndex[$idx]);
+            } else {
+                $result[] = $bar;
+            }
+        }
+
+        return $result;
+    }
+
+    private function isBookingConflictPair(CalendarTimelineBar $a, CalendarTimelineBar $b): bool
+    {
+        $aIsRes = $a->entityType === CalendarTimelineBar::TYPE_RESERVATION;
+        $bIsRes = $b->entityType === CalendarTimelineBar::TYPE_RESERVATION;
+        $aIsChannel = $a->entityType === CalendarTimelineBar::TYPE_CHANNEL_BLOCK;
+        $bIsChannel = $b->entityType === CalendarTimelineBar::TYPE_CHANNEL_BLOCK;
+
+        return ($aIsRes && $bIsRes)
+            || ($aIsRes && $bIsChannel)
+            || ($aIsChannel && $bIsRes);
+    }
+
+    private function formatConflictMessage(CalendarTimelineBar $other): string
+    {
+        if ($other->entityType === CalendarTimelineBar::TYPE_CHANNEL_BLOCK) {
+            return sprintf(
+                'Booking conflict: overlaps un-onboarded %s (%s → %s).',
+                $other->sourceLabel,
+                $other->startDate,
+                $other->endDate
+            );
+        }
+
+        return sprintf(
+            'Booking conflict: overlaps Reservation %s (%s → %s).',
+            $other->label,
+            $other->startDate,
+            $other->endDate
+        );
+    }
+
+    /**
      * Greedily packs timeline bars into the minimum number of non-overlapping horizontal sub-lanes
      * using half-open [startDate, endDate) semantics so same-day Turnovers share a single lane.
      *
@@ -374,10 +800,21 @@ final class ReservationCalendarQueryService
             return [new CalendarLane(0, [])];
         }
 
-        usort($bars, static function (CalendarTimelineBar $a, CalendarTimelineBar $b): int {
+        $typePriority = static fn (string $entityType): int => match ($entityType) {
+            CalendarTimelineBar::TYPE_RESERVATION => 0,
+            CalendarTimelineBar::TYPE_MAINTENANCE_BLOCK => 1,
+            CalendarTimelineBar::TYPE_CHANNEL_BLOCK => 2,
+            default => 3,
+        };
+
+        usort($bars, static function (CalendarTimelineBar $a, CalendarTimelineBar $b) use ($typePriority): int {
             $startCmp = strcmp($a->startDate, $b->startDate);
             if ($startCmp !== 0) {
                 return $startCmp;
+            }
+            $priorityCmp = $typePriority($a->entityType) <=> $typePriority($b->entityType);
+            if ($priorityCmp !== 0) {
+                return $priorityCmp;
             }
             $endCmp = strcmp($a->endDate, $b->endDate);
             if ($endCmp !== 0) {

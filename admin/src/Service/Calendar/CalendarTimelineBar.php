@@ -21,6 +21,8 @@ final class CalendarTimelineBar
     public const SOURCE_EXTERNAL = 'external';
     public const SOURCE_MANUAL = 'manual';
     public const SOURCE_OWNER = 'owner';
+    public const SOURCE_MAINTENANCE = 'maintenance';
+    public const SOURCE_CHANNEL_BLOCK = 'channel_block';
 
     /**
      * @param list<string> $warningMessages
@@ -54,19 +56,71 @@ final class CalendarTimelineBar
         public readonly bool $hasConflict = false,
         public readonly bool $hasWarning = false,
         public readonly array $warningMessages = [],
-        public readonly array $popoverPayload = []
+        public readonly array $popoverPayload = [],
+        public readonly string $htmxTarget = '#drawer-container'
     ) {
     }
 
     /**
+     * Returns an immutable copy of this bar flagged with booking conflict metadata.
+     *
+     * @param list<string> $conflictMessages
+     */
+    public function withConflict(array $conflictMessages): self
+    {
+        $mergedWarnings = array_values(array_unique(array_merge($this->warningMessages, $conflictMessages)));
+        $updatedPayload = $this->popoverPayload;
+        $updatedPayload['hasConflict'] = true;
+        if ($mergedWarnings !== []) {
+            $updatedPayload['warnings'] = $mergedWarnings;
+        }
+
+        return new self(
+            id: $this->id,
+            entityType: $this->entityType,
+            propertyId: $this->propertyId,
+            startDate: $this->startDate,
+            endDate: $this->endDate,
+            nights: $this->nights,
+            label: $this->label,
+            status: $this->status,
+            source: $this->source,
+            sourceGroup: $this->sourceGroup,
+            sourceLabel: $this->sourceLabel,
+            isPending: $this->isPending,
+            isConcluded: $this->isConcluded,
+            isPiiRedacted: $this->isPiiRedacted,
+            totalPriceCop: $this->totalPriceCop,
+            registryCompleted: $this->registryCompleted,
+            leftPercent: $this->leftPercent,
+            widthPercent: $this->widthPercent,
+            visibleStartDayIndex: $this->visibleStartDayIndex,
+            visibleEndDayIndex: $this->visibleEndDayIndex,
+            continuesFromPreviousMonth: $this->continuesFromPreviousMonth,
+            continuesIntoNextMonth: $this->continuesIntoNextMonth,
+            isCheckoutStubOnly: $this->isCheckoutStubOnly,
+            detailUrl: $this->detailUrl,
+            hasConflict: true,
+            hasWarning: $this->hasWarning,
+            warningMessages: $mergedWarnings,
+            popoverPayload: $updatedPayload,
+            htmxTarget: $this->htmxTarget
+        );
+    }
+
+    /**
      * Returns the Tailwind CSS palette classes for this bar based on entity type,
-     * Booking Source group, Pending status, and Concluded status.
+     * Booking Source group, Pending status, Concluded status, and conflict state.
      *
      * Note: Rose is strictly reserved for Operational Warning Indicators and booking conflicts.
      */
     public function getBarCssClasses(): string
     {
-        if ($this->isPending) {
+        if ($this->entityType === self::TYPE_MAINTENANCE_BLOCK) {
+            $base = 'bg-stone-100 hover:bg-amber-100/90 text-stone-900 border border-amber-500/80 calendar-bar-maintenance-hatch';
+        } elseif ($this->entityType === self::TYPE_CHANNEL_BLOCK) {
+            $base = 'bg-orange-50 hover:bg-orange-100 text-orange-950 border-2 border-dashed border-orange-500 calendar-bar-channel-hatch';
+        } elseif ($this->isPending) {
             $base = 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-2 border-dashed border-amber-500';
         } else {
             $base = match ($this->sourceGroup) {
@@ -80,6 +134,10 @@ final class CalendarTimelineBar
 
         if ($this->isConcluded) {
             $base .= ' opacity-60 hover:opacity-80';
+        }
+
+        if ($this->hasConflict) {
+            $base .= ' ring-2 ring-rose-500 ring-offset-1';
         }
 
         $leftRadius = $this->continuesFromPreviousMonth ? 'rounded-l-none border-l-0' : 'rounded-l-md';

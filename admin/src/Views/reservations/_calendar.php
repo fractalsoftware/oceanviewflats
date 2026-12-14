@@ -41,6 +41,8 @@ $monthNames = [
 
 $gridColsStyle = sprintf('grid-template-columns: repeat(%d, minmax(0, 1fr));', $calendar->daysInMonth);
 $canvasMinWidthStyle = sprintf('min-width: calc(9.5rem + %d * 2.125rem);', $calendar->daysInMonth);
+$userRole = \OceanViewFlats\Admin\Auth\AdminRole::tryFrom((string) ($currentUser['role'] ?? ''));
+$canManage = $userRole !== null && $userRole->canManage();
 ?>
 
 <div id="reservation-calendar-container"
@@ -215,13 +217,22 @@ $canvasMinWidthStyle = sprintf('min-width: calc(9.5rem + %d * 2.125rem);', $cale
                                 <div class="relative h-9" data-calendar-lane="<?= $lane->index ?>">
                                     <?php foreach ($lane->bars as $bar): ?>
                                         <?php
+                                        $isReservation = $bar->entityType === \OceanViewFlats\Admin\Service\Calendar\CalendarTimelineBar::TYPE_RESERVATION;
+                                        $isMaintenanceBlock = $bar->entityType === \OceanViewFlats\Admin\Service\Calendar\CalendarTimelineBar::TYPE_MAINTENANCE_BLOCK;
+                                        $isChannelBlock = $bar->entityType === \OceanViewFlats\Admin\Service\Calendar\CalendarTimelineBar::TYPE_CHANNEL_BLOCK;
+                                        $isInteractiveBar = !$isChannelBlock || $canManage;
+
+                                        $popoverData = $bar->popoverPayload;
+                                        if ($isChannelBlock) {
+                                            $popoverData['canOnboard'] = $canManage;
+                                        }
                                         $popoverJson = json_encode(
-                                            $bar->popoverPayload,
+                                            $popoverData,
                                             JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
                                         );
                                         $nightWord = $bar->nights === 1 ? 'Night' : 'Nights';
                                         $ariaLabel = sprintf(
-                                            '%s, %s, %s to %s (%d %s), %s, %s',
+                                            '%s, %s, %s to %s (%d %s), %s, %s%s',
                                             $bar->label,
                                             $property->propertyLabel,
                                             $bar->startDate,
@@ -229,39 +240,78 @@ $canvasMinWidthStyle = sprintf('min-width: calc(9.5rem + %d * 2.125rem);', $cale
                                             $bar->nights,
                                             $nightWord,
                                             $bar->sourceLabel,
-                                            ucfirst($bar->status)
+                                            ucfirst($bar->status),
+                                            $bar->hasConflict ? ', Booking conflict' : ''
                                         );
+
+                                        $barIdAttr = $isReservation
+                                            ? 'data-reservation-uid="' . htmlspecialchars($bar->id, ENT_QUOTES, 'UTF-8') . '"'
+                                            : ($isMaintenanceBlock
+                                                ? 'data-block-id="' . htmlspecialchars($bar->id, ENT_QUOTES, 'UTF-8') . '"'
+                                                : 'data-channel-block-uid="' . htmlspecialchars($bar->id, ENT_QUOTES, 'UTF-8') . '"');
+                                        $barCommonAttrs = sprintf(
+                                            'style="%s" data-calendar-bar="true" data-bar-id="%s" %s data-entity-type="%s" data-source="%s" data-source-group="%s" data-status="%s" data-has-conflict="%s" data-registry-completed="%s" data-continues-prev="%s" data-continues-next="%s" data-checkout-stub="%s" data-calendar-popover="%s" aria-label="%s"',
+                                            htmlspecialchars($bar->getInlinePositionStyle(), ENT_QUOTES, 'UTF-8'),
+                                            htmlspecialchars($bar->id, ENT_QUOTES, 'UTF-8'),
+                                            $barIdAttr,
+                                            htmlspecialchars($bar->entityType, ENT_QUOTES, 'UTF-8'),
+                                            htmlspecialchars($bar->source, ENT_QUOTES, 'UTF-8'),
+                                            htmlspecialchars($bar->sourceGroup, ENT_QUOTES, 'UTF-8'),
+                                            htmlspecialchars($bar->status, ENT_QUOTES, 'UTF-8'),
+                                            $bar->hasConflict ? '1' : '0',
+                                            $bar->registryCompleted ? '1' : '0',
+                                            $bar->continuesFromPreviousMonth ? 'true' : 'false',
+                                            $bar->continuesIntoNextMonth ? 'true' : 'false',
+                                            $bar->isCheckoutStubOnly ? 'true' : 'false',
+                                            htmlspecialchars((string) $popoverJson, ENT_QUOTES, 'UTF-8'),
+                                            htmlspecialchars($ariaLabel, ENT_QUOTES, 'UTF-8')
+                                        );
+                                        $barClasses = 'pointer-events-auto absolute top-0 bottom-0 flex items-center gap-1 px-1.5 overflow-hidden text-left shadow-2xs transition focus:outline-hidden focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1 '
+                                            . ($isInteractiveBar ? 'cursor-pointer ' : 'cursor-default ')
+                                            . $bar->getBarCssClasses();
                                         ?>
-                                        <button type="button"
-                                                hx-get="<?= htmlspecialchars($bar->detailUrl, ENT_QUOTES, 'UTF-8') ?>"
-                                                hx-target="#drawer-container"
-                                                hx-swap="innerHTML"
-                                                style="<?= htmlspecialchars($bar->getInlinePositionStyle(), ENT_QUOTES, 'UTF-8') ?>"
-                                                data-calendar-bar="true"
-                                                data-reservation-uid="<?= htmlspecialchars($bar->id, ENT_QUOTES, 'UTF-8') ?>"
-                                                data-entity-type="<?= htmlspecialchars($bar->entityType, ENT_QUOTES, 'UTF-8') ?>"
-                                                data-source="<?= htmlspecialchars($bar->source, ENT_QUOTES, 'UTF-8') ?>"
-                                                data-source-group="<?= htmlspecialchars($bar->sourceGroup, ENT_QUOTES, 'UTF-8') ?>"
-                                                data-status="<?= htmlspecialchars($bar->status, ENT_QUOTES, 'UTF-8') ?>"
-                                                data-registry-completed="<?= $bar->registryCompleted ? '1' : '0' ?>"
-                                                data-continues-prev="<?= $bar->continuesFromPreviousMonth ? 'true' : 'false' ?>"
-                                                data-continues-next="<?= $bar->continuesIntoNextMonth ? 'true' : 'false' ?>"
-                                                data-checkout-stub="<?= $bar->isCheckoutStubOnly ? 'true' : 'false' ?>"
-                                                data-calendar-popover="<?= htmlspecialchars((string) $popoverJson, ENT_QUOTES, 'UTF-8') ?>"
-                                                aria-label="<?= htmlspecialchars($ariaLabel, ENT_QUOTES, 'UTF-8') ?>"
-                                                class="pointer-events-auto absolute top-0 bottom-0 flex items-center gap-1 px-1.5 overflow-hidden text-left shadow-2xs transition cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1 <?= $bar->getBarCssClasses() ?>">
+                                        <?php if ($isInteractiveBar): ?>
+                                            <button type="button"
+                                                    hx-get="<?= htmlspecialchars($bar->detailUrl, ENT_QUOTES, 'UTF-8') ?>"
+                                                    hx-target="<?= htmlspecialchars($bar->htmxTarget, ENT_QUOTES, 'UTF-8') ?>"
+                                                    hx-swap="innerHTML"
+                                                    <?= $barCommonAttrs ?>
+                                                    class="<?= htmlspecialchars($barClasses, ENT_QUOTES, 'UTF-8') ?>">
+                                        <?php else: ?>
+                                            <div tabindex="0"
+                                                 role="note"
+                                                 data-readonly-channel-block="true"
+                                                 <?= $barCommonAttrs ?>
+                                                 class="<?= htmlspecialchars($barClasses, ENT_QUOTES, 'UTF-8') ?>">
+                                        <?php endif; ?>
                                             <?php if ($bar->continuesFromPreviousMonth): ?>
                                                 <span class="shrink-0 font-bold text-2xs leading-none" aria-hidden="true">&larr;</span>
+                                            <?php endif; ?>
+                                            <?php if ($bar->hasConflict): ?>
+                                                <span data-calendar-conflict="true"
+                                                      class="shrink-0 inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-rose-600 text-white text-3xs font-bold leading-none ring-1 ring-white shadow-2xs"
+                                                      title="Booking conflict detected"
+                                                      aria-label="Booking conflict">!</span>
                                             <?php endif; ?>
                                             <?php if (!$bar->isCheckoutStubOnly): ?>
                                                 <span class="truncate text-2xs font-semibold leading-tight">
                                                     <?= htmlspecialchars($bar->label, ENT_QUOTES, 'UTF-8') ?>
                                                 </span>
+                                                <?php if ($isChannelBlock && $canManage): ?>
+                                                    <span data-channel-onboard-cue="true"
+                                                          class="shrink-0 ml-auto px-1.5 py-0.5 rounded bg-orange-600 text-white text-3xs font-bold uppercase tracking-tight leading-none shadow-2xs">
+                                                        Onboard
+                                                    </span>
+                                                <?php endif; ?>
                                             <?php endif; ?>
                                             <?php if ($bar->continuesIntoNextMonth): ?>
-                                                <span class="shrink-0 font-bold text-2xs leading-none ml-auto" aria-hidden="true">&rarr;</span>
+                                                <span class="shrink-0 font-bold text-2xs leading-none <?= ($isChannelBlock && $canManage && !$bar->isCheckoutStubOnly) ? '' : 'ml-auto' ?>" aria-hidden="true">&rarr;</span>
                                             <?php endif; ?>
-                                        </button>
+                                        <?php if ($isInteractiveBar): ?>
+                                            </button>
+                                        <?php else: ?>
+                                            </div>
+                                        <?php endif; ?>
                                     <?php endforeach; ?>
                                 </div>
                             <?php endforeach; ?>
@@ -302,8 +352,20 @@ $canvasMinWidthStyle = sprintf('min-width: calc(9.5rem + %d * 2.125rem);', $cale
                 <span>Pending Reservation</span>
             </div>
             <div class="inline-flex items-center gap-1.5">
+                <span class="w-3 h-3 rounded-xs bg-stone-100 border border-amber-500/80 calendar-bar-maintenance-hatch inline-block shrink-0" aria-hidden="true"></span>
+                <span>Maintenance Block</span>
+            </div>
+            <div class="inline-flex items-center gap-1.5">
+                <span class="w-3 h-3 rounded-xs bg-orange-50 border-2 border-dashed border-orange-500 calendar-bar-channel-hatch inline-block shrink-0" aria-hidden="true"></span>
+                <span>Channel Block</span>
+            </div>
+            <div class="inline-flex items-center gap-1.5">
                 <span class="w-3 h-3 rounded-xs bg-emerald-600 opacity-60 inline-block shrink-0" aria-hidden="true"></span>
                 <span>Concluded</span>
+            </div>
+            <div class="inline-flex items-center gap-1.5">
+                <span class="w-3 h-3 rounded-full bg-rose-600 inline-block shrink-0" aria-hidden="true"></span>
+                <span>Conflict</span>
             </div>
             <div class="inline-flex items-center gap-1.5">
                 <span class="w-3 h-3 rounded-full bg-indigo-600 inline-block shrink-0" aria-hidden="true"></span>

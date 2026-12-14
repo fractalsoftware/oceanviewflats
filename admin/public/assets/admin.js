@@ -818,6 +818,9 @@
 			case "close-reservation-drawer":
 				closeDrawer("/reservations");
 				break;
+			case "close-calendar-block-drawer":
+				closeDrawer("/calendar-blocks");
+				break;
 			case "close-audit-drawer":
 				closeDrawer("/audit-logs");
 				break;
@@ -1451,8 +1454,12 @@
 				const statusKey = String(data.statusKey || "");
 				let badgeStyle =
 					"bg-emerald-500/20 text-emerald-300 border-emerald-400/40";
-				if (statusKey === "pending") {
+				if (statusKey === "pending" || statusKey === "active") {
 					badgeStyle = "bg-amber-500/20 text-amber-300 border-amber-400/40";
+				} else if (statusKey === "upcoming") {
+					badgeStyle = "bg-sky-500/20 text-sky-300 border-sky-400/40";
+				} else if (statusKey === "unonboarded") {
+					badgeStyle = "bg-orange-500/20 text-orange-300 border-orange-400/40";
 				} else if (statusKey === "concluded") {
 					badgeStyle = "bg-slate-600/50 text-slate-300 border-slate-500/50";
 				}
@@ -1478,9 +1485,15 @@
 			if (data.checkIn && data.checkOut) {
 				const nightsCount = Number(data.nights || 1);
 				const nightsLabel = `${nightsCount} ${nightsCount === 1 ? "Night" : "Nights"}`;
+				const dateLabel =
+					data.type === "maintenance_block"
+						? "Hold Dates"
+						: data.type === "channel_block"
+							? "Block Dates"
+							: "Stay Dates";
 				appendKeyValueRow(
 					body,
-					"Stay Dates",
+					dateLabel,
 					`${String(data.checkIn)} → ${String(data.checkOut)}`,
 					"text-slate-100 font-mono text-[10px]",
 				);
@@ -1493,10 +1506,25 @@
 			}
 
 			if (data.sourceLabel) {
+				const sourceHeading =
+					data.type === "maintenance_block"
+						? "Type"
+						: data.type === "channel_block"
+							? "Channel"
+							: "Booking Source";
 				appendKeyValueRow(
 					body,
-					"Booking Source",
+					sourceHeading,
 					String(data.sourceLabel),
+					"text-slate-200 font-medium",
+				);
+			}
+
+			if (data.createdByName) {
+				appendKeyValueRow(
+					body,
+					"Created By",
+					String(data.createdByName),
 					"text-slate-200 font-medium",
 				);
 			}
@@ -1529,6 +1557,25 @@
 			}
 
 			popover.appendChild(body);
+
+			if (data.type === "maintenance_block" && data.isConcluded) {
+				const lockRow = document.createElement("div");
+				lockRow.className =
+					"mt-2 pt-1.5 border-t border-slate-700/60 text-[10px] text-slate-400 italic";
+				lockRow.textContent =
+					"Locked — Concluded Maintenance Block (immutable per ADR 0006).";
+				popover.appendChild(lockRow);
+			}
+
+			if (data.type === "channel_block") {
+				const onboardHint = document.createElement("div");
+				onboardHint.className =
+					"mt-2 pt-1.5 border-t border-slate-700/60 text-[10px] text-orange-300 font-medium";
+				onboardHint.textContent = data.canOnboard
+					? "Click to onboard as an External Reservation."
+					: "Un-onboarded external Channel Block (read-only).";
+				popover.appendChild(onboardHint);
+			}
 
 			if (data.isPiiRedacted) {
 				const piiRow = document.createElement("div");
@@ -1635,8 +1682,12 @@
 		});
 
 		document.addEventListener("keydown", (e) => {
-			if (e.key === "Escape" && activeTrigger) {
-				hideCalendarPopover();
+			if (e.key === "Escape") {
+				if (activeTrigger) {
+					hideCalendarPopover();
+				} else if (document.getElementById("calendar-block-detail-drawer")) {
+					closeDrawer("/calendar-blocks");
+				}
 			}
 		});
 
