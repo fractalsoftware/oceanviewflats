@@ -334,6 +334,8 @@ final class DashboardQueryServiceTest extends TestCase
         $this->assertSame(1, $firstCol->days[3]->dayOfMonth);
         $this->assertSame(4, $firstCol->days[3]->dayOfWeek);
         $this->assertSame('Oct', $firstCol->monthLabel);
+        $this->assertSame('2026-10', $firstCol->monthKey);
+        $this->assertSame('2026-10', $firstCol->resolvedMonthKey());
 
         // 4. Last week column check (2027-04-30 is a Friday -> row index 4)
         // Rows 5 (Sat) and 6 (Sun) must be null padding
@@ -343,10 +345,20 @@ final class DashboardQueryServiceTest extends TestCase
         $this->assertNull($lastCol->days[5]);
         $this->assertNull($lastCol->days[6]);
 
-        // 5. Month headers
+        // 5. Month headers (labels and canonical YYYY-MM keys across year rollover)
         $this->assertCount(7, $heatmap->monthHeaders);
         $labels = array_column($heatmap->monthHeaders, 'label');
         $this->assertSame(['Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar', 'Apr'], $labels);
+        $months = array_column($heatmap->monthHeaders, 'month');
+        $this->assertSame(['2026-10', '2026-11', '2026-12', '2027-01', '2027-02', '2027-03', '2027-04'], $months);
+
+        $columnMonthKeys = [];
+        foreach ($heatmap->columns as $col) {
+            if ($col->monthLabel !== null) {
+                $columnMonthKeys[] = $col->monthKey;
+            }
+        }
+        $this->assertSame(['2026-10', '2026-11', '2026-12', '2027-01', '2027-02', '2027-03', '2027-04'], $columnMonthKeys);
 
         // Sum of all month header spans must equal total number of columns
         $totalSpan = array_sum(array_column($heatmap->monthHeaders, 'span'));

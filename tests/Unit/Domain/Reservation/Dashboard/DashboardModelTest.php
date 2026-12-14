@@ -408,6 +408,48 @@ final class DashboardModelTest extends TestCase
         $this->assertNull($column->days[0]);
         $this->assertSame($day, $column->days[3]);
         $this->assertSame('Oct', $column->monthLabel);
+        $this->assertNull($column->monthKey);
+        $this->assertSame('2026-10', $column->resolvedMonthKey());
+
+        // Mid-week month transition fallback: Oct 31 + Nov 1 in same week column must resolve to 2026-11
+        $oct31 = new HeatmapDayCell(
+            date: '2026-10-31',
+            dayOfMonth: 31,
+            dayOfWeek: 6,
+            isToday: false,
+            isPast: false,
+            totalUnits: 2,
+            occupiedUnits: 0
+        );
+        $nov1 = new HeatmapDayCell(
+            date: '2026-11-01',
+            dayOfMonth: 1,
+            dayOfWeek: 7,
+            isToday: false,
+            isPast: false,
+            totalUnits: 2,
+            occupiedUnits: 0
+        );
+        $transitionCol = new HeatmapWeekColumn(
+            weekNumber: 44,
+            days: [null, null, null, null, null, $oct31, $nov1],
+            monthLabel: 'Nov'
+        );
+        $this->assertSame('2026-11', $transitionCol->resolvedMonthKey());
+
+        // Explicit monthKey takes precedence
+        $explicitCol = new HeatmapWeekColumn(
+            weekNumber: 1,
+            days: [null, null, null, null, null, null, null],
+            monthLabel: 'Jan',
+            monthKey: '2027-01'
+        );
+        $this->assertSame('2027-01', $explicitCol->monthKey);
+        $this->assertSame('2027-01', $explicitCol->resolvedMonthKey());
+
+        // Column without monthLabel returns null
+        $plainCol = new HeatmapWeekColumn(weekNumber: 2, days: [$day, null, null, null, null, null, null]);
+        $this->assertNull($plainCol->resolvedMonthKey());
 
         $heatmap = new OccupancyHeatmapViewData(
             startDate: '2026-10-01',

@@ -62,11 +62,36 @@ $isAllProperties = ($heatmap->propertyFilter === 'all');
                 <!-- 7-Month Columns Container -->
                 <div class="flex gap-1 items-start">
                     <?php foreach ($heatmap->columns as $column): ?>
+                        <?php $columnMonthKey = $column->resolvedMonthKey(); ?>
                         <div class="flex flex-col gap-1 items-center shrink-0">
                             <!-- Column Month Label Header -->
                             <div class="h-4 relative w-3.5 sm:w-4 text-[10px] font-semibold text-gray-600 select-none">
-                                <?php if ($column->monthLabel !== null): ?>
-                                    <span class="absolute left-0 top-0 whitespace-nowrap"><?= htmlspecialchars($column->monthLabel) ?></span>
+                                <?php if ($column->monthLabel !== null && $columnMonthKey !== null): ?>
+                                    <?php
+                                    $monthLinkParams = [
+                                        'view' => 'calendar',
+                                        'month' => $columnMonthKey,
+                                    ];
+                                    if (in_array($heatmap->propertyFilter, ['1606', '1707'], true)) {
+                                        $monthLinkParams['property_id'] = $heatmap->propertyFilter;
+                                    }
+                                    $monthCalendarHref = '/reservations?' . http_build_query($monthLinkParams);
+                                    $monthAriaLabel = sprintf(
+                                        'Open %s (%s) in Reservation Calendar%s',
+                                        $column->monthLabel,
+                                        $columnMonthKey,
+                                        in_array($heatmap->propertyFilter, ['1606', '1707'], true)
+                                            ? ' for Property ' . $heatmap->propertyFilter
+                                            : ''
+                                    );
+                                    ?>
+                                    <a href="<?= htmlspecialchars($monthCalendarHref, ENT_QUOTES, 'UTF-8') ?>"
+                                       data-heatmap-month-link="<?= htmlspecialchars($columnMonthKey, ENT_QUOTES, 'UTF-8') ?>"
+                                       title="<?= htmlspecialchars($monthAriaLabel, ENT_QUOTES, 'UTF-8') ?>"
+                                       aria-label="<?= htmlspecialchars($monthAriaLabel, ENT_QUOTES, 'UTF-8') ?>"
+                                       class="absolute left-0 top-0 whitespace-nowrap text-gray-600 hover:text-indigo-600 hover:underline focus:outline-hidden focus:text-indigo-600 focus:underline transition-colors cursor-pointer"><?= htmlspecialchars($column->monthLabel, ENT_QUOTES, 'UTF-8') ?></a>
+                                <?php elseif ($column->monthLabel !== null): ?>
+                                    <span class="absolute left-0 top-0 whitespace-nowrap"><?= htmlspecialchars($column->monthLabel, ENT_QUOTES, 'UTF-8') ?></span>
                                 <?php endif; ?>
                             </div>
 
