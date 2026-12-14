@@ -16,6 +16,8 @@ final class CalendarPropertyTimeline
      * @param array<string, bool> $checkoutDates Map of YYYY-MM-DD => true for Check-out Dates
      * @param array<string, bool> $checkinDates Map of YYYY-MM-DD => true for Check-in Dates
      * @param list<CalendarRateBand> $rateBands Coalesced Seasonal Rate Tier bands for the visible month
+     * @param array<string, bool> $turnoverDates Map of YYYY-MM-DD => true for same-day Turnovers
+     * @param list<CalendarTurnoverIndicator> $turnovers Ordered same-day Turnover Indicators
      */
     public function __construct(
         public readonly string $propertyId,
@@ -25,7 +27,9 @@ final class CalendarPropertyTimeline
         public readonly array $occupiedNightsByDate = [],
         public readonly array $checkoutDates = [],
         public readonly array $checkinDates = [],
-        public readonly array $rateBands = []
+        public readonly array $rateBands = [],
+        public readonly array $turnoverDates = [],
+        public readonly array $turnovers = []
     ) {
     }
 

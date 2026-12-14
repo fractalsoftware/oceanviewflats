@@ -33,7 +33,8 @@ final class ReservationCalendarViewData
         public readonly array $days,
         public readonly array $properties,
         public readonly array $availableYears,
-        public readonly array $parafiscalMilestones = []
+        public readonly array $parafiscalMilestones = [],
+        public readonly ?CalendarMonthSummary $summary = null
     ) {
     }
 }

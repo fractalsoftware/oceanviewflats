@@ -8,17 +8,25 @@
  * @var bool|null $isPrivileged
  * @var bool|null $showRates
  * @var bool|null $showHolidays
+ * @var string|null $highlightSource
+ * @var string|null $highlightRegistry
  */
 
 $isPrivilegedUser = (bool) ($isPrivileged ?? false);
 $showRatesLayer = (bool) ($showRates ?? true);
 $showHolidaysLayer = (bool) ($showHolidays ?? true);
+$highlightSourceFilter = \OceanViewFlats\Admin\Service\ReservationCalendarQueryService::normalizeHighlightSource($highlightSource ?? ($filters['highlight_source'] ?? null));
+$highlightRegistryFilter = \OceanViewFlats\Admin\Service\ReservationCalendarQueryService::normalizeHighlightRegistry($highlightRegistry ?? ($filters['highlight_registry'] ?? null));
+$isRegistryPendingHighlighted = ($highlightRegistryFilter === 'pending');
+$isHighlightActive = ($highlightSourceFilter !== 'all') || $isRegistryPendingHighlighted;
 
 $buildCalendarUrl = static function (
     string $targetMonth,
     string $targetProperty,
     bool $targetShowRates,
-    bool $targetShowHolidays
+    bool $targetShowHolidays,
+    string $targetHighlightSource = 'all',
+    string $targetHighlightRegistry = 'all'
 ): string {
     $params = [
         'view' => 'calendar',
@@ -33,16 +41,24 @@ $buildCalendarUrl = static function (
     if (!$targetShowHolidays) {
         $params['show_holidays'] = '0';
     }
+    if ($targetHighlightSource !== 'all') {
+        $params['highlight_source'] = $targetHighlightSource;
+    }
+    if ($targetHighlightRegistry === 'pending') {
+        $params['highlight_registry'] = 'pending';
+    }
 
     return '/reservations?' . http_build_query($params);
 };
 
-$currentCalendarUrl = $buildCalendarUrl($calendar->month, $calendar->propertyFilter, $showRatesLayer, $showHolidaysLayer);
-$prevCalendarUrl = $buildCalendarUrl($calendar->previousMonth, $calendar->propertyFilter, $showRatesLayer, $showHolidaysLayer);
-$nextCalendarUrl = $buildCalendarUrl($calendar->nextMonth, $calendar->propertyFilter, $showRatesLayer, $showHolidaysLayer);
-$todayCalendarUrl = $buildCalendarUrl($calendar->todayMonth, $calendar->propertyFilter, $showRatesLayer, $showHolidaysLayer);
-$toggleRatesUrl = $buildCalendarUrl($calendar->month, $calendar->propertyFilter, !$showRatesLayer, $showHolidaysLayer);
-$toggleHolidaysUrl = $buildCalendarUrl($calendar->month, $calendar->propertyFilter, $showRatesLayer, !$showHolidaysLayer);
+$currentCalendarUrl = $buildCalendarUrl($calendar->month, $calendar->propertyFilter, $showRatesLayer, $showHolidaysLayer, $highlightSourceFilter, $highlightRegistryFilter);
+$prevCalendarUrl = $buildCalendarUrl($calendar->previousMonth, $calendar->propertyFilter, $showRatesLayer, $showHolidaysLayer, $highlightSourceFilter, $highlightRegistryFilter);
+$nextCalendarUrl = $buildCalendarUrl($calendar->nextMonth, $calendar->propertyFilter, $showRatesLayer, $showHolidaysLayer, $highlightSourceFilter, $highlightRegistryFilter);
+$todayCalendarUrl = $buildCalendarUrl($calendar->todayMonth, $calendar->propertyFilter, $showRatesLayer, $showHolidaysLayer, $highlightSourceFilter, $highlightRegistryFilter);
+$toggleRatesUrl = $buildCalendarUrl($calendar->month, $calendar->propertyFilter, !$showRatesLayer, $showHolidaysLayer, $highlightSourceFilter, $highlightRegistryFilter);
+$toggleHolidaysUrl = $buildCalendarUrl($calendar->month, $calendar->propertyFilter, $showRatesLayer, !$showHolidaysLayer, $highlightSourceFilter, $highlightRegistryFilter);
+$toggleRegistryHighlightUrl = $buildCalendarUrl($calendar->month, $calendar->propertyFilter, $showRatesLayer, $showHolidaysLayer, $highlightSourceFilter, $isRegistryPendingHighlighted ? 'all' : 'pending');
+$clearHighlightUrl = $buildCalendarUrl($calendar->month, $calendar->propertyFilter, $showRatesLayer, $showHolidaysLayer, 'all', 'all');
 
 $monthNames = [
     1 => 'January',
@@ -74,6 +90,8 @@ $canManage = $userRole !== null && $userRole->canManage();
      data-show-rates="<?= $showRatesLayer ? '1' : '0' ?>"
      data-show-holidays="<?= $showHolidaysLayer ? '1' : '0' ?>"
      data-can-manage="<?= $canManage ? '1' : '0' ?>"
+     data-highlight-source="<?= htmlspecialchars($highlightSourceFilter, ENT_QUOTES, 'UTF-8') ?>"
+     data-highlight-registry="<?= htmlspecialchars($highlightRegistryFilter, ENT_QUOTES, 'UTF-8') ?>"
      class="bg-white rounded-xl border border-gray-200 shadow-2xs overflow-hidden">
 
     <!-- Calendar Header & Streamlined Toolbar -->
@@ -85,8 +103,8 @@ $canManage = $userRole !== null && $userRole->canManage();
               hx-target="#reservation-calendar-container"
               hx-swap="outerHTML"
               hx-push-url="true"
-              hx-trigger="submit, change from:#calendar-property-filter, change from:#calendar-month-part, change from:#calendar-year-part"
-              class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              hx-trigger="submit, change from:#calendar-property-filter, change from:#calendar-month-part, change from:#calendar-year-part, change from:#calendar-highlight-source"
+              class="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
             <input type="hidden" name="view" value="calendar">
             <input type="hidden" id="calendar-month-value" name="month" value="<?= htmlspecialchars($calendar->month, ENT_QUOTES, 'UTF-8') ?>">
             <?php if (!$showRatesLayer): ?>
@@ -94,6 +112,9 @@ $canManage = $userRole !== null && $userRole->canManage();
             <?php endif; ?>
             <?php if (!$showHolidaysLayer): ?>
                 <input type="hidden" name="show_holidays" value="0">
+            <?php endif; ?>
+            <?php if ($isRegistryPendingHighlighted): ?>
+                <input type="hidden" name="highlight_registry" value="pending">
             <?php endif; ?>
 
             <!-- Left Cluster: Month Navigation -->
@@ -159,8 +180,46 @@ $canManage = $userRole !== null && $userRole->canManage();
                 </span>
             </div>
 
-            <!-- Right Cluster: Layer Toggles & Property Filter -->
-            <div class="flex flex-wrap items-center gap-3">
+            <!-- Right Cluster: Non-Destructive Highlight Filter, Layer Toggles & Property Filter -->
+            <div class="flex flex-wrap items-center gap-2.5">
+                <div class="inline-flex flex-wrap items-center gap-1.5" role="group" aria-label="Non-destructive Highlight Filter">
+                    <label for="calendar-highlight-source" class="text-[11px] font-bold text-gray-500 uppercase tracking-wider">Highlight</label>
+                    <select id="calendar-highlight-source"
+                            name="highlight_source"
+                            data-calendar-highlight-source="true"
+                            aria-label="Highlight Booking Source"
+                            class="px-2 py-1.5 text-xs font-medium text-gray-800 bg-white border border-gray-300 rounded-md shadow-2xs focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500">
+                        <option value="all" <?= $highlightSourceFilter === 'all' ? 'selected' : '' ?>>All Sources</option>
+                        <option value="direct" <?= $highlightSourceFilter === 'direct' ? 'selected' : '' ?>>Direct Online</option>
+                        <option value="external" <?= $highlightSourceFilter === 'external' ? 'selected' : '' ?>>External OTA</option>
+                        <option value="manual" <?= $highlightSourceFilter === 'manual' ? 'selected' : '' ?>>Manual</option>
+                        <option value="owner" <?= $highlightSourceFilter === 'owner' ? 'selected' : '' ?>>Owner Stay</option>
+                    </select>
+                    <a href="<?= htmlspecialchars($toggleRegistryHighlightUrl, ENT_QUOTES, 'UTF-8') ?>"
+                       hx-get="<?= htmlspecialchars($toggleRegistryHighlightUrl, ENT_QUOTES, 'UTF-8') ?>"
+                       hx-target="#reservation-calendar-container"
+                       hx-swap="outerHTML"
+                       hx-push-url="true"
+                       role="button"
+                       aria-pressed="<?= $isRegistryPendingHighlighted ? 'true' : 'false' ?>"
+                       data-calendar-highlight-registry="true"
+                       class="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-md border shadow-2xs transition cursor-pointer <?= $isRegistryPendingHighlighted ? 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100' : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50 hover:text-gray-800' ?>">
+                        <span class="w-2 h-2 rounded-full <?= $isRegistryPendingHighlighted ? 'bg-amber-500' : 'bg-gray-300' ?>" aria-hidden="true"></span>
+                        Registry Pending
+                    </a>
+                    <?php if ($isHighlightActive): ?>
+                        <a href="<?= htmlspecialchars($clearHighlightUrl, ENT_QUOTES, 'UTF-8') ?>"
+                           hx-get="<?= htmlspecialchars($clearHighlightUrl, ENT_QUOTES, 'UTF-8') ?>"
+                           hx-target="#reservation-calendar-container"
+                           hx-swap="outerHTML"
+                           hx-push-url="true"
+                           data-calendar-highlight-clear="true"
+                           class="inline-flex items-center px-2 py-1.5 text-xs font-semibold text-gray-600 bg-white border border-gray-300 rounded-md shadow-2xs hover:bg-gray-50 hover:text-indigo-700 transition cursor-pointer">
+                            Clear
+                        </a>
+                    <?php endif; ?>
+                </div>
+
                 <div class="inline-flex items-center gap-1.5" role="group" aria-label="Calendar layers">
                     <a href="<?= htmlspecialchars($toggleRatesUrl, ENT_QUOTES, 'UTF-8') ?>"
                        hx-get="<?= htmlspecialchars($toggleRatesUrl, ENT_QUOTES, 'UTF-8') ?>"
@@ -201,6 +260,53 @@ $canManage = $userRole !== null && $userRole->canManage();
             </div>
         </form>
     </div>
+
+    <?php if ($calendar->summary !== null): ?>
+        <?php $summary = $calendar->summary; ?>
+        <!-- Month Summary Strip -->
+        <div data-calendar-month-summary="true"
+             aria-label="Visible month operational summary"
+             class="px-4 sm:px-5 py-2.5 border-b border-gray-200 bg-white flex flex-wrap items-center justify-between gap-2.5 text-xs">
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Month Occupancy:</span>
+                <?php foreach ($summary->propertyMetrics as $metric): ?>
+                    <div data-summary-property="<?= htmlspecialchars($metric->propertyId, ENT_QUOTES, 'UTF-8') ?>"
+                         data-occupied-nights="<?= $metric->occupiedNights ?>"
+                         data-available-nights="<?= $metric->availableNights ?>"
+                         data-deducted-nights="<?= $metric->deductedNights ?>"
+                         data-occupancy-pct="<?= number_format($metric->occupancyPercent, 1, '.', '') ?>"
+                         class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border <?= $metric->getBadgeCssClasses() ?>">
+                        <span class="w-2 h-2 rounded-full shrink-0 <?= $metric->getDotCssClasses() ?>" aria-hidden="true"></span>
+                        <span class="font-bold"><?= htmlspecialchars($metric->propertyLabel, ENT_QUOTES, 'UTF-8') ?>:</span>
+                        <span class="font-mono font-semibold"><?= $metric->occupiedNights ?>/<?= $metric->availableNights ?></span>
+                        <span class="text-[11px] opacity-80">Nights</span>
+                        <span class="font-mono font-bold">(<?= number_format($metric->occupancyPercent, 1, '.', '') ?>%)</span>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <div data-summary-turnovers="<?= $summary->totalTurnovers ?>"
+                     class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border <?= $summary->totalTurnovers > 0 ? 'bg-blue-50 text-blue-800 border-blue-200' : 'bg-gray-50 text-gray-600 border-gray-200' ?>">
+                    <span class="w-2 h-2 rounded-full shrink-0 <?= $summary->totalTurnovers > 0 ? 'bg-blue-600' : 'bg-gray-300' ?>" aria-hidden="true"></span>
+                    <span class="font-semibold"><?= $summary->totalTurnovers ?> <?= $summary->totalTurnovers === 1 ? 'Turnover' : 'Turnovers' ?></span>
+                </div>
+
+                <div data-summary-warnings="<?= $summary->activeWarningsCount ?>"
+                     data-summary-reservation-warnings="<?= $summary->reservationWarningsCount ?>"
+                     class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border <?= $summary->activeWarningsCount > 0 ? 'bg-rose-50 text-rose-800 border-rose-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200' ?>">
+                    <span class="w-2 h-2 rounded-full shrink-0 <?= $summary->activeWarningsCount > 0 ? 'bg-rose-500' : 'bg-emerald-500' ?>" aria-hidden="true"></span>
+                    <span class="font-semibold"><?= $summary->activeWarningsCount ?> <?= $summary->activeWarningsCount === 1 ? 'Operational Warning' : 'Operational Warnings' ?></span>
+                </div>
+
+                <div data-summary-channel-blocks="<?= $summary->unonboardedChannelBlocksCount ?>"
+                     class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border <?= $summary->unonboardedChannelBlocksCount > 0 ? 'bg-orange-50 text-orange-800 border-orange-200' : 'bg-gray-50 text-gray-600 border-gray-200' ?>">
+                    <span class="w-2 h-2 rounded-full shrink-0 <?= $summary->unonboardedChannelBlocksCount > 0 ? 'bg-orange-500' : 'bg-gray-300' ?>" aria-hidden="true"></span>
+                    <span class="font-semibold"><?= $summary->unonboardedChannelBlocksCount ?> Un-onboarded <?= $summary->unonboardedChannelBlocksCount === 1 ? 'Channel Block' : 'Channel Blocks' ?></span>
+                </div>
+            </div>
+        </div>
+    <?php endif; ?>
 
     <!-- Horizontal Scrollable Timeline Grid -->
     <div id="reservation-calendar-scroll"
@@ -321,6 +427,7 @@ $canManage = $userRole !== null && $userRole->canManage();
                                     $hasCheckout = !empty($property->checkoutDates[$day->date]);
                                     $hasCheckin = !empty($property->checkinDates[$day->date]);
                                     $isSelectable = $canManage && !$isOccupied;
+                                    $isTurnover = !empty($property->turnoverDates[$day->date]);
                                     $isHolidayShaded = $showHolidaysLayer && $day->isHoliday;
                                     $cellBgClass = $day->isToday
                                         ? 'bg-indigo-50/40 ring-1 ring-inset ring-indigo-200/70'
@@ -338,11 +445,49 @@ $canManage = $userRole !== null && $userRole->canManage();
                                          data-has-checkout="<?= $hasCheckout ? '1' : '0' ?>"
                                          data-has-checkin="<?= $hasCheckin ? '1' : '0' ?>"
                                          data-selectable="<?= $isSelectable ? '1' : '0' ?>"
+                                         data-turnover="<?= $isTurnover ? '1' : '0' ?>"
                                          data-holiday="<?= $isHolidayShaded ? '1' : '0' ?>"
                                          class="border-r border-gray-100 last:border-r-0 <?= $cellBgClass ?> <?= $cellInteractionClass ?>">
                                     </div>
                                 <?php endforeach; ?>
                             </div>
+
+                            <?php if ($property->turnovers !== []): ?>
+                                <!-- Same-Day Turnover Indicators -->
+                                <div class="absolute inset-0 pointer-events-none z-20" data-calendar-turnover-layer="true">
+                                    <?php foreach ($property->turnovers as $turnover): ?>
+                                        <?php
+                                        $turnoverPopoverJson = json_encode(
+                                            $turnover->popoverPayload,
+                                            JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
+                                        );
+                                        $turnoverAriaLabel = sprintf(
+                                            'Turnover Indicator: %s on %s — Check-out: %s / Check-in: %s',
+                                            $property->propertyLabel,
+                                            $turnover->date,
+                                            implode(', ', $turnover->departingGuests),
+                                            implode(', ', $turnover->arrivingGuests)
+                                        );
+                                        ?>
+                                        <div style="<?= htmlspecialchars($turnover->getInlinePositionStyle(), ENT_QUOTES, 'UTF-8') ?>"
+                                             class="absolute top-0 bottom-0 -translate-x-1/2 flex flex-col items-center pointer-events-none">
+                                            <span class="w-0.5 flex-1 bg-blue-500/75" aria-hidden="true"></span>
+                                            <div tabindex="0"
+                                                 role="note"
+                                                 data-calendar-turnover="true"
+                                                 data-property-id="<?= htmlspecialchars($turnover->propertyId, ENT_QUOTES, 'UTF-8') ?>"
+                                                 data-date="<?= htmlspecialchars($turnover->date, ENT_QUOTES, 'UTF-8') ?>"
+                                                 data-calendar-popover="<?= htmlspecialchars((string) $turnoverPopoverJson, ENT_QUOTES, 'UTF-8') ?>"
+                                                 aria-label="<?= htmlspecialchars($turnoverAriaLabel, ENT_QUOTES, 'UTF-8') ?>"
+                                                 class="pointer-events-auto absolute top-0.5 inline-flex items-center justify-center w-4 h-4 rounded-full bg-blue-600 text-white ring-2 ring-white shadow-xs cursor-help focus:outline-hidden focus:ring-2 focus:ring-blue-400">
+                                                <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M8 7h12m0 0l-4-4m4 4l-4 4M16 17H4m0 0l4 4m-4-4l4-4" />
+                                                </svg>
+                                            </div>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </div>
+                            <?php endif; ?>
 
                             <!-- Foreground Non-Overlapping Sub-Lanes -->
                             <div class="relative z-10 py-2 space-y-1.5 pointer-events-none">
@@ -354,6 +499,7 @@ $canManage = $userRole !== null && $userRole->canManage();
                                             $isMaintenanceBlock = $bar->entityType === \OceanViewFlats\Admin\Service\Calendar\CalendarTimelineBar::TYPE_MAINTENANCE_BLOCK;
                                             $isChannelBlock = $bar->entityType === \OceanViewFlats\Admin\Service\Calendar\CalendarTimelineBar::TYPE_CHANNEL_BLOCK;
                                             $isInteractiveBar = !$isChannelBlock || $canManage;
+                                            $isBarDimmed = $isHighlightActive && !$bar->matchesHighlightFilter($highlightSourceFilter, $highlightRegistryFilter);
 
                                             $popoverData = $bar->popoverPayload;
                                             if ($isChannelBlock) {
@@ -365,7 +511,7 @@ $canManage = $userRole !== null && $userRole->canManage();
                                             );
                                             $nightWord = $bar->nights === 1 ? 'Night' : 'Nights';
                                             $ariaLabel = sprintf(
-                                                '%s, %s, %s to %s (%d %s), %s, %s%s',
+                                                '%s, %s, %s to %s (%d %s), %s, %s%s%s',
                                                 $bar->label,
                                                 $property->propertyLabel,
                                                 $bar->startDate,
@@ -374,7 +520,8 @@ $canManage = $userRole !== null && $userRole->canManage();
                                                 $nightWord,
                                                 $bar->sourceLabel,
                                                 ucfirst($bar->status),
-                                                $bar->hasConflict ? ', Booking conflict' : ''
+                                                $bar->hasConflict ? ', Booking conflict' : '',
+                                                $bar->hasWarning ? ', Operational Warning: ' . implode('; ', $bar->warningMessages) : ''
                                             );
 
                                             $barIdAttr = $isReservation
@@ -383,7 +530,7 @@ $canManage = $userRole !== null && $userRole->canManage();
                                                     ? 'data-block-id="' . htmlspecialchars($bar->id, ENT_QUOTES, 'UTF-8') . '"'
                                                     : 'data-channel-block-uid="' . htmlspecialchars($bar->id, ENT_QUOTES, 'UTF-8') . '"');
                                             $barCommonAttrs = sprintf(
-                                                'style="%s" data-calendar-bar="true" data-bar-id="%s" %s data-entity-type="%s" data-source="%s" data-source-group="%s" data-status="%s" data-has-conflict="%s" data-registry-completed="%s" data-continues-prev="%s" data-continues-next="%s" data-checkout-stub="%s" data-calendar-popover="%s" aria-label="%s"',
+                                                'style="%s" data-calendar-bar="true" data-bar-id="%s" %s data-entity-type="%s" data-source="%s" data-source-group="%s" data-status="%s" data-concluded="%s" data-has-conflict="%s" data-has-warning="%s" data-calendar-dimmed="%s" data-registry-completed="%s" data-continues-prev="%s" data-continues-next="%s" data-checkout-stub="%s" data-calendar-popover="%s" aria-label="%s"',
                                                 htmlspecialchars($bar->getInlinePositionStyle(), ENT_QUOTES, 'UTF-8'),
                                                 htmlspecialchars($bar->id, ENT_QUOTES, 'UTF-8'),
                                                 $barIdAttr,
@@ -391,7 +538,10 @@ $canManage = $userRole !== null && $userRole->canManage();
                                                 htmlspecialchars($bar->source, ENT_QUOTES, 'UTF-8'),
                                                 htmlspecialchars($bar->sourceGroup, ENT_QUOTES, 'UTF-8'),
                                                 htmlspecialchars($bar->status, ENT_QUOTES, 'UTF-8'),
+                                                $bar->isConcluded ? '1' : '0',
                                                 $bar->hasConflict ? '1' : '0',
+                                                $bar->hasWarning ? '1' : '0',
+                                                $isBarDimmed ? '1' : '0',
                                                 $bar->registryCompleted ? '1' : '0',
                                                 $bar->continuesFromPreviousMonth ? 'true' : 'false',
                                                 $bar->continuesIntoNextMonth ? 'true' : 'false',
@@ -401,7 +551,7 @@ $canManage = $userRole !== null && $userRole->canManage();
                                             );
                                             $barClasses = 'pointer-events-auto absolute top-0 bottom-0 flex items-center gap-1 px-1.5 overflow-hidden text-left shadow-2xs transition focus:outline-hidden focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1 '
                                                 . ($isInteractiveBar ? 'cursor-pointer ' : 'cursor-default ')
-                                                . $bar->getBarCssClasses();
+                                                . $bar->getBarCssClasses($isBarDimmed);
                                             ?>
                                             <?php if ($isInteractiveBar): ?>
                                                 <button type="button"
@@ -425,6 +575,12 @@ $canManage = $userRole !== null && $userRole->canManage();
                                                           class="shrink-0 inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-rose-600 text-white text-3xs font-bold leading-none ring-1 ring-white shadow-2xs"
                                                           title="Booking conflict detected"
                                                           aria-label="Booking conflict">!</span>
+                                                <?php endif; ?>
+                                                <?php if ($bar->hasWarning): ?>
+                                                    <span data-calendar-warning="true"
+                                                          class="shrink-0 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-white shadow-2xs"
+                                                          title="<?= htmlspecialchars(implode(' • ', $bar->warningMessages), ENT_QUOTES, 'UTF-8') ?>"
+                                                          aria-label="Operational Warning Indicator"></span>
                                                 <?php endif; ?>
                                                 <?php if (!$bar->isCheckoutStubOnly): ?>
                                                     <span class="truncate text-2xs font-semibold leading-tight">
@@ -547,6 +703,14 @@ $canManage = $userRole !== null && $userRole->canManage();
             <div class="inline-flex items-center gap-1.5">
                 <span class="w-3 h-3 rounded-xs bg-emerald-600 opacity-60 inline-block shrink-0" aria-hidden="true"></span>
                 <span>Concluded</span>
+            </div>
+            <div class="inline-flex items-center gap-1.5">
+                <span class="w-3 h-3 rounded-full bg-blue-600 inline-block shrink-0" aria-hidden="true"></span>
+                <span>Turnover Indicator</span>
+            </div>
+            <div class="inline-flex items-center gap-1.5">
+                <span class="w-3 h-3 rounded-full bg-rose-500 inline-block shrink-0" aria-hidden="true"></span>
+                <span>Operational Warning</span>
             </div>
             <div class="inline-flex items-center gap-1.5">
                 <span class="w-3 h-3 rounded-full bg-rose-600 inline-block shrink-0" aria-hidden="true"></span>

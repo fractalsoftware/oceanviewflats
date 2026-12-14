@@ -109,12 +109,41 @@ final class CalendarTimelineBar
     }
 
     /**
+     * Determines whether this bar matches the active non-destructive Highlight Filter.
+     * When no Highlight Filter is active, every bar matches.
+     */
+    public function matchesHighlightFilter(string $highlightSource, string $highlightRegistry): bool
+    {
+        $hasSourceFilter = ($highlightSource !== '' && $highlightSource !== 'all');
+        $hasRegistryFilter = ($highlightRegistry === 'pending');
+
+        if (!$hasSourceFilter && !$hasRegistryFilter) {
+            return true;
+        }
+
+        if ($this->entityType !== self::TYPE_RESERVATION) {
+            return false;
+        }
+
+        if ($hasSourceFilter && $this->sourceGroup !== $highlightSource) {
+            return false;
+        }
+
+        if ($hasRegistryFilter && ($this->registryCompleted || $this->isConcluded)) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
      * Returns the Tailwind CSS palette classes for this bar based on entity type,
-     * Booking Source group, Pending status, Concluded status, and conflict state.
+     * Booking Source group, Pending status, Concluded status, conflict state, and
+     * non-destructive Highlight Filter dimming state.
      *
      * Note: Rose is strictly reserved for Operational Warning Indicators and booking conflicts.
      */
-    public function getBarCssClasses(): string
+    public function getBarCssClasses(bool $isDimmed = false): string
     {
         if ($this->entityType === self::TYPE_MAINTENANCE_BLOCK) {
             $base = 'bg-stone-100 hover:bg-amber-100/90 text-stone-900 border border-amber-500/80 calendar-bar-maintenance-hatch';
@@ -132,7 +161,9 @@ final class CalendarTimelineBar
             };
         }
 
-        if ($this->isConcluded) {
+        if ($isDimmed) {
+            $base .= ' opacity-25 hover:opacity-50';
+        } elseif ($this->isConcluded) {
             $base .= ' opacity-60 hover:opacity-80';
         }
 
