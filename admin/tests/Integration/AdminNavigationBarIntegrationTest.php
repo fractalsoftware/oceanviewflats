@@ -989,8 +989,8 @@ final class AdminNavigationBarIntegrationTest extends TestCase
         $parts = explode('-', $code);
         $this->assertCount(10, $parts);
 
-        $xAxis = (int) base_convert($parts[0], 36, 10);
-        $yAxis = (int) base_convert($parts[1], 36, 10);
+        $xAxis = intval($parts[0], 36);
+        $yAxis = intval($parts[1], 36);
 
         $this->assertGreaterThanOrEqual(0, $xAxis, "xAxis out of lower bound for {$context}");
         $this->assertLessThan(128, $xAxis, "xAxis must be < 2^(8-1)=128 for {$context}");
@@ -998,7 +998,7 @@ final class AdminNavigationBarIntegrationTest extends TestCase
         $this->assertLessThan(256, $yAxis, "yAxis must be < 2^8=256 for {$context}");
 
         for ($i = 2; $i < 10; $i++) {
-            $rgb = (int) base_convert($parts[$i], 36, 10);
+            $rgb = intval($parts[$i], 36);
             $this->assertGreaterThanOrEqual(0, $rgb, "Row color {$i} out of lower bound for {$context}");
             $this->assertLessThanOrEqual(0xFFFFFF, $rgb, "Row color {$i} must fit 24-bit RGB for {$context}");
         }

@@ -17,6 +17,7 @@ final class AdminAvatarData
 {
     public const COMPLEXITY = 8;
     private const MAX_RGB = 0xFFFFFF;
+    private const BASE36_ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz';
 
     /**
      * Derives a deterministic avatarData code from an Admin User view payload.
@@ -97,8 +98,8 @@ final class AdminAvatarData
         $yAxis = (ord($hash[1]) % 255) + 1;
 
         $segments = [
-            base_convert((string) $xAxis, 10, 36),
-            base_convert((string) $yAxis, 10, 36),
+            self::encodeBase36($xAxis),
+            self::encodeBase36($yAxis),
         ];
 
         for ($row = 0; $row < self::COMPLEXITY; $row++) {
@@ -107,9 +108,28 @@ final class AdminAvatarData
                 | (ord($hash[$offset + 1]) << 8)
                 | ord($hash[$offset + 2]);
             $rgb &= self::MAX_RGB;
-            $segments[] = base_convert((string) $rgb, 10, 36);
+            $segments[] = self::encodeBase36($rgb);
         }
 
         return implode('-', $segments);
+    }
+
+    /**
+     * Encodes a non-negative integer into lowercase base-36 using exact integer arithmetic.
+     */
+    private static function encodeBase36(int $value): string
+    {
+        if ($value <= 0) {
+            return '0';
+        }
+
+        $encoded = '';
+        $remaining = $value;
+        while ($remaining > 0) {
+            $encoded = self::BASE36_ALPHABET[$remaining % 36] . $encoded;
+            $remaining = intdiv($remaining, 36);
+        }
+
+        return $encoded;
     }
 }
