@@ -281,6 +281,14 @@ final class AdminApp
             cacheDir: $cacheDir
         );
 
+        $calendarNow = null;
+        foreach (['reservation_calendar_now', 'calendar_now', 'now'] as $clockKey) {
+            if (isset($options[$clockKey]) && $options[$clockKey] instanceof \DateTimeImmutable) {
+                $calendarNow = $options[$clockKey];
+                break;
+            }
+        }
+
         // 7. Channel Sync & Calendar Blocks Controllers
         $channelSyncController = new ChannelSyncController(
             syncService: $channelSyncService,
@@ -296,7 +304,8 @@ final class AdminApp
             viewRenderer: $viewRenderer,
             auditLogger: $auditLogger,
             syncService: $channelSyncService,
-            reservationRepository: $reservationRepository
+            reservationRepository: $reservationRepository,
+            now: $calendarNow
         );
 
         // 8. Dashboard Dependencies & Controller
@@ -324,21 +333,15 @@ final class AdminApp
                 parafiscalRepository: $parafiscalRepository
             );
 
-        $calendarNow = null;
-        foreach (['reservation_calendar_now', 'calendar_now', 'now'] as $clockKey) {
-            if (isset($options[$clockKey]) && $options[$clockKey] instanceof \DateTimeImmutable) {
-                $calendarNow = $options[$clockKey];
-                break;
-            }
-        }
-
         /** @var ReservationCalendarQueryService $reservationCalendarQueryService */
         $reservationCalendarQueryService = $options['reservation_calendar_service']
             ?? new ReservationCalendarQueryService(
                 reservationRepository: $reservationRepository,
                 rateRepository: $rateRepo,
                 ratesConfig: $ratesConfig,
-                financialReportEngine: $financialReportEngine
+                financialReportEngine: $financialReportEngine,
+                maintenanceBlockRepository: $calendarBlockRepo,
+                ledger: $ledger
             );
 
         $reservationController = new ReservationController(
@@ -481,6 +484,8 @@ final class AdminApp
             ->get('/calendar/blocks', [$calendarBlockController, 'index'], RouteAccess::AUTHENTICATED)
             ->get('/calendar-blocks/new', [$calendarBlockController, 'newHold'], RouteAccess::MANAGER)
             ->get('/calendar/blocks/new', [$calendarBlockController, 'newHold'], RouteAccess::MANAGER)
+            ->get('/calendar-blocks/{id}', [$calendarBlockController, 'show'], RouteAccess::AUTHENTICATED)
+            ->get('/calendar/blocks/{id}', [$calendarBlockController, 'show'], RouteAccess::AUTHENTICATED)
             ->post('/calendar-blocks', [$calendarBlockController, 'create'], RouteAccess::MANAGER)
             ->post('/calendar/blocks', [$calendarBlockController, 'create'], RouteAccess::MANAGER)
             ->delete('/calendar-blocks/{id}', [$calendarBlockController, 'delete'], RouteAccess::MANAGER)

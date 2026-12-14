@@ -142,7 +142,10 @@ final class ReservationController
             clearanceSync: $this->clearanceSync,
             alertDismissalRepo: $this->alertDismissalRepo
         );
-        $this->calendarQueryService = $calendarQueryService ?? new ReservationCalendarQueryService($this->repository);
+        $this->calendarQueryService = $calendarQueryService ?? new ReservationCalendarQueryService(
+            reservationRepository: $this->repository,
+            ledger: $this->ledger
+        );
     }
 
     /**

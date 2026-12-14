@@ -40,5 +40,5 @@
 <!-- Modal Container for HTMX Modal Injection -->
 <div id="modal-container"></div>
 
-<!-- Reservation Detail Drawer Container -->
-<div id="drawer-container"></div>
+<!-- Reservation & Maintenance Block Detail Drawer Container -->
+<div id="drawer-container"><?= $drawerHtml ?? '' ?></div>
