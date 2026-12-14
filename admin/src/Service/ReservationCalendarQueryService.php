@@ -8,10 +8,18 @@ use DateTimeImmutable;
 use DateTimeZone;
 use OceanViewFlats\Admin\Service\Calendar\CalendarDayHeader;
 use OceanViewFlats\Admin\Service\Calendar\CalendarLane;
+use OceanViewFlats\Admin\Service\Calendar\CalendarParafiscalMilestone;
 use OceanViewFlats\Admin\Service\Calendar\CalendarPropertyTimeline;
+use OceanViewFlats\Admin\Service\Calendar\CalendarRateBand;
 use OceanViewFlats\Admin\Service\Calendar\CalendarTimelineBar;
 use OceanViewFlats\Admin\Service\Calendar\ReservationCalendarViewData;
+use OceanViewFlats\Domain\Finance\ColombianStatutoryCalendar;
+use OceanViewFlats\Domain\Finance\FinancialReportEngineInterface;
+use OceanViewFlats\Domain\Finance\ParafiscalPeriod;
 use OceanViewFlats\Domain\Privacy\PiiRedactionServiceInterface;
+use OceanViewFlats\Domain\Quote\PropertyRatesConfig;
+use OceanViewFlats\Domain\Quote\RateRepositoryInterface;
+use OceanViewFlats\Domain\Quote\RateTier;
 use OceanViewFlats\Domain\Reservation\Reservation;
 use OceanViewFlats\Domain\Reservation\ReservationRepositoryInterface;
 
@@ -34,7 +42,10 @@ final class ReservationCalendarQueryService
     public function __construct(
         private readonly ReservationRepositoryInterface $reservationRepository,
         private readonly int $standardHoldMinutes = Reservation::DEFAULT_STANDARD_HOLD_MINUTES,
-        private readonly int $voucherHoldHours = Reservation::DEFAULT_VOUCHER_HOLD_HOURS
+        private readonly int $voucherHoldHours = Reservation::DEFAULT_VOUCHER_HOLD_HOURS,
+        private readonly ?RateRepositoryInterface $rateRepository = null,
+        private readonly ?PropertyRatesConfig $ratesConfig = null,
+        private readonly ?FinancialReportEngineInterface $financialReportEngine = null
     ) {
     }
 
@@ -52,9 +63,6 @@ final class ReservationCalendarQueryService
         ?DateTimeImmutable $now = null,
         bool $isPrivileged = false
     ): ReservationCalendarViewData {
-        // Reserved for privileged contextual layers (e.g., Parafiscal Period milestones).
-        $_ = $isPrivileged;
-
         $bogotaTz = new DateTimeZone(self::BOGOTA_TIMEZONE);
         $referenceNow = $now ?? new DateTimeImmutable('now', $bogotaTz);
         $referenceBogota = $referenceNow->setTimezone($bogotaTz);
@@ -84,12 +92,36 @@ final class ReservationCalendarQueryService
         $isCurrentMonth = ($normalizedMonth === $todayMonth);
         $todayDayIndex = $isCurrentMonth ? ((int) $referenceBogota->format('j') - 1) : null;
 
-        // 1. Build daily column headers
+        // 1a. Resolve Colombian Statutory Holidays (Law 51 of 1983 / Ley Emiliani) for visible year
+        $yearHolidays = ColombianStatutoryCalendar::getHolidaysForYear($year);
+
+        // 1b. Resolve RBAC-gated Parafiscal Period statutory due dates strictly for privileged roles
+        /** @var list<CalendarParafiscalMilestone> $parafiscalMilestones */
+        $parafiscalMilestones = [];
+        /** @var array<string, list<CalendarParafiscalMilestone>> $milestonesByDate */
+        $milestonesByDate = [];
+        if ($isPrivileged) {
+            $parafiscalMilestones = $this->resolveParafiscalMilestonesForMonth(
+                year: $year,
+                monthNumber: $monthNumber,
+                monthStart: $monthStart,
+                monthEnd: $monthEnd,
+                targetProperties: $targetProperties,
+                referenceNow: $referenceNow,
+                todayDate: $todayDate
+            );
+            foreach ($parafiscalMilestones as $milestone) {
+                $milestonesByDate[$milestone->dueDate][] = $milestone;
+            }
+        }
+
+        // 1c. Build daily column headers enriched with holidays and privileged Parafiscal milestones
         $days = [];
         for ($dayIdx = 0; $dayIdx < $daysInMonth; $dayIdx++) {
             $dayDt = $monthStartDt->modify('+' . $dayIdx . ' days');
             $dateStr = $dayDt->format('Y-m-d');
             $isoWeekday = (int) $dayDt->format('N');
+            $holidayName = $yearHolidays[$dateStr] ?? null;
 
             $days[] = new CalendarDayHeader(
                 date: $dateStr,
@@ -97,7 +129,10 @@ final class ReservationCalendarQueryService
                 weekdayShort: $dayDt->format('D'),
                 isWeekend: $isoWeekday >= 6,
                 isToday: $dateStr === $todayDate,
-                isPast: $dateStr < $todayDate
+                isPast: $dateStr < $todayDate,
+                isHoliday: $holidayName !== null,
+                holidayName: $holidayName,
+                parafiscalMilestones: $milestonesByDate[$dateStr] ?? []
             );
         }
 
@@ -185,10 +220,17 @@ final class ReservationCalendarQueryService
             }
         }
 
-        // 3. Pack bars into non-overlapping sub-lanes per Property
+        // 3. Pack bars into non-overlapping sub-lanes and resolve Seasonal Rate Tier bands per Property
         $propertyTimelines = [];
         foreach ($targetProperties as $pid) {
             $lanes = $this->packIntoLanes($barsByProperty[$pid]);
+            $rateBands = $this->buildRateBandsForProperty(
+                propertyId: $pid,
+                year: $year,
+                monthStart: $monthStart,
+                monthEnd: $monthEnd,
+                days: $days
+            );
             $propertyTimelines[] = new CalendarPropertyTimeline(
                 propertyId: $pid,
                 propertyLabel: 'Property ' . $pid,
@@ -196,7 +238,8 @@ final class ReservationCalendarQueryService
                 lanes: $lanes,
                 occupiedNightsByDate: $occupiedNightsByProperty[$pid],
                 checkoutDates: $checkoutDatesByProperty[$pid],
-                checkinDates: $checkinDatesByProperty[$pid]
+                checkinDates: $checkinDatesByProperty[$pid],
+                rateBands: $rateBands
             );
         }
 
@@ -222,7 +265,8 @@ final class ReservationCalendarQueryService
             propertyFilter: $normalizedProperty,
             days: $days,
             properties: $propertyTimelines,
-            availableYears: $availableYears
+            availableYears: $availableYears,
+            parafiscalMilestones: $parafiscalMilestones
         );
     }
 
@@ -414,6 +458,301 @@ final class ReservationCalendarQueryService
         }
 
         return $lanes;
+    }
+
+    /**
+     * Resolves and coalesces contiguous daily Seasonal Rate Tier bands (or amber default/unpriced-gap
+     * spans) for a single Property across the visible calendar month.
+     *
+     * @param list<CalendarDayHeader> $days
+     * @return list<CalendarRateBand>
+     */
+    private function buildRateBandsForProperty(
+        string $propertyId,
+        int $year,
+        string $monthStart,
+        string $monthEnd,
+        array $days
+    ): array {
+        $daysInMonth = count($days);
+        if ($daysInMonth === 0) {
+            return [];
+        }
+
+        $ratesConfig = $this->ratesConfig ?? PropertyRatesConfig::createDefault();
+        $defaultRate = $ratesConfig->getDefaultNightlyRate($propertyId);
+        $defaultMinStay = $ratesConfig->getDefaultMinimumStay($propertyId);
+
+        /** @var list<RateTier> $overlappingTiers */
+        $overlappingTiers = [];
+        if ($this->rateRepository !== null) {
+            $yearTiers = $this->rateRepository->getRatesForProperty($propertyId, $year);
+            foreach ($yearTiers as $tier) {
+                if ($tier->startDate <= $monthEnd && $tier->endDate >= $monthStart) {
+                    $overlappingTiers[] = $tier;
+                }
+            }
+        }
+
+        /** @var list<array{startIdx: int, endIdx: int, key: string, tier: ?RateTier}> $runs */
+        $runs = [];
+        foreach ($days as $dayIdx => $day) {
+            $matchedTier = null;
+            foreach ($overlappingTiers as $tier) {
+                if ($tier->coversDate($day->date)) {
+                    $matchedTier = $tier;
+                    break;
+                }
+            }
+
+            $runKey = $matchedTier !== null
+                ? ($matchedTier->id !== null
+                    ? 'tier:' . $matchedTier->id
+                    : sprintf(
+                        'tier:%s:%s:%s:%.2f:%d',
+                        $matchedTier->seasonName,
+                        $matchedTier->startDate,
+                        $matchedTier->endDate,
+                        $matchedTier->nightlyRateCop,
+                        $matchedTier->minimumStay
+                    ))
+                : 'default';
+
+            $lastIndex = count($runs) - 1;
+            if ($lastIndex >= 0 && $runs[$lastIndex]['key'] === $runKey) {
+                $runs[$lastIndex]['endIdx'] = $dayIdx;
+            } else {
+                $runs[] = [
+                    'startIdx' => $dayIdx,
+                    'endIdx' => $dayIdx,
+                    'key' => $runKey,
+                    'tier' => $matchedTier,
+                ];
+            }
+        }
+
+        $ratesUrl = '/rates?' . http_build_query([
+            'property_id' => $propertyId,
+            'year' => $year,
+        ]);
+
+        /** @var list<CalendarRateBand> $bands */
+        $bands = [];
+        foreach ($runs as $run) {
+            $startIdx = $run['startIdx'];
+            $endIdx = $run['endIdx'];
+            $daySpan = ($endIdx - $startIdx) + 1;
+            $bandStartDate = $days[$startIdx]->date;
+            $bandEndDate = $days[$endIdx]->date;
+            $leftPercent = round(($startIdx / $daysInMonth) * 100.0, 4);
+            $widthPercent = round(($daySpan / $daysInMonth) * 100.0, 4);
+
+            $tier = $run['tier'];
+            if ($tier !== null) {
+                $seasonName = trim($tier->seasonName) !== '' ? trim($tier->seasonName) : 'Seasonal Rate Tier';
+                $nightlyRate = $tier->nightlyRateCop;
+                $minStay = $tier->minimumStay;
+                $isDefaultFallback = false;
+                $tierStartDate = $tier->startDate;
+                $tierEndDate = $tier->endDate;
+                $rateTierId = $tier->id;
+            } else {
+                $seasonName = 'Default Base Rate';
+                $nightlyRate = $defaultRate;
+                $minStay = $defaultMinStay;
+                $isDefaultFallback = true;
+                $tierStartDate = $bandStartDate;
+                $tierEndDate = $bandEndDate;
+                $rateTierId = null;
+            }
+
+            $formattedRate = number_format($nightlyRate, 0, '.', ',');
+            $popoverPayload = [
+                'type' => 'rate_band',
+                'title' => $seasonName,
+                'property' => 'Property ' . $propertyId,
+                'status' => $isDefaultFallback ? 'Default / Unpriced Gap' : 'Seasonal Rate Tier',
+                'statusKey' => $isDefaultFallback ? 'rate_gap' : 'rate_tier',
+                'nightlyRateCop' => $formattedRate,
+                'minimumStay' => $minStay,
+                'dateWindowStart' => $tierStartDate,
+                'dateWindowEnd' => $tierEndDate,
+                'visibleStart' => $bandStartDate,
+                'visibleEnd' => $bandEndDate,
+                'isDefaultFallback' => $isDefaultFallback,
+                'subtitle' => $isDefaultFallback
+                    ? 'No Seasonal Rate Tier configured — click to assign pricing in /rates'
+                    : 'Click to manage Seasonal Rate Tiers in /rates',
+            ];
+
+            $bands[] = new CalendarRateBand(
+                propertyId: $propertyId,
+                rateTierId: $rateTierId,
+                seasonName: $seasonName,
+                nightlyRateCop: $nightlyRate,
+                minimumStay: $minStay,
+                isDefaultFallback: $isDefaultFallback,
+                bandStartDate: $bandStartDate,
+                bandEndDate: $bandEndDate,
+                tierStartDate: $tierStartDate,
+                tierEndDate: $tierEndDate,
+                startDayIndex: $startIdx,
+                daySpan: $daySpan,
+                leftPercent: $leftPercent,
+                widthPercent: $widthPercent,
+                ratesUrl: $ratesUrl,
+                popoverPayload: $popoverPayload
+            );
+        }
+
+        return $bands;
+    }
+
+    /**
+     * Resolves quarterly FONTUR Parafiscal Period statutory due-date milestones falling within
+     * the visible calendar month. Must only be invoked for privileged Admin Users (admin/superadmin).
+     *
+     * @param list<string> $targetProperties
+     * @return list<CalendarParafiscalMilestone>
+     */
+    private function resolveParafiscalMilestonesForMonth(
+        int $year,
+        int $monthNumber,
+        string $monthStart,
+        string $monthEnd,
+        array $targetProperties,
+        DateTimeImmutable $referenceNow,
+        string $todayDate
+    ): array {
+        $candidatePeriodKey = match ($monthNumber) {
+            1 => sprintf('%04d-Q4', $year - 1),
+            4 => sprintf('%04d-Q1', $year),
+            7 => sprintf('%04d-Q2', $year),
+            10 => sprintf('%04d-Q3', $year),
+            default => null,
+        };
+
+        if ($candidatePeriodKey === null) {
+            return [];
+        }
+
+        $dueDate = ColombianStatutoryCalendar::calculateQuarterDueDate($candidatePeriodKey);
+        if ($dueDate < $monthStart || $dueDate > $monthEnd) {
+            return [];
+        }
+
+        $qMeta = ColombianStatutoryCalendar::parseQuarterKey($candidatePeriodKey);
+        $dayIndex = $this->daysBetween($monthStart, $dueDate);
+        $ratesConfig = $this->ratesConfig ?? PropertyRatesConfig::createDefault();
+
+        /** @var list<array{propertyId: string, rntNumber: string, status: string, statusLabel: string, calculatedContributionCop: string}> $propertyStatuses */
+        $propertyStatuses = [];
+        foreach ($targetProperties as $pid) {
+            if ($this->financialReportEngine !== null) {
+                $period = $this->financialReportEngine->evaluateSingleParafiscalPeriod(
+                    periodKey: $candidatePeriodKey,
+                    propertyId: $pid,
+                    now: $referenceNow
+                );
+                $propertyStatuses[] = [
+                    'propertyId' => $pid,
+                    'rntNumber' => $period->rntNumber,
+                    'status' => $period->status,
+                    'statusLabel' => $period->statusBadgeLabel(),
+                    'calculatedContributionCop' => number_format(round($period->calculatedContribution), 0, '.', ','),
+                ];
+            } else {
+                $fallbackStatus = $todayDate < $qMeta['period_end']
+                    ? ParafiscalPeriod::STATUS_IN_PROGRESS
+                    : ($todayDate <= $dueDate ? ParafiscalPeriod::STATUS_PENDING : ParafiscalPeriod::STATUS_OVERDUE);
+                $fallbackLabel = match ($fallbackStatus) {
+                    ParafiscalPeriod::STATUS_IN_PROGRESS => 'In Progress',
+                    ParafiscalPeriod::STATUS_PENDING => 'Pending',
+                    default => 'Overdue',
+                };
+                $propertyStatuses[] = [
+                    'propertyId' => $pid,
+                    'rntNumber' => $ratesConfig->getRntNumber($pid),
+                    'status' => $fallbackStatus,
+                    'statusLabel' => $fallbackLabel,
+                    'calculatedContributionCop' => '0',
+                ];
+            }
+        }
+
+        $totalCount = count($propertyStatuses);
+        $settledCount = 0;
+        $anyOverdue = false;
+        $anyPending = false;
+        foreach ($propertyStatuses as $ps) {
+            if ($ps['status'] === ParafiscalPeriod::STATUS_SETTLED) {
+                $settledCount++;
+            } elseif ($ps['status'] === ParafiscalPeriod::STATUS_OVERDUE) {
+                $anyOverdue = true;
+            } elseif ($ps['status'] === ParafiscalPeriod::STATUS_PENDING) {
+                $anyPending = true;
+            }
+        }
+
+        $allSettled = ($totalCount > 0 && $settledCount === $totalCount);
+        if ($allSettled) {
+            $aggregateStatus = CalendarParafiscalMilestone::STATUS_SETTLED;
+            $aggregateStatusLabel = 'Settled';
+        } elseif ($anyOverdue) {
+            $aggregateStatus = CalendarParafiscalMilestone::STATUS_OVERDUE;
+            $aggregateStatusLabel = $settledCount > 0
+                ? sprintf('Overdue (%d/%d Settled)', $settledCount, $totalCount)
+                : 'Overdue';
+        } elseif ($anyPending) {
+            $aggregateStatus = CalendarParafiscalMilestone::STATUS_PENDING;
+            $aggregateStatusLabel = $settledCount > 0
+                ? sprintf('Pending (%d/%d Settled)', $settledCount, $totalCount)
+                : 'Pending';
+        } else {
+            $aggregateStatus = CalendarParafiscalMilestone::STATUS_IN_PROGRESS;
+            $aggregateStatusLabel = 'In Progress';
+        }
+
+        $propertySummaryLines = [];
+        foreach ($propertyStatuses as $ps) {
+            $propertySummaryLines[] = sprintf(
+                'Property %s (RNT #%s): %s ($%s COP)',
+                $ps['propertyId'],
+                $ps['rntNumber'],
+                $ps['statusLabel'],
+                $ps['calculatedContributionCop']
+            );
+        }
+
+        $shortLabel = sprintf('Q%d', $qMeta['quarter']);
+        $popoverPayload = [
+            'type' => 'parafiscal',
+            'title' => 'FONTUR Parafiscal Due Date',
+            'periodKey' => $candidatePeriodKey,
+            'periodLabel' => $qMeta['label'],
+            'dueDate' => $dueDate,
+            'status' => $aggregateStatusLabel,
+            'statusKey' => $aggregateStatus,
+            'isSettled' => $allSettled,
+            'propertyStatuses' => $propertySummaryLines,
+            'subtitle' => 'Click to review FONTUR Parafiscal Period in Financial Report',
+        ];
+
+        return [
+            new CalendarParafiscalMilestone(
+                periodKey: $candidatePeriodKey,
+                periodLabel: $qMeta['label'],
+                dueDate: $dueDate,
+                dayIndex: $dayIndex,
+                status: $aggregateStatus,
+                statusLabel: $aggregateStatusLabel,
+                isSettled: $allSettled,
+                shortLabel: $shortLabel,
+                targetUrl: ParafiscalPeriod::DEEP_LINK_URL,
+                propertyStatuses: $propertyStatuses,
+                popoverPayload: $popoverPayload
+            ),
+        ];
     }
 
     /**

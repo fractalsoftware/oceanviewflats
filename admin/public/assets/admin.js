@@ -1451,7 +1451,15 @@
 				const statusKey = String(data.statusKey || "");
 				let badgeStyle =
 					"bg-emerald-500/20 text-emerald-300 border-emerald-400/40";
-				if (statusKey === "pending") {
+				if (data.type === "parafiscal") {
+					badgeStyle = data.isSettled
+						? "bg-emerald-500/20 text-emerald-300 border-emerald-400/40"
+						: "bg-rose-500/20 text-rose-300 border-rose-400/40";
+				} else if (statusKey === "holiday") {
+					badgeStyle = "bg-teal-500/20 text-teal-300 border-teal-400/40";
+				} else if (statusKey === "rate_tier") {
+					badgeStyle = "bg-indigo-500/20 text-indigo-300 border-indigo-400/40";
+				} else if (statusKey === "rate_gap" || statusKey === "pending") {
 					badgeStyle = "bg-amber-500/20 text-amber-300 border-amber-400/40";
 				} else if (statusKey === "concluded") {
 					badgeStyle = "bg-slate-600/50 text-slate-300 border-slate-500/50";
@@ -1466,6 +1474,54 @@
 			const body = document.createElement("div");
 			body.className = "space-y-1";
 
+			if (data.type === "holiday" && data.date) {
+				appendKeyValueRow(
+					body,
+					"Date",
+					String(data.date),
+					"text-teal-300 font-mono font-semibold text-[10px]",
+				);
+			}
+
+			if (data.type === "parafiscal") {
+				if (data.periodKey || data.periodLabel) {
+					const periodText = data.periodLabel
+						? String(data.periodLabel)
+						: String(data.periodKey);
+					appendKeyValueRow(
+						body,
+						"Parafiscal Period",
+						periodText,
+						"text-slate-100 font-semibold",
+					);
+				}
+				if (data.dueDate) {
+					appendKeyValueRow(
+						body,
+						"Statutory Due Date",
+						String(data.dueDate),
+						data.isSettled
+							? "text-emerald-300 font-mono font-semibold text-[10px]"
+							: "text-rose-300 font-mono font-semibold text-[10px]",
+					);
+				}
+				if (
+					Array.isArray(data.propertyStatuses) &&
+					data.propertyStatuses.length > 0
+				) {
+					const listBox = document.createElement("div");
+					listBox.className =
+						"mt-1.5 pt-1.5 border-t border-slate-700/60 space-y-1";
+					for (const line of data.propertyStatuses) {
+						const item = document.createElement("div");
+						item.className = "text-[10px] text-slate-200 leading-snug";
+						item.textContent = String(line);
+						listBox.appendChild(item);
+					}
+					body.appendChild(listBox);
+				}
+			}
+
 			if (data.property) {
 				appendKeyValueRow(
 					body,
@@ -1473,6 +1529,36 @@
 					String(data.property),
 					"text-slate-100 font-semibold",
 				);
+			}
+
+			if (data.type === "rate_band") {
+				if (data.nightlyRateCop !== undefined && data.nightlyRateCop !== null) {
+					appendKeyValueRow(
+						body,
+						"Nightly Rate",
+						`$${String(data.nightlyRateCop)} COP`,
+						data.isDefaultFallback
+							? "text-amber-300 font-semibold font-mono"
+							: "text-emerald-400 font-semibold font-mono",
+					);
+				}
+				if (data.minimumStay !== undefined && data.minimumStay !== null) {
+					const minStayCount = Number(data.minimumStay || 1);
+					appendKeyValueRow(
+						body,
+						"Minimum Stay",
+						`${minStayCount} ${minStayCount === 1 ? "Night" : "Nights"}`,
+						"text-slate-200 font-medium",
+					);
+				}
+				if (data.dateWindowStart && data.dateWindowEnd) {
+					appendKeyValueRow(
+						body,
+						"Date Window",
+						`${String(data.dateWindowStart)} → ${String(data.dateWindowEnd)}`,
+						"text-slate-100 font-mono text-[10px]",
+					);
+				}
 			}
 
 			if (data.checkIn && data.checkOut) {
@@ -2473,10 +2559,12 @@
 
 		captureReservationsWorkspaceUrl();
 
-		// Keep Calendar | List view switcher links aligned with active month and Property Filter
+		// Keep Calendar | List view switcher links aligned with active month, Property Filter, and layer toggles
 		const activeMonth = container.getAttribute("data-calendar-month") || "";
 		const activeProperty =
 			container.getAttribute("data-calendar-property") || "all";
+		const activeShowRates = container.getAttribute("data-show-rates");
+		const activeShowHolidays = container.getAttribute("data-show-holidays");
 
 		const calTab = document.querySelector('[data-view-switcher="calendar"]');
 		if (calTab) {
@@ -2484,6 +2572,12 @@
 			if (activeMonth) calParams.set("month", activeMonth);
 			if (activeProperty && activeProperty !== "all") {
 				calParams.set("property_id", activeProperty);
+			}
+			if (activeShowRates === "0") {
+				calParams.set("show_rates", "0");
+			}
+			if (activeShowHolidays === "0") {
+				calParams.set("show_holidays", "0");
 			}
 			const calUrl = `/reservations?${calParams.toString()}`;
 			calTab.setAttribute("href", calUrl);
