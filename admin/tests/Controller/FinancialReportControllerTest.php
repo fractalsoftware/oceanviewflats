@@ -115,13 +115,25 @@ final class FinancialReportControllerTest extends TestCase
         $adminBody = $adminResp->getBody();
         $this->assertStringContainsString('Financial Report', $adminBody);
         $this->assertStringContainsString('Settlement Currency: COP', $adminBody);
-        $this->assertStringContainsString('href="/financial-report" class="px-3 py-2 rounded-md text-sm font-medium', $adminBody);
-        $this->assertStringContainsString('href="/financial-report" class="block px-3 py-2 rounded-md text-base font-medium', $adminBody);
+        $this->assertMatchesRegularExpression(
+            '/<a href="\/financial-report" aria-current="page" class="[^"]*text-sm font-medium[^"]*bg-indigo-50 text-indigo-700 font-semibold"/',
+            $adminBody
+        );
+        $this->assertMatchesRegularExpression(
+            '/<a href="\/financial-report" aria-current="page" class="[^"]*block[^"]*text-base font-medium[^"]*bg-indigo-50 text-indigo-700 font-semibold"/',
+            $adminBody
+        );
 
         $superResp = $this->app->handle(new Request('GET', '/financial-report'), $this->superadminSession);
         $this->assertSame(200, $superResp->getStatusCode());
-        $this->assertStringContainsString('href="/financial-report" class="px-3 py-2 rounded-md text-sm font-medium', $superResp->getBody());
-        $this->assertStringContainsString('href="/financial-report" class="block px-3 py-2 rounded-md text-base font-medium', $superResp->getBody());
+        $this->assertMatchesRegularExpression(
+            '/<a href="\/financial-report" aria-current="page" class="[^"]*text-sm font-medium[^"]*bg-indigo-50 text-indigo-700 font-semibold"/',
+            $superResp->getBody()
+        );
+        $this->assertMatchesRegularExpression(
+            '/<a href="\/financial-report" aria-current="page" class="[^"]*block[^"]*text-base font-medium[^"]*bg-indigo-50 text-indigo-700 font-semibold"/',
+            $superResp->getBody()
+        );
 
         // Manager and Viewer do not see the Financial Report link in layout navigation
         $managerDash = $this->app->handle(new Request('GET', '/rates'), $this->managerSession);

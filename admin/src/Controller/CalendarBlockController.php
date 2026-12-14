@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace OceanViewFlats\Admin\Controller;
 
 use OceanViewFlats\Admin\Audit\AuditLogger;
+use OceanViewFlats\Admin\Auth\AdminSessionUser;
 use OceanViewFlats\Admin\Http\Request;
 use OceanViewFlats\Admin\Http\Response;
+use OceanViewFlats\Admin\Http\Router;
 use OceanViewFlats\Admin\Views\ViewRenderer;
 use OceanViewFlats\Domain\Reservation\InboundChannelSyncServiceInterface;
 use OceanViewFlats\Domain\Reservation\MaintenanceBlock;
@@ -65,8 +67,8 @@ final class CalendarBlockController
             'headerActionsHtml' => $headerActionsHtml,
             'viewContainerHtml' => $viewContainerHtml,
             'csrfToken' => $csrfToken,
-            'currentUser' => $this->buildCurrentUser($session),
-            'currentRoute' => '/calendar-blocks',
+            'currentUser' => AdminSessionUser::fromSession($session),
+            'currentRoute' => Router::normalizePath($request->getUri()),
             'channelSyncPanel' => $panelData,
         ]);
 
@@ -386,19 +388,5 @@ final class CalendarBlockController
     {
         $cleaned = trim($raw);
         return in_array($cleaned, ['upcoming', 'past', 'all'], true) ? $cleaned : 'upcoming';
-    }
-
-    /**
-     * @param array<string, mixed> $session
-     * @return array<string, mixed>
-     */
-    private function buildCurrentUser(array $session): array
-    {
-        return [
-            'id' => $session['admin_user_id'] ?? null,
-            'name' => $session['admin_user_name'] ?? 'Admin',
-            'email' => $session['admin_email'] ?? 'admin@oceanviewflats.com',
-            'role' => \OceanViewFlats\Admin\Auth\AdminRole::fromSession($session)->value,
-        ];
     }
 }

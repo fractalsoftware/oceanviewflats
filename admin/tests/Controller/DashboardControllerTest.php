@@ -103,9 +103,14 @@ final class DashboardControllerTest extends TestCase
         $this->assertSame(200, $response->getStatusCode());
         $body = $response->getBody();
 
-        // Fail-closed default fallbacks: 'Admin' and 'viewer' in header, hiding privileged 'Audit Logs' link
+        // Fail-closed default fallbacks: 'Admin' and 'viewer' role-tinted pill badge in header, hiding privileged 'Audit Logs' link
         $this->assertStringContainsString('Admin', $body);
-        $this->assertStringContainsString('(viewer)', $body);
+        $this->assertMatchesRegularExpression(
+            '/<span[^>]*data-admin-role-badge="true"[^>]*bg-gray-100[^>]*>viewer<\/span>/',
+            $body
+        );
+        $this->assertStringNotContainsString('(viewer)', $body);
+        $this->assertStringNotContainsString('data-admin-user-email="true"', $body);
         $this->assertStringNotContainsString('href="/audit-logs"', $body);
         $this->assertStringNotContainsString('Welcome back', $body);
     }

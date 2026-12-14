@@ -21,7 +21,17 @@ enum AdminRole: string
      */
     public static function fromSession(array $session): self
     {
-        $raw = $session['admin_user_role'] ?? $session['admin_role'] ?? null;
+        return self::fromRaw($session['admin_user_role'] ?? $session['admin_role'] ?? null);
+    }
+
+    /**
+     * Resolves a canonical AdminRole from a raw scalar/enum value, failing closed to VIEWER.
+     */
+    public static function fromRaw(mixed $raw): self
+    {
+        if ($raw instanceof self) {
+            return $raw;
+        }
         if (!is_string($raw)) {
             return self::VIEWER;
         }

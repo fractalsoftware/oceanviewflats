@@ -28,7 +28,7 @@ Rather than nesting the administrative application inside `public_html/admin` (P
 │   └── api/                     <-- Public REST APIs (calls ../../vendor/autoload.php)
 ├── admin/
 │   ├── public/                  <-- DocumentRoot for admin.oceanviewflats.com (Pattern A)
-│   │   ├── assets/              <-- Local static Admin Console bundles (admin.css, htmx.min.js, admin.js)
+│   │   ├── assets/              <-- Local static Admin Console bundles (admin.css, htmx.min.js, random-avatar-generator.js, admin.js)
 │   │   ├── index.php            <-- Administrative Front-Controller
 │   │   └── .htaccess            <-- Rewrite, Strict CSP & Security Headers (setup.php excluded from routine deploys)
 │   └── src/                     <-- Protected Admin Controllers, Repositories, & HTMX Views (Views/)
@@ -78,7 +78,7 @@ Administrative workflows involve frequent asynchronous HTMX operations (filters,
 3. Network disconnects or backend 5xx failures leave buttons in a disabled or ambiguous limbo state without actionable guidance.
 
 #### Architecture
-We implement a zero-CDN, dual-layer feedback and error-resilient request lifecycle bundled into local static assets (`admin/public/assets/admin.css`, `admin/public/assets/htmx.min.js`, and `admin/public/assets/admin.js`, compiled via `npm run build:admin` and verified in CI) loaded by `admin/src/Views/layout.php` under an enforcing `script-src 'self'` Content-Security-Policy (with zero inline `<script>` blocks or `on*=` event handler attributes):
+We implement a zero-CDN, dual-layer feedback and error-resilient request lifecycle bundled into local static assets (`admin/public/assets/admin.css`, `admin/public/assets/htmx.min.js`, `admin/public/assets/random-avatar-generator.js`, and `admin/public/assets/admin.js`, compiled via `npm run build:admin` and verified in CI) loaded by `admin/src/Views/layout.php` under an enforcing `script-src 'self'` Content-Security-Policy (with zero inline `<script>` blocks or `on*=` event handler attributes):
 
 1. **Global Top Progress Bar (`#global-progress-bar`)**:
    - Pinned to the top of the viewport (`fixed top-0 left-0 h-1 bg-indigo-600 z-50`).
