@@ -14,6 +14,8 @@ use OceanViewFlats\Domain\Payment\PaymentGatewayResult;
 use OceanViewFlats\Domain\Quote\QuoteEngine;
 use OceanViewFlats\Domain\Reservation\ActorContext;
 use OceanViewFlats\Domain\Reservation\CancellationRequest;
+use OceanViewFlats\Domain\Reservation\CancellationSettlementAdjustmentRequest;
+use OceanViewFlats\Domain\Reservation\CancellationSettlementMode;
 use OceanViewFlats\Domain\Reservation\ChannelBlock;
 use OceanViewFlats\Domain\Reservation\DirectHoldRequest;
 use OceanViewFlats\Domain\Reservation\DraftPaymentDetails;
@@ -30,6 +32,7 @@ use OceanViewFlats\Domain\Reservation\ReservationConflictException;
 use OceanViewFlats\Domain\Reservation\ReservationDraft;
 use OceanViewFlats\Domain\Reservation\ReservationLedger;
 use OceanViewFlats\Domain\Reservation\ReservationLifecycleEngine;
+use OceanViewFlats\Domain\Reservation\ReservationNotFoundException;
 use OceanViewFlats\Domain\Reservation\ReservationStatus;
 use OceanViewFlats\Domain\Reservation\ReservationValidationException;
 use OceanViewFlats\Infrastructure\Reservation\InMemory\InMemoryAuditAdapter;
@@ -1618,5 +1621,502 @@ final class ReservationLifecycleEngineTest extends TestCase
         $err = $this->engine->reconcileWebhookPayment('pay_timeout');
         $this->assertFalse($err->success);
         $this->assertSame(502, $err->httpStatusCode);
+    }
+
+    // =========================================================================
+    // Cancellation Settlement Adjustment Tests (Ticket #390 / ADR 0011)
+    // =========================================================================
+
+    public function testAdjustCancellationSettlementBidirectionalTransitionsAndAppendOnlyReversals(): void
+    {
+        [$checkIn, $checkOut] = RelativeStayDates::future(50, 4);
+        $cancelled = Reservation::create(
+            reservationUid: 'res-abnb-adj-1',
+            propertyId: '1707',
+            guestName: 'Sofia Airbnb',
+            guestEmail: 'airbnb-adj1@guest.oceanviewflats.com',
+            guestPhone: '',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
+            totalPrice: 1000000.0,
+            status: ReservationStatus::CANCELLED,
+            paymentMethodId: 'airbnb',
+            paymentStatus: 'approved',
+            doorCode: '048291#',
+            source: 'airbnb',
+            notes: '[Cancelled 2026-06-01 10:00] Initial Airbnb cancel',
+            refundedAmount: 0.0
+        );
+        $this->persistenceAdapter->save($cancelled);
+
+        $actor = ActorContext::admin(7, '10.0.0.5', 'PHPUnit');
+
+        // 1. Policy Retention (approved, 0 refunded) -> Partial Refund (400,000)
+        $step1 = $this->engine->adjustCancellationSettlement(
+            'res-abnb-adj-1',
+            CancellationSettlementAdjustmentRequest::partialRefund(
+                reason: 'Airbnb partial payout reconciliation',
+                targetRefundedAmountCop: 400000.0,
+                actor: $actor
+            )
+        );
+
+        $this->assertSame(400000.0, $step1->refundDeltaCop);
+        $this->assertSame(400000.0, $step1->newRefundedAmountCop);
+        $this->assertSame(600000.0, $step1->newPolicyRetentionCop);
+        $this->assertFalse($step1->emailSent);
+        $this->assertNull($step1->refundReceipt);
+        $this->assertNotNull($step1->auditLogId);
+        $this->assertSame(ReservationStatus::CANCELLED, $step1->reservation->status);
+        $this->assertSame('partially_refunded', $step1->reservation->paymentStatus);
+        $this->assertSame(400000.0, $step1->reservation->refundedAmount);
+        $this->assertSame($checkIn, $step1->reservation->checkIn);
+        $this->assertSame($checkOut, $step1->reservation->checkOut);
+        $this->assertSame('1707', $step1->reservation->propertyId);
+        $this->assertSame('048291#', $step1->reservation->doorCode);
+        $this->assertSame(1000000.0, $step1->reservation->totalPrice);
+        $this->assertStringContainsString('[Settlement Adjusted ', (string) $step1->reservation->notes);
+        $this->assertStringContainsString('Airbnb partial payout reconciliation', (string) $step1->reservation->notes);
+
+        // 2. Partial Refund (400,000) -> Full Refund (1,000,000) => +600,000 approved delta
+        $step2 = $this->engine->adjustCancellationSettlement(
+            'res-abnb-adj-1',
+            CancellationSettlementAdjustmentRequest::fullRefund(
+                reason: 'Airbnb refunded full balance',
+                actor: $actor
+            )
+        );
+
+        $this->assertSame(600000.0, $step2->refundDeltaCop);
+        $this->assertSame(1000000.0, $step2->newRefundedAmountCop);
+        $this->assertSame(0.0, $step2->newPolicyRetentionCop);
+        $this->assertSame('refunded', $step2->reservation->paymentStatus);
+
+        // 3. Full Refund (1,000,000) -> Partial Refund (250,000) => -750,000 reversed delta
+        $step3 = $this->engine->adjustCancellationSettlement(
+            'res-abnb-adj-1',
+            CancellationSettlementAdjustmentRequest::partialRefund(
+                reason: 'Corrected retention after resolution center payout',
+                targetRefundedAmountCop: 250000.0,
+                actor: $actor
+            )
+        );
+
+        $this->assertSame(-750000.0, $step3->refundDeltaCop);
+        $this->assertSame(250000.0, $step3->newRefundedAmountCop);
+        $this->assertSame(750000.0, $step3->newPolicyRetentionCop);
+        $this->assertSame('partially_refunded', $step3->reservation->paymentStatus);
+
+        // 4. Partial Refund (250,000) -> Void (0 refunded, voided) => -250,000 reversed delta
+        $step4 = $this->engine->adjustCancellationSettlement(
+            'res-abnb-adj-1',
+            CancellationSettlementAdjustmentRequest::void(
+                reason: 'No funds were ever collected',
+                actor: $actor
+            )
+        );
+
+        $this->assertSame(-250000.0, $step4->refundDeltaCop);
+        $this->assertSame(0.0, $step4->newRefundedAmountCop);
+        $this->assertSame(0.0, $step4->newPolicyRetentionCop);
+        $this->assertSame('voided', $step4->reservation->paymentStatus);
+
+        // 5. Void (0 refunded) -> Full Policy Retention (approved, 0 refunded) => 0 delta, NO ledger row
+        $step5 = $this->engine->adjustCancellationSettlement(
+            'res-abnb-adj-1',
+            CancellationSettlementAdjustmentRequest::policyRetention(
+                reason: 'Restored policy retention after confirming bank receipt',
+                actor: $actor
+            )
+        );
+
+        $this->assertSame(0.0, $step5->refundDeltaCop);
+        $this->assertSame(0.0, $step5->newRefundedAmountCop);
+        $this->assertSame(1000000.0, $step5->newPolicyRetentionCop);
+        $this->assertSame('approved', $step5->reservation->paymentStatus);
+
+        // Verify strictly append-only refund ledger: 4 rows (steps 1..4), none for zero-delta step 5, summing to 0.0
+        $refundRows = $this->persistenceAdapter->getRefunds();
+        $this->assertCount(4, $refundRows);
+        $this->assertSame(400000.0, $refundRows[0]['amount']);
+        $this->assertSame('approved', $refundRows[0]['status']);
+        $this->assertSame('admin_adjustment', $refundRows[0]['source']);
+        $this->assertSame('offline', $refundRows[0]['mercadopago_payment_id']);
+        $this->assertSame(600000.0, $refundRows[1]['amount']);
+        $this->assertSame('approved', $refundRows[1]['status']);
+        $this->assertSame(-750000.0, $refundRows[2]['amount']);
+        $this->assertSame('reversed', $refundRows[2]['status']);
+        $this->assertSame('admin_adjustment', $refundRows[2]['source']);
+        $this->assertSame(-250000.0, $refundRows[3]['amount']);
+        $this->assertSame('reversed', $refundRows[3]['status']);
+
+        $ledgerSum = array_sum(array_map(static fn(array $r): float => (float) $r['amount'], $refundRows));
+        $this->assertEqualsWithDelta($step5->reservation->refundedAmount, $ledgerSum, 0.001);
+
+        // Verify no gateway calls and no outbound lifecycle events
+        $this->assertEmpty($this->paymentGateway->getRefundCalls());
+        $this->assertEmpty($this->eventPublisherAdapter->getCancelledEvents());
+
+        // Verify immutable audit logs with before/after diffs
+        $auditRecords = $this->auditAdapter->getRecords();
+        $this->assertCount(5, $auditRecords);
+        $firstAudit = $auditRecords[0];
+        $this->assertSame('cancellation_settlement_adjusted', $firstAudit['action']);
+        $this->assertSame('res-abnb-adj-1', $firstAudit['entityId']);
+        $this->assertIsArray($firstAudit['payloadBefore']);
+        $this->assertIsArray($firstAudit['payloadAfter']);
+        $this->assertSame('approved', $firstAudit['payloadBefore']['payment_status']);
+        $this->assertSame(0.0, $firstAudit['payloadBefore']['refunded_amount']);
+        $this->assertSame(1000000.0, $firstAudit['payloadBefore']['policy_retention']);
+        $this->assertSame('partially_refunded', $firstAudit['payloadAfter']['payment_status']);
+        $this->assertSame(400000.0, $firstAudit['payloadAfter']['refunded_amount']);
+        $this->assertSame(600000.0, $firstAudit['payloadAfter']['policy_retention']);
+        $this->assertSame('partial_refund', $firstAudit['payloadAfter']['settlement_mode']);
+    }
+
+    public function testAdjustCancellationSettlementZeroDeltaApprovedToVoidAppendsNoRefundRow(): void
+    {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 3);
+        $cancelled = Reservation::create(
+            reservationUid: 'res-man-void-1',
+            propertyId: '1606',
+            guestName: 'Unpaid Manual Guest',
+            guestEmail: 'unpaid@example.com',
+            guestPhone: '',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
+            totalPrice: 900000.0,
+            status: ReservationStatus::CANCELLED,
+            paymentMethodId: 'bank_transfer',
+            paymentStatus: 'approved',
+            source: 'bank_transfer',
+            refundedAmount: 0.0
+        );
+        $this->persistenceAdapter->save($cancelled);
+
+        $result = $this->engine->adjustCancellationSettlement(
+            'res-man-void-1',
+            CancellationSettlementAdjustmentRequest::void(
+                reason: 'Guest never completed bank transfer',
+                actor: ActorContext::admin(1, '127.0.0.1', 'PHPUnit')
+            )
+        );
+
+        $this->assertSame('voided', $result->reservation->paymentStatus);
+        $this->assertSame(0.0, $result->newRefundedAmountCop);
+        $this->assertSame(0.0, $result->newPolicyRetentionCop);
+        $this->assertSame(0.0, $result->refundDeltaCop);
+        $this->assertEmpty($this->persistenceAdapter->getRefunds());
+        $this->assertCount(1, $this->auditAdapter->getRecords());
+        $voidAudit = $this->auditAdapter->getRecords()[0];
+        $this->assertIsArray($voidAudit['payloadBefore']);
+        $this->assertIsArray($voidAudit['payloadAfter']);
+        $this->assertSame(900000.0, $voidAudit['payloadBefore']['policy_retention']);
+        $this->assertSame(0.0, $voidAudit['payloadAfter']['policy_retention']);
+    }
+
+    public function testAdjustCancellationSettlementAllowsPiiRedactedAndCancelledOfflineHolds(): void
+    {
+        [$checkIn, $checkOut] = RelativeStayDates::future(40, 3);
+        $redacted = Reservation::create(
+            reservationUid: 'res-man-redacted',
+            propertyId: '1606',
+            guestName: 'Redacted Guest',
+            guestEmail: 'redacted@oceanviewflats.local',
+            guestPhone: '',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
+            totalPrice: 800000.0,
+            status: ReservationStatus::CANCELLED,
+            paymentMethodId: 'cash',
+            paymentStatus: 'approved',
+            source: 'cash',
+            refundedAmount: 0.0,
+            piiRedactedAt: new DateTimeImmutable('2026-01-10 12:00:00', $this->tz)
+        );
+        $this->persistenceAdapter->save($redacted);
+
+        $redactedResult = $this->engine->adjustCancellationSettlement(
+            'res-man-redacted',
+            CancellationSettlementAdjustmentRequest::void('Historical bookkeeping correction')
+        );
+        $this->assertSame('voided', $redactedResult->reservation->paymentStatus);
+        $this->assertTrue($redactedResult->reservation->isPiiRedacted());
+
+        // Cancelled non-gateway hold (payment_status = pending_payment)
+        $cancelledHold = Reservation::create(
+            reservationUid: 'res-hold-offline',
+            propertyId: '1707',
+            guestName: 'Hold Guest',
+            guestEmail: 'hold@example.com',
+            guestPhone: '',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
+            totalPrice: 700000.0,
+            status: ReservationStatus::CANCELLED,
+            paymentMethodId: 'bank_transfer',
+            paymentStatus: 'pending_payment',
+            source: 'bank_transfer',
+            refundedAmount: 0.0
+        );
+        $this->persistenceAdapter->save($cancelledHold);
+
+        $holdResult = $this->engine->adjustCancellationSettlement(
+            'res-hold-offline',
+            CancellationSettlementAdjustmentRequest::policyRetention('Partial deposit retained before cancellation')
+        );
+        $this->assertSame('approved', $holdResult->reservation->paymentStatus);
+        $this->assertSame(700000.0, $holdResult->newPolicyRetentionCop);
+    }
+
+    public function testAdjustCancellationSettlementEnforcesZeroPriceGuard(): void
+    {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 2);
+        $zeroApproved = Reservation::create(
+            reservationUid: 'res-zero-approved',
+            propertyId: '1606',
+            guestName: 'Zero Guest',
+            guestEmail: 'zero@example.com',
+            guestPhone: '',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
+            totalPrice: 0.0,
+            status: ReservationStatus::CANCELLED,
+            paymentMethodId: 'airbnb',
+            paymentStatus: 'approved',
+            source: 'airbnb',
+            refundedAmount: 0.0
+        );
+        $this->persistenceAdapter->save($zeroApproved);
+
+        // Monetary mode rejected on $0 stay
+        try {
+            $this->engine->adjustCancellationSettlement(
+                'res-zero-approved',
+                CancellationSettlementAdjustmentRequest::fullRefund('Should fail on zero price')
+            );
+            $this->fail('Expected ReservationValidationException for monetary mode on $0 stay');
+        } catch (ReservationValidationException $e) {
+            $this->assertSame('ZERO_PRICE_MONETARY_ADJUSTMENT_DISALLOWED', $e->getErrorCode());
+        }
+
+        // Voiding erroneous approved status on $0 stay is permitted
+        $voidResult = $this->engine->adjustCancellationSettlement(
+            'res-zero-approved',
+            CancellationSettlementAdjustmentRequest::void('Clear erroneous approved status on $0 booking')
+        );
+        $this->assertSame('voided', $voidResult->reservation->paymentStatus);
+        $this->assertEmpty($this->persistenceAdapter->getRefunds());
+
+        // Voiding a $0 stay that is not 'approved' (e.g. pending_payment) is rejected
+        $zeroPending = Reservation::create(
+            reservationUid: 'res-zero-pending',
+            propertyId: '1606',
+            guestName: 'Zero Pending',
+            guestEmail: 'zerop@example.com',
+            guestPhone: '',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
+            totalPrice: 0.0,
+            status: ReservationStatus::CANCELLED,
+            paymentMethodId: 'manual_override',
+            paymentStatus: 'pending_payment',
+            source: 'manual_override',
+            refundedAmount: 0.0
+        );
+        $this->persistenceAdapter->save($zeroPending);
+
+        $this->expectException(ReservationValidationException::class);
+        $this->engine->adjustCancellationSettlement(
+            'res-zero-pending',
+            CancellationSettlementAdjustmentRequest::void('Not approved')
+        );
+    }
+
+    public function testAdjustCancellationSettlementRejectsIneligibleStatesAndFailClosedMercadoPago(): void
+    {
+        [$futureIn, $futureOut] = RelativeStayDates::future(45, 4);
+        [$pastIn, $pastOut] = RelativeStayDates::past(25, 3);
+
+        $cases = [
+            'active_confirmed' => Reservation::create(
+                reservationUid: 'res-inelig-confirmed',
+                propertyId: '1606',
+                guestName: 'Active Confirmed',
+                guestEmail: 'ac@example.com',
+                guestPhone: '',
+                checkIn: $futureIn,
+                checkOut: $futureOut,
+                totalPrice: 1000000.0,
+                status: ReservationStatus::CONFIRMED,
+                paymentStatus: 'approved',
+                source: 'manual_override'
+            ),
+            'active_pending' => Reservation::create(
+                reservationUid: 'res-inelig-pending',
+                propertyId: '1606',
+                guestName: 'Active Pending',
+                guestEmail: 'ap@example.com',
+                guestPhone: '',
+                checkIn: $futureIn,
+                checkOut: $futureOut,
+                totalPrice: 1000000.0,
+                status: ReservationStatus::PENDING_PAYMENT,
+                paymentStatus: 'pending_payment',
+                source: 'manual_override'
+            ),
+            'concluded' => Reservation::create(
+                reservationUid: 'res-inelig-concluded',
+                propertyId: '1606',
+                guestName: 'Concluded',
+                guestEmail: 'conc@example.com',
+                guestPhone: '',
+                checkIn: $pastIn,
+                checkOut: $pastOut,
+                totalPrice: 1000000.0,
+                status: ReservationStatus::CONFIRMED,
+                paymentStatus: 'approved',
+                source: 'manual_override'
+            ),
+            'owner_stay' => Reservation::create(
+                reservationUid: 'res-inelig-owner',
+                propertyId: '1606',
+                guestName: 'Owner Stay',
+                guestEmail: 'owner@example.com',
+                guestPhone: '',
+                checkIn: $futureIn,
+                checkOut: $futureOut,
+                totalPrice: 0.0,
+                status: ReservationStatus::CANCELLED,
+                paymentStatus: 'approved',
+                source: 'owner_stay'
+            ),
+            'mercadopago_fail_closed' => Reservation::create(
+                reservationUid: 'res-inelig-mp',
+                propertyId: '1606',
+                guestName: 'MP Guest',
+                guestEmail: 'mp@example.com',
+                guestPhone: '',
+                checkIn: $futureIn,
+                checkOut: $futureOut,
+                totalPrice: 1000000.0,
+                status: ReservationStatus::CANCELLED,
+                mercadopagoPaymentId: 'pay_mp_fail_closed_123',
+                paymentStatus: 'approved',
+                source: 'web'
+            ),
+        ];
+
+        foreach ($cases as $label => $res) {
+            $this->persistenceAdapter->save($res);
+            try {
+                $this->engine->adjustCancellationSettlement(
+                    $res->reservationUid,
+                    CancellationSettlementAdjustmentRequest::void('Attempting ineligible adjustment: ' . $label)
+                );
+                $this->fail('Expected InvalidReservationStateException for case: ' . $label);
+            } catch (InvalidReservationStateException $e) {
+                $this->assertSame('adjust_cancellation_settlement', $e->getAttemptedTransition());
+            }
+        }
+
+        // Missing reservation throws ReservationNotFoundException
+        $this->expectException(ReservationNotFoundException::class);
+        $this->engine->adjustCancellationSettlement(
+            'res-does-not-exist',
+            CancellationSettlementAdjustmentRequest::void('Missing stay')
+        );
+    }
+
+    public function testAdjustCancellationSettlementRejectsEmptyReasonNoOpAndInvalidPartialAmounts(): void
+    {
+        [$checkIn, $checkOut] = RelativeStayDates::future(55, 4);
+        $cancelled = Reservation::create(
+            reservationUid: 'res-val-checks',
+            propertyId: '1606',
+            guestName: 'Validation Guest',
+            guestEmail: 'val@example.com',
+            guestPhone: '',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
+            totalPrice: 1000000.0,
+            status: ReservationStatus::CANCELLED,
+            paymentStatus: 'approved',
+            source: 'manual_override',
+            refundedAmount: 0.0
+        );
+        $this->persistenceAdapter->save($cancelled);
+
+        // 1. Empty reason
+        try {
+            $this->engine->adjustCancellationSettlement(
+                'res-val-checks',
+                CancellationSettlementAdjustmentRequest::void('   ')
+            );
+            $this->fail('Expected ReservationValidationException for empty reason');
+        } catch (ReservationValidationException $e) {
+            $this->assertSame('EMPTY_ADJUSTMENT_REASON', $e->getErrorCode());
+        }
+
+        // 2. No-op (already approved with $0 refunded -> policy_retention)
+        try {
+            $this->engine->adjustCancellationSettlement(
+                'res-val-checks',
+                CancellationSettlementAdjustmentRequest::policyRetention('No change here')
+            );
+            $this->fail('Expected ReservationValidationException for no-op adjustment');
+        } catch (ReservationValidationException $e) {
+            $this->assertSame('NOOP_SETTLEMENT_ADJUSTMENT', $e->getErrorCode());
+        }
+
+        // 3. Excessive partial refund (> totalPrice)
+        try {
+            $this->engine->adjustCancellationSettlement(
+                'res-val-checks',
+                CancellationSettlementAdjustmentRequest::partialRefund('Too much', 1200000.0)
+            );
+            $this->fail('Expected ExcessiveRefundException');
+        } catch (ExcessiveRefundException $e) {
+            $this->assertSame('EXCESSIVE_REFUND', $e->getErrorCode());
+        }
+
+        // 4. Partial amount equal to total price
+        try {
+            $this->engine->adjustCancellationSettlement(
+                'res-val-checks',
+                CancellationSettlementAdjustmentRequest::partialRefund('Use full instead', 1000000.0)
+            );
+            $this->fail('Expected ReservationValidationException for partial == total');
+        } catch (ReservationValidationException $e) {
+            $this->assertSame('PARTIAL_REFUND_EQUALS_TOTAL', $e->getErrorCode());
+        }
+
+        // 5. Partial amount <= 0
+        try {
+            $this->engine->adjustCancellationSettlement(
+                'res-val-checks',
+                CancellationSettlementAdjustmentRequest::partialRefund('Zero partial', 0.0)
+            );
+            $this->fail('Expected ReservationValidationException for partial <= 0');
+        } catch (ReservationValidationException $e) {
+            $this->assertSame('INVALID_PARTIAL_REFUND_AMOUNT', $e->getErrorCode());
+        }
+
+        // 6. Live gateway dispatch requested on non-gateway stay
+        try {
+            $this->engine->adjustCancellationSettlement(
+                'res-val-checks',
+                CancellationSettlementAdjustmentRequest::fullRefund(
+                    reason: 'Invalid gateway flag',
+                    dispatchGatewayRefund: true
+                )
+            );
+            $this->fail('Expected ReservationValidationException for gateway dispatch without MP payment ID');
+        } catch (ReservationValidationException $e) {
+            $this->assertSame('GATEWAY_REFUND_REQUIRES_PAYMENT_ID', $e->getErrorCode());
+        }
+
+        $this->assertEmpty($this->persistenceAdapter->getRefunds());
+        $this->assertEmpty($this->auditAdapter->getRecords());
     }
 }

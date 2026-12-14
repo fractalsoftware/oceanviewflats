@@ -867,6 +867,45 @@
 		}
 	});
 
+	const copWholeFormatter = new Intl.NumberFormat("en-US", {
+		maximumFractionDigits: 0,
+	});
+
+	function formatCopWhole(amount) {
+		return `$${copWholeFormatter.format(Math.round(amount))} COP`;
+	}
+
+	function updateAdjustSettlementPreview(form) {
+		const partialInput = form.querySelector("#adjust-partial-refund-amount");
+		const refundedEl = form.querySelector("#adjust-preview-refunded");
+		const retentionEl = form.querySelector("#adjust-preview-retention");
+		const deltaEl = form.querySelector("#adjust-preview-delta");
+		if (!partialInput || !refundedEl || !retentionEl) return;
+
+		const totalPrice = Number.parseFloat(form.dataset.totalPrice || "0") || 0;
+		const currentRefunded =
+			Number.parseFloat(form.dataset.currentRefunded || "0") || 0;
+		const rawVal = Number.parseFloat(partialInput.value);
+		const targetRefunded = Number.isFinite(rawVal)
+			? Math.max(0, Math.min(totalPrice, rawVal))
+			: 0;
+		const policyRetention = Math.max(0, totalPrice - targetRefunded);
+		const delta = targetRefunded - currentRefunded;
+
+		refundedEl.textContent = formatCopWhole(targetRefunded);
+		retentionEl.textContent = formatCopWhole(policyRetention);
+
+		if (deltaEl) {
+			if (Math.abs(delta) < 0.005) {
+				deltaEl.textContent = "$0 COP (No ledger entry)";
+			} else if (delta > 0) {
+				deltaEl.textContent = `+${formatCopWhole(delta)} refund`;
+			} else {
+				deltaEl.textContent = `-${formatCopWhole(Math.abs(delta))} reversal`;
+			}
+		}
+	}
+
 	// Capture-phase change listener ensures dependent inputs (date ranges, period
 	// presets, and check-out minimums) mutate BEFORE HTMX serializes requests.
 	document.addEventListener(
@@ -908,6 +947,25 @@
 					partialInput.disabled = !isPartial;
 					partialInput.required = isPartial;
 				}
+			} else if (action === "adjust-settlement-mode") {
+				const partialContainer = document.getElementById(
+					"adjust-partial-amount-container",
+				);
+				const partialInput = document.getElementById(
+					"adjust-partial-refund-amount",
+				);
+				const isPartial = el.value === "partial_refund";
+				if (partialContainer) {
+					partialContainer.classList.toggle("hidden", !isPartial);
+				}
+				if (partialInput) {
+					partialInput.disabled = !isPartial;
+					partialInput.required = isPartial;
+				}
+				const form = el.closest("form");
+				if (form) {
+					updateAdjustSettlementPreview(form);
+				}
 			} else if (action === "financial-period-change") {
 				const isCustom = el.value === "custom";
 				const customRow = document.getElementById("custom-date-range-fields");
@@ -933,6 +991,21 @@
 		},
 		true,
 	);
+
+	document.addEventListener("input", (evt) => {
+		const target = evt.target;
+		if (!target) return;
+
+		const el = target.closest?.("[data-action]");
+		if (!el) return;
+
+		if (el.getAttribute("data-action") === "adjust-settlement-partial-input") {
+			const form = el.closest("form");
+			if (form) {
+				updateAdjustSettlementPreview(form);
+			}
+		}
+	});
 
 	// =========================================================================
 	// 5. Occupancy Heatmap Popover Tooltip (DOM-safe, zero innerHTML)
