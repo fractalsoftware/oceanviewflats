@@ -1674,6 +1674,26 @@
 				);
 			}
 
+			if (data.type === "reservation" && data.clearance_status) {
+				const clearanceKey = String(data.clearanceStatusKey || "");
+				let clearanceClass = "text-slate-300 font-medium";
+				if (clearanceKey === "synced") {
+					clearanceClass = "text-emerald-300 font-semibold";
+				} else if (clearanceKey === "failed") {
+					clearanceClass = "text-rose-300 font-semibold";
+				} else if (clearanceKey === "pending") {
+					clearanceClass = "text-amber-300 font-semibold";
+				} else if (clearanceKey === "awaiting_registry") {
+					clearanceClass = "text-slate-400 font-medium";
+				}
+				appendKeyValueRow(
+					body,
+					"Condominium Clearance",
+					String(data.clearance_status),
+					clearanceClass,
+				);
+			}
+
 			if (data.subtitle) {
 				const sub = document.createElement("div");
 				sub.className = "text-[11px] text-slate-300 mt-1";

@@ -495,4 +495,59 @@ final class ReservationCalendarContextualLayersTest extends TestCase
             }
         }
     }
+
+    #[DataProvider('fourRoleRbacMatrixProvider')]
+    public function testParafiscalDueDateSpilloverIntoFollowingMonthRendersForPrivilegedRolesOnly(
+        string $role,
+        bool $expectPrivilegedParafiscal
+    ): void {
+        // 2026-Q4 20th Colombian business day spills past January 2027 into 2027-02-01
+        $q4DueDate = ColombianStatutoryCalendar::calculateQuarterDueDate('2026-Q4');
+        $this->assertSame('2027-02-01', $q4DueDate);
+
+        $clock = new DateTimeImmutable('2027-01-20 10:00:00', new DateTimeZone('America/Bogota'));
+
+        // January 2027 must NOT show 2026-Q4 pill because due date lands in February 2027
+        $janResp = $this->getReservations(
+            query: ['view' => 'calendar', 'month' => '2027-01'],
+            role: $role,
+            now: $clock
+        );
+        $this->assertSame(200, $janResp->getStatusCode());
+        $this->assertStringNotContainsString('data-calendar-parafiscal-pill', $janResp->getBody());
+
+        // February 2027 MUST show 2026-Q4 pill on 2027-02-01 for admin/superadmin, hidden for manager/viewer
+        $febFullResp = $this->getReservations(
+            query: ['view' => 'calendar', 'month' => '2027-02'],
+            role: $role,
+            now: $clock
+        );
+        $febPartialResp = $this->getReservations(
+            query: ['view' => 'calendar', 'month' => '2027-02'],
+            server: ['HTTP_HX_REQUEST' => 'true', 'HTTP_HX_TARGET' => 'reservation-calendar-container'],
+            role: $role,
+            now: $clock
+        );
+        $this->assertSame(200, $febFullResp->getStatusCode());
+        $this->assertSame(200, $febPartialResp->getStatusCode());
+
+        foreach ([$febFullResp->getBody(), $febPartialResp->getBody()] as $html) {
+            if ($expectPrivilegedParafiscal) {
+                $pillTag = $this->extractParafiscalPillTag($html);
+                $this->assertStringContainsString('data-parafiscal-period="2026-Q4"', $pillTag);
+                $this->assertStringContainsString('data-parafiscal-status="pending"', $pillTag);
+                $this->assertStringContainsString('href="' . ParafiscalPeriod::DEEP_LINK_URL . '"', $pillTag);
+
+                $popover = $this->decodePopoverFromTag($pillTag);
+                $this->assertSame('parafiscal', $popover['type']);
+                $this->assertSame('2026-Q4', $popover['periodKey']);
+                $this->assertSame('2027-02-01', $popover['dueDate']);
+            } else {
+                $this->assertStringNotContainsString('data-calendar-parafiscal-pill', $html);
+                $this->assertStringNotContainsString('data-parafiscal-period', $html);
+                $this->assertStringNotContainsString('/financial-report', $html);
+                $this->assertStringNotContainsString('FONTUR', $html);
+            }
+        }
+    }
 }

@@ -378,7 +378,7 @@ A visual operational marker indicating that a Check-out Date and Check-in Date c
 _Avoid_: Same-day Switch, Turnaround Flag, Double Day
 
 **Operational Warning Indicator**:
-A visual operational marker displayed on a current or future Occupancy Heatmap date cell signifying an active, non-dismissed Operational Alert (such as an upcoming Confirmed Reservation with an incomplete Guest Registry or failed Condominium Clearance Sync).
+A visual operational marker displayed on a current or future **Occupancy Heatmap** date cell or **Reservation Calendar** bar signifying an active, non-dismissed **Operational Alert** (such as an upcoming **Confirmed Reservation** with an incomplete **Guest Registry**, a failed **Condominium Clearance Sync**, or an un-onboarded **Channel Block**).
 _Avoid_: Warning Dot, Error Badge, Alert Pin
 
 **Financial Report**:
