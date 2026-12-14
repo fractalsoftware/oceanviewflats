@@ -1042,6 +1042,8 @@ final class ReservationController
         $monthParam = isset($filters['month']) ? (string) $filters['month'] : null;
         $propertyFilter = (string) ($filters['property_id'] ?? 'all');
         $isPrivileged = AdminRole::fromSession($session)->isPrivileged();
+        $showRates = $this->parseCalendarLayerToggle($filters['show_rates'] ?? null, true);
+        $showHolidays = $this->parseCalendarLayerToggle($filters['show_holidays'] ?? null, true);
 
         $calendar = $this->calendarQueryService->getMonthCalendar(
             month: $monthParam,
@@ -1054,7 +1056,32 @@ final class ReservationController
             'calendar' => $calendar,
             'filters' => $filters,
             'currentUser' => $this->buildCurrentUser($session),
+            'isPrivileged' => $isPrivileged,
+            'showRates' => $showRates,
+            'showHolidays' => $showHolidays,
         ]);
+    }
+
+    private function parseCalendarLayerToggle(mixed $rawValue, bool $default): bool
+    {
+        if ($rawValue === null || !is_scalar($rawValue)) {
+            return $default;
+        }
+
+        $normalized = strtolower(trim((string) $rawValue));
+        if ($normalized === '') {
+            return $default;
+        }
+
+        if (in_array($normalized, ['0', 'false', 'off', 'no'], true)) {
+            return false;
+        }
+
+        if (in_array($normalized, ['1', 'true', 'on', 'yes'], true)) {
+            return true;
+        }
+
+        return $default;
     }
 
     /**

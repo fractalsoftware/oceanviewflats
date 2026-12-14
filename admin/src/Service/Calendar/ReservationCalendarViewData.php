@@ -13,6 +13,7 @@ final class ReservationCalendarViewData
      * @param list<CalendarDayHeader> $days
      * @param list<CalendarPropertyTimeline> $properties
      * @param list<int> $availableYears
+     * @param list<CalendarParafiscalMilestone> $parafiscalMilestones Privileged-only FONTUR due-date milestones
      */
     public function __construct(
         public readonly string $month,
@@ -31,7 +32,8 @@ final class ReservationCalendarViewData
         public readonly string $propertyFilter,
         public readonly array $days,
         public readonly array $properties,
-        public readonly array $availableYears
+        public readonly array $availableYears,
+        public readonly array $parafiscalMilestones = []
     ) {
     }
 }

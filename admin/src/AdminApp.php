@@ -335,7 +335,10 @@ final class AdminApp
         /** @var ReservationCalendarQueryService $reservationCalendarQueryService */
         $reservationCalendarQueryService = $options['reservation_calendar_service']
             ?? new ReservationCalendarQueryService(
-                reservationRepository: $reservationRepository
+                reservationRepository: $reservationRepository,
+                rateRepository: $rateRepo,
+                ratesConfig: $ratesConfig,
+                financialReportEngine: $financialReportEngine
             );
 
         $reservationController = new ReservationController(

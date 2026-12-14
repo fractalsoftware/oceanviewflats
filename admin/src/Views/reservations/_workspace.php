@@ -20,6 +20,12 @@ if ($monthParam !== '') {
 if ($propertyFilter !== 'all') {
     $calendarSwitchParams['property_id'] = $propertyFilter;
 }
+if (isset($filters['show_rates']) && in_array(strtolower(trim((string) $filters['show_rates'])), ['0', 'false', 'off', 'no'], true)) {
+    $calendarSwitchParams['show_rates'] = '0';
+}
+if (isset($filters['show_holidays']) && in_array(strtolower(trim((string) $filters['show_holidays'])), ['0', 'false', 'off', 'no'], true)) {
+    $calendarSwitchParams['show_holidays'] = '0';
+}
 $calendarSwitchUrl = '/reservations?' . http_build_query($calendarSwitchParams);
 
 $listSwitchParams = ['view' => 'list'];
