@@ -29,100 +29,8 @@
 <div id="global-progress-bar" class="fixed top-0 left-0 w-full h-1 bg-indigo-600 z-50 pointer-events-none transition-all duration-300 ease-out opacity-0" style="width: 0%;" role="status" aria-live="polite" aria-label="Loading"></div>
 <div id="global-alert-container" class="fixed top-4 right-4 z-50 pointer-events-none space-y-2" role="alert" aria-live="assertive" data-msg-error="Network or server error occurred. Please try again." data-msg-dismiss="Dismiss alert"></div>
 
-<?php if (!empty($currentUser)): ?>
-<?php
-$currentUserName = trim((string) ($currentUser['name'] ?? ''));
-if ($currentUserName === '') {
-    $currentUserName = 'Admin';
-}
-$currentUserEmail = trim((string) ($currentUser['email'] ?? ''));
-$currentUserRole = \OceanViewFlats\Admin\Auth\AdminRole::tryFrom(strtolower(trim((string) ($currentUser['role'] ?? ''))))
-    ?? \OceanViewFlats\Admin\Auth\AdminRole::VIEWER;
-$currentUserInitials = \OceanViewFlats\Admin\Auth\AdminSessionUser::deriveInitials($currentUserName);
-$currentUserAvatarData = \OceanViewFlats\Admin\Views\AdminAvatarData::forUser($currentUser);
-$roleBadgeClasses = match ($currentUserRole) {
-    \OceanViewFlats\Admin\Auth\AdminRole::SUPERADMIN,
-    \OceanViewFlats\Admin\Auth\AdminRole::ADMIN => 'bg-indigo-50 text-indigo-700 border border-indigo-200',
-    \OceanViewFlats\Admin\Auth\AdminRole::MANAGER => 'bg-amber-50 text-amber-800 border border-amber-200',
-    \OceanViewFlats\Admin\Auth\AdminRole::VIEWER => 'bg-gray-100 text-gray-700 border border-gray-200',
-};
-$isPrivileged = $currentUserRole->isPrivileged();
-
-$rawCurrentRoute = (string) ($currentRoute ?? '');
-$normalizedCurrentRoute = $rawCurrentRoute !== ''
-    ? \OceanViewFlats\Admin\Http\Router::normalizePath($rawCurrentRoute)
-    : '';
-
-/** @var list<array{label: string, href: string, prefixes: list<string>, privileged: bool}> $navigationItems */
-$navigationItems = [
-    [
-        'label' => 'Dashboard',
-        'href' => '/',
-        'prefixes' => ['/', '/dashboard'],
-        'privileged' => false,
-    ],
-    [
-        'label' => 'Reservations',
-        'href' => '/reservations',
-        'prefixes' => ['/reservations'],
-        'privileged' => false,
-    ],
-    [
-        'label' => 'Rates',
-        'href' => '/rates',
-        'prefixes' => ['/rates'],
-        'privileged' => false,
-    ],
-    [
-        'label' => 'Calendar Blocks',
-        'href' => '/calendar-blocks',
-        'prefixes' => ['/calendar-blocks', '/calendar/blocks'],
-        'privileged' => false,
-    ],
-    [
-        'label' => 'Financial Report',
-        'href' => '/financial-report',
-        'prefixes' => ['/financial-report'],
-        'privileged' => true,
-    ],
-    [
-        'label' => 'Audit Logs',
-        'href' => '/audit-logs',
-        'prefixes' => ['/audit-logs'],
-        'privileged' => true,
-    ],
-];
-
-/** @var list<array{label: string, href: string, privileged: bool, active: bool}> $visibleNavigationItems */
-$visibleNavigationItems = [];
-foreach ($navigationItems as $navItem) {
-    if ($navItem['privileged'] && !$isPrivileged) {
-        continue;
-    }
-
-    $isActive = false;
-    if ($normalizedCurrentRoute !== '') {
-        foreach ($navItem['prefixes'] as $prefix) {
-            if ($prefix === '/') {
-                if ($normalizedCurrentRoute === '/') {
-                    $isActive = true;
-                    break;
-                }
-            } elseif ($normalizedCurrentRoute === $prefix || str_starts_with($normalizedCurrentRoute, $prefix . '/')) {
-                $isActive = true;
-                break;
-            }
-        }
-    }
-
-    $visibleNavigationItems[] = [
-        'label' => $navItem['label'],
-        'href' => $navItem['href'],
-        'privileged' => $navItem['privileged'],
-        'active' => $isActive,
-    ];
-}
-?>
+<?php if (!empty($currentUser) && is_array($currentUser)): ?>
+<?php $nav = \OceanViewFlats\Admin\Views\AdminNavigationPresenter::fromViewData($currentUser, (string) ($currentRoute ?? '')); ?>
 <header class="bg-white border-b border-gray-200 sticky top-0 z-30 shadow-sm">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div class="flex items-center justify-between gap-4 h-16">
@@ -135,7 +43,7 @@ foreach ($navigationItems as $navItem) {
                 </a>
                 <nav class="hidden lg:flex items-center space-x-1" aria-label="Primary navigation">
                     <?php $renderedPrivilegedDivider = false; ?>
-                    <?php foreach ($visibleNavigationItems as $navItem): ?>
+                    <?php foreach ($nav->navigationItems as $navItem): ?>
                         <?php if ($navItem['privileged'] && !$renderedPrivilegedDivider): ?>
                             <?php $renderedPrivilegedDivider = true; ?>
                             <span class="mx-1.5 h-5 w-px bg-gray-200 shrink-0" aria-hidden="true" data-nav-privileged-divider="true"></span>
@@ -153,15 +61,15 @@ foreach ($navigationItems as $navItem) {
                         aria-haspopup="menu"
                         aria-expanded="false"
                         aria-controls="admin-user-menu"
-                        aria-label="<?= htmlspecialchars('Admin User menu for ' . $currentUserName, ENT_QUOTES, 'UTF-8') ?>">
+                        aria-label="<?= htmlspecialchars('Admin User menu for ' . $nav->userName, ENT_QUOTES, 'UTF-8') ?>">
                     <span class="relative inline-flex shrink-0">
                         <span data-admin-avatar-slot="desktop-trigger"
-                              data-avatar-data="<?= htmlspecialchars($currentUserAvatarData, ENT_QUOTES, 'UTF-8') ?>"
+                              data-avatar-data="<?= htmlspecialchars($nav->userAvatarData, ENT_QUOTES, 'UTF-8') ?>"
                               class="inline-flex items-center justify-center h-8 w-8 rounded-full overflow-hidden bg-indigo-100 text-indigo-700 text-xs font-semibold border border-gray-200 select-none shrink-0"
-                              aria-hidden="true"><?= htmlspecialchars($currentUserInitials, ENT_QUOTES, 'UTF-8') ?></span>
+                              aria-hidden="true"><?= htmlspecialchars($nav->userInitials, ENT_QUOTES, 'UTF-8') ?></span>
                         <span class="absolute bottom-0 right-0 block h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white" aria-hidden="true" data-admin-presence-indicator="true"></span>
                     </span>
-                    <span class="hidden xl:inline-block max-w-36 truncate font-medium text-gray-800" data-admin-trigger-name="true"><?= htmlspecialchars($currentUserName, ENT_QUOTES, 'UTF-8') ?></span>
+                    <span class="hidden xl:inline-block max-w-36 truncate font-medium text-gray-800" data-admin-trigger-name="true"><?= htmlspecialchars($nav->userName, ENT_QUOTES, 'UTF-8') ?></span>
                     <svg id="admin-user-menu-chevron" class="h-4 w-4 text-gray-500 shrink-0 transition-transform duration-150" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
                     </svg>
@@ -172,16 +80,16 @@ foreach ($navigationItems as $navItem) {
                      class="hidden absolute right-0 top-full mt-2 w-64 origin-top-right rounded-lg bg-white shadow-lg ring-1 ring-black/5 border border-gray-200 py-1 z-40">
                     <div class="px-4 py-3 flex items-center gap-3">
                         <span data-admin-avatar-slot="desktop-menu"
-                              data-avatar-data="<?= htmlspecialchars($currentUserAvatarData, ENT_QUOTES, 'UTF-8') ?>"
+                              data-avatar-data="<?= htmlspecialchars($nav->userAvatarData, ENT_QUOTES, 'UTF-8') ?>"
                               class="inline-flex items-center justify-center h-10 w-10 rounded-full overflow-hidden bg-indigo-100 text-indigo-700 text-sm font-semibold border border-gray-200 select-none shrink-0"
-                              aria-hidden="true"><?= htmlspecialchars($currentUserInitials, ENT_QUOTES, 'UTF-8') ?></span>
+                              aria-hidden="true"><?= htmlspecialchars($nav->userInitials, ENT_QUOTES, 'UTF-8') ?></span>
                         <div class="min-w-0 flex-1">
-                            <p class="text-sm font-semibold text-gray-900 truncate" data-admin-user-name="true"><?= htmlspecialchars($currentUserName, ENT_QUOTES, 'UTF-8') ?></p>
-                            <?php if ($currentUserEmail !== ''): ?>
-                                <p class="text-xs text-gray-500 truncate mt-0.5" data-admin-user-email="true"><?= htmlspecialchars($currentUserEmail, ENT_QUOTES, 'UTF-8') ?></p>
+                            <p class="text-sm font-semibold text-gray-900 truncate" data-admin-user-name="true"><?= htmlspecialchars($nav->userName, ENT_QUOTES, 'UTF-8') ?></p>
+                            <?php if ($nav->userEmail !== ''): ?>
+                                <p class="text-xs text-gray-500 truncate mt-0.5" data-admin-user-email="true"><?= htmlspecialchars($nav->userEmail, ENT_QUOTES, 'UTF-8') ?></p>
                             <?php endif; ?>
                             <div class="mt-1.5">
-                                <span data-admin-role-badge="true" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium <?= $roleBadgeClasses ?>"><?= htmlspecialchars($currentUserRole->value, ENT_QUOTES, 'UTF-8') ?></span>
+                                <span data-admin-role-badge="true" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium <?= $nav->roleBadgeClasses ?>"><?= htmlspecialchars($nav->userRole->value, ENT_QUOTES, 'UTF-8') ?></span>
                             </div>
                         </div>
                     </div>
@@ -218,7 +126,7 @@ foreach ($navigationItems as $navItem) {
     </div>
     <div id="mobile-menu" class="hidden lg:hidden border-t border-gray-200 bg-white">
         <nav class="px-4 pt-2 pb-3 space-y-1" aria-label="Mobile navigation">
-            <?php foreach ($visibleNavigationItems as $navItem): ?>
+            <?php foreach ($nav->navigationItems as $navItem): ?>
                 <a href="<?= htmlspecialchars($navItem['href'], ENT_QUOTES, 'UTF-8') ?>"<?= $navItem['active'] ? ' aria-current="page"' : '' ?> class="block px-3 py-2 rounded-md text-base font-medium whitespace-nowrap <?= $navItem['active'] ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100' ?>">
                     <?= htmlspecialchars($navItem['label'], ENT_QUOTES, 'UTF-8') ?>
                 </a>
@@ -228,18 +136,18 @@ foreach ($navigationItems as $navItem) {
             <div class="flex items-center gap-3 min-w-0">
                 <span class="relative inline-flex shrink-0">
                     <span data-admin-avatar-slot="mobile-drawer"
-                          data-avatar-data="<?= htmlspecialchars($currentUserAvatarData, ENT_QUOTES, 'UTF-8') ?>"
+                          data-avatar-data="<?= htmlspecialchars($nav->userAvatarData, ENT_QUOTES, 'UTF-8') ?>"
                           class="inline-flex items-center justify-center h-8 w-8 rounded-full overflow-hidden bg-indigo-100 text-indigo-700 text-xs font-semibold border border-gray-200 select-none shrink-0"
-                          aria-hidden="true"><?= htmlspecialchars($currentUserInitials, ENT_QUOTES, 'UTF-8') ?></span>
+                          aria-hidden="true"><?= htmlspecialchars($nav->userInitials, ENT_QUOTES, 'UTF-8') ?></span>
                     <span class="absolute bottom-0 right-0 block h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white" aria-hidden="true" data-admin-presence-indicator="true"></span>
                 </span>
                 <div class="min-w-0">
                     <div class="flex items-center gap-2 flex-wrap">
-                        <span class="text-sm font-medium text-gray-900 truncate" data-admin-user-name="true"><?= htmlspecialchars($currentUserName, ENT_QUOTES, 'UTF-8') ?></span>
-                        <span data-admin-role-badge="true" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium <?= $roleBadgeClasses ?>"><?= htmlspecialchars($currentUserRole->value, ENT_QUOTES, 'UTF-8') ?></span>
+                        <span class="text-sm font-medium text-gray-900 truncate" data-admin-user-name="true"><?= htmlspecialchars($nav->userName, ENT_QUOTES, 'UTF-8') ?></span>
+                        <span data-admin-role-badge="true" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium <?= $nav->roleBadgeClasses ?>"><?= htmlspecialchars($nav->userRole->value, ENT_QUOTES, 'UTF-8') ?></span>
                     </div>
-                    <?php if ($currentUserEmail !== ''): ?>
-                        <p class="text-xs text-gray-500 truncate mt-0.5" data-admin-user-email="true"><?= htmlspecialchars($currentUserEmail, ENT_QUOTES, 'UTF-8') ?></p>
+                    <?php if ($nav->userEmail !== ''): ?>
+                        <p class="text-xs text-gray-500 truncate mt-0.5" data-admin-user-email="true"><?= htmlspecialchars($nav->userEmail, ENT_QUOTES, 'UTF-8') ?></p>
                     <?php endif; ?>
                 </div>
             </div>

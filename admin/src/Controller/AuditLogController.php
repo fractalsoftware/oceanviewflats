@@ -33,7 +33,7 @@ class AuditLogController
      */
     public function index(Request $request, array &$session): Response
     {
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
         if (!$this->isAuthorized($currentUser)) {
             return $this->forbiddenResponse($request, $currentUser, $session);
         }
@@ -79,7 +79,7 @@ class AuditLogController
      */
     public function show(Request $request, array &$session): Response
     {
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
         if (!$this->isAuthorized($currentUser)) {
             return $this->forbiddenResponse($request, $currentUser, $session);
         }
@@ -182,14 +182,5 @@ class AuditLogController
         ]);
 
         return Response::html($html, 403);
-    }
-
-    /**
-     * @param array<string, mixed> $session
-     * @return array{id: int|null, name: string, email: string, role: string}
-     */
-    private function buildCurrentUser(array $session): array
-    {
-        return AdminSessionUser::fromSession($session);
     }
 }

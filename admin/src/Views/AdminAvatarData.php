@@ -31,7 +31,56 @@ final class AdminAvatarData
      */
     public static function forUser(array $currentUser): string
     {
-        return self::fromSeed(self::resolveIdentitySeed($currentUser));
+        $email = is_string($currentUser['email'] ?? null) ? $currentUser['email'] : null;
+        $id = self::normalizePositiveId($currentUser['id'] ?? null);
+        $name = is_string($currentUser['name'] ?? null) ? $currentUser['name'] : null;
+
+        return self::forIdentity($email, $id, $name);
+    }
+
+    /**
+     * Derives a deterministic avatarData code from pre-extracted Admin User identity fields
+     * without re-parsing an associative array.
+     */
+    public static function forIdentity(?string $email, ?int $id, ?string $name): string
+    {
+        if ($email !== null) {
+            $normalizedEmail = strtolower(trim($email));
+            if ($normalizedEmail !== '') {
+                return self::fromSeed('email:' . $normalizedEmail);
+            }
+        }
+
+        if ($id !== null && $id > 0) {
+            return self::fromSeed('id:' . $id);
+        }
+
+        if ($name !== null) {
+            $normalizedName = mb_strtolower(trim($name), 'UTF-8');
+            if ($normalizedName !== '') {
+                return self::fromSeed('name:' . $normalizedName);
+            }
+        }
+
+        return self::fromSeed('admin');
+    }
+
+    /**
+     * Normalizes a raw Admin User identifier into a positive integer or null.
+     */
+    public static function normalizePositiveId(mixed $rawId): ?int
+    {
+        if (is_int($rawId)) {
+            return $rawId > 0 ? $rawId : null;
+        }
+        if (is_string($rawId)) {
+            $trimmedId = trim($rawId);
+            if ($trimmedId !== '' && ctype_digit($trimmedId) && (int) $trimmedId > 0) {
+                return (int) $trimmedId;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -62,40 +111,5 @@ final class AdminAvatarData
         }
 
         return implode('-', $segments);
-    }
-
-    /**
-     * @param array<string, mixed> $currentUser
-     */
-    private static function resolveIdentitySeed(array $currentUser): string
-    {
-        $rawEmail = $currentUser['email'] ?? null;
-        if (is_string($rawEmail)) {
-            $normalizedEmail = strtolower(trim($rawEmail));
-            if ($normalizedEmail !== '') {
-                return 'email:' . $normalizedEmail;
-            }
-        }
-
-        $rawId = $currentUser['id'] ?? null;
-        if (is_int($rawId) && $rawId > 0) {
-            return 'id:' . $rawId;
-        }
-        if (is_string($rawId)) {
-            $trimmedId = trim($rawId);
-            if ($trimmedId !== '' && ctype_digit($trimmedId) && (int) $trimmedId > 0) {
-                return 'id:' . (int) $trimmedId;
-            }
-        }
-
-        $rawName = $currentUser['name'] ?? null;
-        if (is_string($rawName)) {
-            $normalizedName = mb_strtolower(trim($rawName), 'UTF-8');
-            if ($normalizedName !== '') {
-                return 'name:' . $normalizedName;
-            }
-        }
-
-        return 'admin';
     }
 }

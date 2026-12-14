@@ -67,7 +67,7 @@ final class CalendarBlockController
             'headerActionsHtml' => $headerActionsHtml,
             'viewContainerHtml' => $viewContainerHtml,
             'csrfToken' => $csrfToken,
-            'currentUser' => $this->buildCurrentUser($session),
+            'currentUser' => AdminSessionUser::fromSession($session),
             'currentRoute' => Router::normalizePath($request->getUri()),
             'channelSyncPanel' => $panelData,
         ]);
@@ -388,14 +388,5 @@ final class CalendarBlockController
     {
         $cleaned = trim($raw);
         return in_array($cleaned, ['upcoming', 'past', 'all'], true) ? $cleaned : 'upcoming';
-    }
-
-    /**
-     * @param array<string, mixed> $session
-     * @return array{id: int|null, name: string, email: string, role: string}
-     */
-    private function buildCurrentUser(array $session): array
-    {
-        return AdminSessionUser::fromSession($session);
     }
 }

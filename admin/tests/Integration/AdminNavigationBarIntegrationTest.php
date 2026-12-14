@@ -11,6 +11,7 @@ use DOMXPath;
 use OceanViewFlats\Admin\AdminApp;
 use OceanViewFlats\Admin\Http\Request;
 use OceanViewFlats\Admin\Tests\Support\AdminDatabaseTestHelper;
+use OceanViewFlats\Domain\Finance\FinanceLedgerEngineInterface;
 use OceanViewFlats\Domain\Reservation\Dashboard\DashboardHubViewData;
 use OceanViewFlats\Domain\Reservation\Dashboard\DashboardQueryServiceInterface;
 use OceanViewFlats\Domain\Reservation\Dashboard\DayDetailViewData;
@@ -44,7 +45,7 @@ final class AdminNavigationBarIntegrationTest extends TestCase
 
     public function testResponsiveBreakpointNonWrappingAndSharedDesktopMobileNavStructure(): void
     {
-        $session = $this->createSession('admin', 'operator@oceanviewflats.com');
+        $session = $this->createSession('admin', 'admin.user@oceanviewflats.com');
         $response = $this->app->handle(new Request('GET', '/'), $session);
 
         $this->assertSame(200, $response->getStatusCode());
@@ -423,7 +424,7 @@ final class AdminNavigationBarIntegrationTest extends TestCase
 
     public function testDropdownSignOutFormExecutesCsrfProtectedLogoutAndRejectsMissingToken(): void
     {
-        $session = $this->createSession('admin', 'operator@oceanviewflats.com');
+        $session = $this->createSession('admin', 'admin.user@oceanviewflats.com');
         $getResponse = $this->app->handle(new Request('GET', '/'), $session);
         $this->assertSame(200, $getResponse->getStatusCode());
 
@@ -567,7 +568,52 @@ final class AdminNavigationBarIntegrationTest extends TestCase
 
         $this->assertSame($expectedStatus, $response->getStatusCode(), "Unexpected status for GET {$uri} as {$role}.");
 
-        $xpath = $this->createXPath($response->getBody());
+        $this->assertSingleActiveNavigationLink($response->getBody(), $expectedActiveHref, $expectedActiveLabel, $uri);
+    }
+
+    public function testNestedFinancialReportSubRouteHighlightsFinancialReportInDesktopAndMobileNav(): void
+    {
+        $failingLedgerEngine = $this->createStub(FinanceLedgerEngineInterface::class);
+        $failingLedgerEngine->method('findExpense')
+            ->willThrowException(new RuntimeException('Simulated finance ledger error for nested sub-route layout verification'));
+
+        $failingApp = AdminApp::createDefault($this->pdo, [
+            'finance_ledger_engine' => $failingLedgerEngine,
+        ]);
+
+        // 1. Privileged Admin User on registered nested `/financial-report/expenses/{id}/edit` route
+        $adminSession = $this->createSession('admin', 'nav@oceanviewflats.com');
+        $nestedUri = '/financial-report/expenses/1/edit';
+        $adminResponse = $failingApp->handle(new Request('GET', $nestedUri), $adminSession);
+
+        $this->assertSame(500, $adminResponse->getStatusCode());
+        $this->assertSingleActiveNavigationLink(
+            $adminResponse->getBody(),
+            '/financial-report',
+            'Financial Report',
+            $nestedUri
+        );
+
+        // 2. Non-privileged viewer hitting nested `/financial-report/expenses/new` gets RBAC 403 without leaking or falsely highlighting any link
+        $viewerSession = $this->createSession('viewer', 'viewer@oceanviewflats.com');
+        $viewerResponse = $this->app->handle(new Request('GET', '/financial-report/expenses/new'), $viewerSession);
+
+        $this->assertSame(403, $viewerResponse->getStatusCode());
+        $viewerXPath = $this->createXPath($viewerResponse->getBody());
+        foreach (['Primary navigation', 'Mobile navigation'] as $navAriaLabel) {
+            $activeNodes = $viewerXPath->query("//header//nav[@aria-label=\"{$navAriaLabel}\"]//a[@aria-current=\"page\"]");
+            $this->assertNotFalse($activeNodes);
+            $this->assertSame(0, $activeNodes->length, "{$navAriaLabel} must not falsely highlight any link for viewer on /financial-report/expenses/new.");
+        }
+    }
+
+    private function assertSingleActiveNavigationLink(
+        string $html,
+        string $expectedActiveHref,
+        string $expectedActiveLabel,
+        string $uri
+    ): void {
+        $xpath = $this->createXPath($html);
 
         foreach (['Primary navigation', 'Mobile navigation'] as $navAriaLabel) {
             $links = $this->extractNavLinks($xpath, "//header//nav[@aria-label=\"{$navAriaLabel}\"]//a");
@@ -846,7 +892,7 @@ final class AdminNavigationBarIntegrationTest extends TestCase
         // 2. Missing email falls back to numeric Admin User ID
         $sessionId11 = [
             'admin_user_id' => 11,
-            'admin_user_name' => 'Operator One',
+            'admin_user_name' => 'Sofia Mendoza',
             'admin_user_role' => 'manager',
             'csrf_token' => 'csrf_id_11',
         ];
@@ -854,7 +900,7 @@ final class AdminNavigationBarIntegrationTest extends TestCase
 
         $sessionId12 = [
             'admin_user_id' => 12,
-            'admin_user_name' => 'Operator One',
+            'admin_user_name' => 'Sofia Mendoza',
             'admin_user_role' => 'manager',
             'csrf_token' => 'csrf_id_12',
         ];

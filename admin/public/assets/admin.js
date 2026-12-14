@@ -823,6 +823,24 @@
 				setUserMenuOpen(false);
 			}
 		});
+
+		if (typeof window.matchMedia === "function") {
+			const desktopBreakpoint = window.matchMedia("(min-width: 1024px)");
+			const dismissMenusOnBreakpointChange = () => {
+				if (isUserMenuOpen()) {
+					setUserMenuOpen(false);
+				}
+				if (isMobileMenuOpen()) {
+					setMobileMenuOpen(false);
+				}
+			};
+			if (typeof desktopBreakpoint?.addEventListener === "function") {
+				desktopBreakpoint.addEventListener(
+					"change",
+					dismissMenusOnBreakpointChange,
+				);
+			}
+		}
 	})();
 
 	// =========================================================================

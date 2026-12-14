@@ -422,7 +422,7 @@ final class ReservationController
             return $this->renderCreateError($request, 'Total price cannot be negative.');
         }
 
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
         $primaryGuest = new PrimaryGuest(
             name: $guestName,
             email: $guestEmail,
@@ -611,7 +611,7 @@ final class ReservationController
         }
 
         $registry = $this->search->findGuestRegistry($uid);
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
 
         $outcome = $this->updateService->updateReservation(
             reservation: $reservation,
@@ -661,7 +661,7 @@ final class ReservationController
             return Response::html('<div class="p-4 text-xs text-rose-600 font-semibold">Reservation not found</div>', 404);
         }
 
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
         $adminContext = new AdminContext(
             adminUserId: $currentUser['id'],
             ipAddress: $request->getClientIp(),
@@ -685,7 +685,7 @@ final class ReservationController
     public function retryClearance(Request $request, array &$session): Response
     {
         // 1. Session authorization check
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
         if ($currentUser['id'] === null) {
             if ($request->isHtmx()) {
                 return Response::html('<div class="p-4 text-xs text-rose-600 font-semibold">Unauthorized: Administrative session required.</div>', 401);
@@ -767,7 +767,7 @@ final class ReservationController
         $body = $request->getAllPost();
         $rawCode = (string) ($body['door_code'] ?? '');
 
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
         $adminContext = new AdminContext(
             adminUserId: $currentUser['id'],
             ipAddress: $request->getClientIp(),
@@ -792,7 +792,7 @@ final class ReservationController
     public function regenerateDoorCode(Request $request, array &$session): Response
     {
         $uid = (string) ($request->getAttribute('uid') ?? '');
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
         $adminContext = new AdminContext(
             adminUserId: $currentUser['id'],
             ipAddress: $request->getClientIp(),
@@ -819,7 +819,7 @@ final class ReservationController
     public function redactPii(Request $request, array &$session): Response
     {
         // 1. Session authentication & role authorization check (admin / superadmin only)
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
         if ($currentUser['id'] === null) {
             if ($request->isHtmx()) {
                 return Response::html('<div class="p-4 text-xs text-rose-600 font-semibold">Unauthorized: Administrative session required.</div>', 401);
@@ -1007,7 +1007,7 @@ final class ReservationController
             data: [
                 'title' => $title,
                 'currentRoute' => $currentRoute,
-                'currentUser' => $this->buildCurrentUser($session),
+                'currentUser' => AdminSessionUser::fromSession($session),
                 'csrfToken' => (string) ($session['csrf_token'] ?? ''),
                 'tableHtml' => $tableHtml,
                 'drawerHtml' => $drawerHtml,
@@ -1120,7 +1120,7 @@ final class ReservationController
             $refundInstruction = RefundInstruction::none();
         }
 
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
         $adminUserId = $currentUser['id'];
         $actor = $adminUserId !== null
             ? ActorContext::admin($adminUserId, $request->getClientIp(), (string) $request->getHeader('User-Agent', ''))
@@ -1336,7 +1336,7 @@ final class ReservationController
             $targetRefundedAmount = (float) $rawStr;
         }
 
-        $currentUser = $this->buildCurrentUser($session);
+        $currentUser = AdminSessionUser::fromSession($session);
         $adminUserId = $currentUser['id'];
         $actor = $adminUserId !== null
             ? ActorContext::admin($adminUserId, $request->getClientIp(), (string) $request->getHeader('User-Agent', ''))
@@ -1655,15 +1655,6 @@ final class ReservationController
     private function parseCheckbox(mixed $val): bool
     {
         return $val !== null && in_array((string) $val, ['1', 'true', 'on'], true);
-    }
-
-    /**
-     * @param array<string, mixed> $session
-     * @return array{id: int|null, name: string, email: string, role: string}
-     */
-    private function buildCurrentUser(array $session): array
-    {
-        return AdminSessionUser::fromSession($session);
     }
 
     private function buildFallbackLifecycleEngine(): ReservationLifecycleEngineInterface
