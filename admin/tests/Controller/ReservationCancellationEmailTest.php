@@ -188,7 +188,7 @@ final class ReservationCancellationEmailTest extends TestCase
             }
         }
         $this->assertNotNull($emailLog);
-        $this->assertSame('sofia@example.com', $emailLog['recipient']);
+        $this->assertSame('s****@example.com', $emailLog['recipient']);
         $this->assertEquals(1500000.0, (float) $emailLog['refund_amount']);
         $this->assertEquals(0.0, (float) $emailLog['policy_retention']);
     }
@@ -262,6 +262,7 @@ final class ReservationCancellationEmailTest extends TestCase
             }
         }
         $this->assertNotNull($failureLog);
+        $this->assertSame('s****@example.com', $failureLog['recipient']);
         $this->assertStringContainsString('Email sender returned false', $failureLog['error']);
     }
 
@@ -312,6 +313,7 @@ final class ReservationCancellationEmailTest extends TestCase
 
         $this->assertNotEmpty($log);
         $payload = json_decode((string) $log['payload_after'], true);
+        $this->assertSame('s****@example.com', $payload['recipient']);
         $this->assertStringContainsString('Template rendering malfunction', $payload['error']);
     }
 

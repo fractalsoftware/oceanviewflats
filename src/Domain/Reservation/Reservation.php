@@ -399,6 +399,58 @@ final class Reservation
     }
 
     /**
+     * Identifies if this reservation is a non-commercial owner personal stay.
+     */
+    public function isOwnerStay(): bool
+    {
+        return strtolower(trim($this->source)) === 'owner_stay';
+    }
+
+    /**
+     * Evaluates whether a payment status and refunded amount represent a financially settled stay.
+     * Matches the authoritative FinancialReportEngine settlement criteria.
+     */
+    public static function isPaymentStatusSettled(?string $paymentStatus, float $refundedAmount = 0.0): bool
+    {
+        $normalized = strtolower(trim((string) ($paymentStatus ?? '')));
+
+        return in_array($normalized, ['approved', 'partially_refunded', 'refunded'], true)
+            || $refundedAmount > 0.0;
+    }
+
+    /**
+     * Identifies whether this reservation has settled payment or recorded refunds.
+     */
+    public function isFinanciallySettled(): bool
+    {
+        return self::isPaymentStatusSettled($this->paymentStatus, $this->refundedAmount);
+    }
+
+    /**
+     * Calculates recognized Policy Retention in Settlement Currency (COP).
+     * Returns 0.0 whenever the reservation is voided or financially unsettled.
+     */
+    public static function calculatePolicyRetention(
+        float $totalPrice,
+        float $refundedAmount,
+        ?string $paymentStatus
+    ): float {
+        if (!self::isPaymentStatusSettled($paymentStatus, $refundedAmount)) {
+            return 0.0;
+        }
+
+        return max(0.0, round(max(0.0, $totalPrice) - max(0.0, $refundedAmount), 2));
+    }
+
+    /**
+     * Computes the recognized Policy Retention for this reservation in Settlement Currency (COP).
+     */
+    public function computePolicyRetention(): float
+    {
+        return self::calculatePolicyRetention($this->totalPrice, $this->refundedAmount, $this->paymentStatus);
+    }
+
+    /**
      * Determines whether the reservation contains an external or placeholder email address
      * eligible for enrichment upon verified Guest Registry submission.
      */

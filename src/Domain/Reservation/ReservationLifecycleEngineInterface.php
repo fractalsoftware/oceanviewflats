@@ -74,6 +74,17 @@ interface ReservationLifecycleEngineInterface
     public function cancel(string $reservationUid, CancellationRequest $request): CancellationResult;
 
     /**
+     * Side-effect-free dry-run evaluating Cancellation Settlement Adjustment eligibility,
+     * current Policy Retention, verified Mercado Pago refund floor, valid partial-refund bounds,
+     * and Cancellation Notice deliverability (ADR 0011).
+     *
+     * @throws ReservationNotFoundException If reservation does not exist.
+     */
+    public function previewCancellationSettlementAdjustment(
+        string $reservationUid
+    ): CancellationSettlementAdjustmentPreview;
+
+    /**
      * Reconciles the financial settlement of an existing Cancelled Reservation
      * (full/partial refund, Policy Retention, or unpaid void) without altering
      * terminal stay status, calendar dates, or Access Credentials (ADR 0011).

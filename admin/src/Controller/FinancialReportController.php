@@ -817,7 +817,7 @@ final class FinancialReportController
                 'slice' => $currentSlice,
                 'filters' => $resolvedFilters,
                 'activeQueryParams' => $activeQueryParams,
-                'currentUserRole' => AdminRole::fromSession($session)->value,
+                'canAdjustSettlement' => AdminRole::fromSession($session)->isPrivileged(),
                 'unpricedAirbnbBannerHtml' => $unpricedAirbnbBannerHtml,
                 'channelNoticeBannerHtml' => $channelNoticeBannerHtml,
             ]),

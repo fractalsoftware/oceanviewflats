@@ -26,7 +26,13 @@ $inputReason = (string) ($oldInput['reason'] ?? '');
 $sendCancellationEmail = !empty($oldInput)
     ? !empty($oldInput['send_cancellation_email'])
     : true;
-$noRefundRetentionCop = max(0.0, round($totalPrice - $refundedAmount, 2));
+$paymentStatusRaw = isset($reservation['payment_status']) ? (string) $reservation['payment_status'] : null;
+$isFinanciallySettled = $preview !== null
+    ? $preview->isFinanciallySettled
+    : \OceanViewFlats\Domain\Reservation\Reservation::isPaymentStatusSettled($paymentStatusRaw, $refundedAmount);
+$noRefundRetentionCop = $preview !== null
+    ? $preview->noRefundPolicyRetentionCop
+    : \OceanViewFlats\Domain\Reservation\Reservation::calculatePolicyRetention($totalPrice, $refundedAmount, $paymentStatusRaw);
 $clampedInitialPartial = max(0.0, min($refundableBalance, $inputRefundAmount));
 $initialPartialRefunded = round($refundedAmount + $clampedInitialPartial, 2);
 $initialPartialRetention = max(0.0, round($totalPrice - $initialPartialRefunded, 2));
@@ -251,12 +257,21 @@ $isVoidSelected = $selectedRefundType === 'void' && !$isOnlinePayment;
                                    data-action="cancel-refund-type"
                                    class="mt-0.5 text-rose-600 focus:ring-rose-500 h-4 w-4 border-gray-300">
                             <div class="ml-3">
-                                <span class="block font-semibold text-gray-900">
-                                    No Refund (Policy Retention) &mdash; <span class="text-amber-700">$<?= number_format($noRefundRetentionCop, 0, '.', ',') ?> COP Gross Revenue</span>
-                                </span>
-                                <span class="block text-gray-500 text-[11px]">
-                                    Cancel reservation dates and recognize <strong class="text-amber-700">$<?= number_format($noRefundRetentionCop, 0, '.', ',') ?> COP</strong> as Policy Retention inside Gross Revenue on the Financial Report.
-                                </span>
+                                <?php if ($isFinanciallySettled): ?>
+                                    <span class="block font-semibold text-gray-900">
+                                        No Refund (Policy Retention) &mdash; <span class="text-amber-700">$<?= number_format($noRefundRetentionCop, 0, '.', ',') ?> COP Gross Revenue</span>
+                                    </span>
+                                    <span class="block text-gray-500 text-[11px]">
+                                        Cancel reservation dates and recognize <strong class="text-amber-700">$<?= number_format($noRefundRetentionCop, 0, '.', ',') ?> COP</strong> as Policy Retention inside Gross Revenue on the Financial Report.
+                                    </span>
+                                <?php else: ?>
+                                    <span class="block font-semibold text-gray-900">
+                                        No Refund (Policy Retention) &mdash; <span class="text-gray-600">$0 COP Gross Revenue</span>
+                                    </span>
+                                    <span class="block text-gray-500 text-[11px]">
+                                        No payment has been collected yet (unsettled status). Cancelling releases dates with <strong class="text-gray-700">$0 COP</strong> Policy Retention on the Financial Report.
+                                    </span>
+                                <?php endif; ?>
                             </div>
                         </label>
 
@@ -275,7 +290,7 @@ $isVoidSelected = $selectedRefundType === 'void' && !$isOnlinePayment;
                                         No Payment Collected / Void ($0 Retained)
                                     </span>
                                     <span class="block text-gray-500 text-[11px]">
-                                        Cancel dates with $0 Policy Retention and $0 Refunded (e.g. unpaid manual booking or Airbnb-cancelled stay with $0 payout). Preserves historical quote and sets payment status to voided.
+                                        Cancel dates with $0 Policy Retention and $0 Refunded (e.g. unpaid Manual Reservation or Airbnb-cancelled stay with $0 payout). Preserves historical Quote and sets payment status to voided.
                                     </span>
                                 </div>
                             </label>

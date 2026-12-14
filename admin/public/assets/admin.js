@@ -878,6 +878,35 @@
 		return `$${copWholeFormatter.format(rounded)} COP`;
 	}
 
+	function syncVoidEmailCheckboxState(emailCheckbox, voidEmailHint, isVoid) {
+		if (emailCheckbox) {
+			const permanentlyDisabled =
+				emailCheckbox.getAttribute("data-permanently-disabled") === "1";
+			if (!permanentlyDisabled) {
+				if (isVoid) {
+					if (!emailCheckbox.hasAttribute("data-prev-checked")) {
+						emailCheckbox.setAttribute(
+							"data-prev-checked",
+							emailCheckbox.checked ? "1" : "0",
+						);
+					}
+					emailCheckbox.checked = false;
+					emailCheckbox.disabled = true;
+				} else {
+					emailCheckbox.disabled = false;
+					if (emailCheckbox.hasAttribute("data-prev-checked")) {
+						emailCheckbox.checked =
+							emailCheckbox.getAttribute("data-prev-checked") === "1";
+						emailCheckbox.removeAttribute("data-prev-checked");
+					}
+				}
+			}
+		}
+		if (voidEmailHint) {
+			voidEmailHint.classList.toggle("hidden", !isVoid);
+		}
+	}
+
 	function updateCancelPartialPreview(inputEl) {
 		if (!inputEl) return;
 		const totalPrice =
@@ -1003,35 +1032,11 @@
 		}
 
 		// Opt-in guest Cancellation Notice suppression for void mode
-		const emailCheckbox = form.querySelector("#adjust-send-cancellation-email");
-		const voidEmailHint = form.querySelector("#adjust-void-email-hint");
-		const isVoid = selectedMode === "void";
-		if (emailCheckbox) {
-			const permanentlyDisabled =
-				emailCheckbox.getAttribute("data-permanently-disabled") === "1";
-			if (!permanentlyDisabled) {
-				if (isVoid) {
-					if (!emailCheckbox.hasAttribute("data-prev-checked")) {
-						emailCheckbox.setAttribute(
-							"data-prev-checked",
-							emailCheckbox.checked ? "1" : "0",
-						);
-					}
-					emailCheckbox.checked = false;
-					emailCheckbox.disabled = true;
-				} else {
-					emailCheckbox.disabled = false;
-					if (emailCheckbox.hasAttribute("data-prev-checked")) {
-						emailCheckbox.checked =
-							emailCheckbox.getAttribute("data-prev-checked") === "1";
-						emailCheckbox.removeAttribute("data-prev-checked");
-					}
-				}
-			}
-		}
-		if (voidEmailHint) {
-			voidEmailHint.classList.toggle("hidden", !isVoid);
-		}
+		syncVoidEmailCheckboxState(
+			form.querySelector("#adjust-send-cancellation-email"),
+			form.querySelector("#adjust-void-email-hint"),
+			selectedMode === "void",
+		);
 	}
 
 	// Capture-phase change listener ensures dependent inputs (date ranges, period
@@ -1079,32 +1084,11 @@
 						updateCancelPartialPreview(partialInput);
 					}
 				}
-				const emailCheckbox = document.getElementById(
-					"send_cancellation_email",
+				syncVoidEmailCheckboxState(
+					document.getElementById("send_cancellation_email"),
+					document.getElementById("cancel-void-email-hint"),
+					isVoid,
 				);
-				const voidEmailHint = document.getElementById("cancel-void-email-hint");
-				if (emailCheckbox) {
-					if (isVoid) {
-						if (!emailCheckbox.hasAttribute("data-prev-checked")) {
-							emailCheckbox.setAttribute(
-								"data-prev-checked",
-								emailCheckbox.checked ? "1" : "0",
-							);
-						}
-						emailCheckbox.checked = false;
-						emailCheckbox.disabled = true;
-					} else {
-						emailCheckbox.disabled = false;
-						if (emailCheckbox.hasAttribute("data-prev-checked")) {
-							emailCheckbox.checked =
-								emailCheckbox.getAttribute("data-prev-checked") === "1";
-							emailCheckbox.removeAttribute("data-prev-checked");
-						}
-					}
-				}
-				if (voidEmailHint) {
-					voidEmailHint.classList.toggle("hidden", !isVoid);
-				}
 			} else if (action === "adjust-settlement-mode") {
 				const partialContainer = document.getElementById(
 					"adjust-partial-amount-container",

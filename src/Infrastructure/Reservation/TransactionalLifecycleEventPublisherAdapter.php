@@ -21,6 +21,7 @@ use OceanViewFlats\Domain\Reservation\Event\ReservationConfirmedEvent;
 use OceanViewFlats\Domain\Reservation\Port\AuditPort;
 use OceanViewFlats\Domain\Reservation\Port\LifecycleEventPublisherPort;
 use OceanViewFlats\Domain\Reservation\Reservation;
+use OceanViewFlats\Domain\Security\PiiMasker;
 use OceanViewFlats\Domain\Support\PathResolver;
 
 /**
@@ -151,6 +152,8 @@ final class TransactionalLifecycleEventPublisherAdapter implements LifecycleEven
                 return;
             }
 
+            $maskedRecipient = PiiMasker::maskEmail($reservation->guestEmail);
+
             try {
                 $subject = $this->cancellationRenderer->renderGuestSubject($reservation);
                 $htmlBody = $this->cancellationRenderer->renderGuestCancellationHtml(
@@ -167,7 +170,7 @@ final class TransactionalLifecycleEventPublisherAdapter implements LifecycleEven
                         entityId: $reservation->reservationUid,
                         payloadBefore: null,
                         payloadAfter: [
-                            'recipient' => $reservation->guestEmail,
+                            'recipient' => $maskedRecipient,
                             'refund_amount' => $refundAmount,
                             'policy_retention' => $policyRetention,
                             'trigger' => $trigger,
@@ -181,7 +184,7 @@ final class TransactionalLifecycleEventPublisherAdapter implements LifecycleEven
                         entityId: $reservation->reservationUid,
                         payloadBefore: null,
                         payloadAfter: [
-                            'recipient' => $reservation->guestEmail,
+                            'recipient' => $maskedRecipient,
                             'error' => 'Email sender returned false',
                             'trigger' => $trigger,
                         ],
@@ -195,7 +198,7 @@ final class TransactionalLifecycleEventPublisherAdapter implements LifecycleEven
                     entityId: $reservation->reservationUid,
                     payloadBefore: null,
                     payloadAfter: [
-                        'recipient' => $reservation->guestEmail,
+                        'recipient' => $maskedRecipient,
                         'error' => $e->getMessage(),
                         'trigger' => $trigger,
                     ],

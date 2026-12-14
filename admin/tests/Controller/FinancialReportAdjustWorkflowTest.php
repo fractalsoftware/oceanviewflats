@@ -414,7 +414,7 @@ final class FinancialReportAdjustWorkflowTest extends TestCase
                 'slice' => $slice,
                 'filters' => ['tab' => 'reservations'],
                 'activeQueryParams' => ['tab' => 'reservations'],
-                'currentUserRole' => $nonPrivilegedRole,
+                'canAdjustSettlement' => \OceanViewFlats\Admin\Auth\AdminRole::from($nonPrivilegedRole)->isPrivileged(),
                 'unpricedAirbnbBannerHtml' => '',
                 'channelNoticeBannerHtml' => '',
             ]);

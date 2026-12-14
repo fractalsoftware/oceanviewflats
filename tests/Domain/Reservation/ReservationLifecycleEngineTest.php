@@ -9,8 +9,11 @@ use DateTimeZone;
 use InvalidArgumentException;
 use OceanViewFlats\Domain\Payment\BookingPaymentRequest;
 use OceanViewFlats\Domain\Payment\InMemoryPaymentGateway;
+use OceanViewFlats\Domain\Payment\PaymentDetails;
 use OceanViewFlats\Domain\Payment\PaymentGatewayException;
+use OceanViewFlats\Domain\Payment\PaymentGatewayInterface;
 use OceanViewFlats\Domain\Payment\PaymentGatewayResult;
+use OceanViewFlats\Domain\Payment\PaymentIntent;
 use OceanViewFlats\Domain\Quote\QuoteEngine;
 use OceanViewFlats\Domain\Reservation\ActorContext;
 use OceanViewFlats\Domain\Reservation\CancellationRequest;
@@ -25,8 +28,10 @@ use OceanViewFlats\Domain\Reservation\InMemoryChannelBlockSource;
 use OceanViewFlats\Domain\Reservation\InMemoryMaintenanceBlockSource;
 use OceanViewFlats\Domain\Reservation\InMemoryReservationRepository;
 use OceanViewFlats\Domain\Reservation\InvalidReservationStateException;
+use OceanViewFlats\Domain\Reservation\Port\ReservationPersistencePort;
 use OceanViewFlats\Domain\Reservation\PrimaryGuest;
 use OceanViewFlats\Domain\Reservation\RefundInstruction;
+use OceanViewFlats\Domain\Reservation\RefundReceipt;
 use OceanViewFlats\Domain\Reservation\Reservation;
 use OceanViewFlats\Domain\Reservation\ReservationConflictException;
 use OceanViewFlats\Domain\Reservation\ReservationDraft;
@@ -623,6 +628,7 @@ final class ReservationLifecycleEngineTest extends TestCase
             checkOut: $checkOut,
             totalPrice: 1500000.0,
             status: ReservationStatus::CONFIRMED,
+            paymentStatus: 'approved',
             notes: 'Existing special request'
         );
         $this->persistenceAdapter->save($reservation);
@@ -655,6 +661,48 @@ final class ReservationLifecycleEngineTest extends TestCase
         $this->assertCount(1, $records);
         $this->assertSame('reservation_cancelled', $records[0]['action']);
         $this->assertSame('ovf_cancel_norefund', $records[0]['entityId']);
+    }
+
+    public function testCancelUnsettledPendingPaymentReportsZeroPolicyRetention(): void
+    {
+        [$checkIn, $checkOut] = RelativeStayDates::future(46, 4);
+        $pending = Reservation::create(
+            reservationUid: 'ovf_cancel_unsettled_pending',
+            propertyId: '1606',
+            guestName: 'Unpaid Hold Guest',
+            guestEmail: 'unpaid@example.com',
+            guestPhone: '',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
+            totalPrice: 1500000.0,
+            status: ReservationStatus::PENDING_PAYMENT,
+            paymentStatus: 'pending'
+        );
+        $this->persistenceAdapter->save($pending);
+
+        $preview = $this->engine->previewCancellation('ovf_cancel_unsettled_pending');
+        $this->assertFalse($preview->isFinanciallySettled);
+        $this->assertSame(0.0, $preview->noRefundPolicyRetentionCop);
+
+        $result = $this->engine->cancel(
+            'ovf_cancel_unsettled_pending',
+            CancellationRequest::create(
+                reason: 'Guest abandoned pending payment hold',
+                refundInstruction: RefundInstruction::none(),
+                actor: ActorContext::admin(1, '127.0.0.1')
+            )
+        );
+
+        $this->assertSame(ReservationStatus::CANCELLED, $result->reservation->status);
+        $this->assertSame('pending', $result->reservation->paymentStatus);
+        $this->assertSame(0.0, $result->refundAmountCop);
+        $this->assertSame(0.0, $result->policyRetentionCop);
+
+        $records = $this->auditAdapter->getRecords();
+        $this->assertCount(1, $records);
+        $this->assertSame('reservation_cancelled', $records[0]['action']);
+        $this->assertIsArray($records[0]['payloadAfter']);
+        $this->assertSame(0.0, $records[0]['payloadAfter']['policy_retention']);
     }
 
     public function testCancelWithFullRefundOnlinePaymentPreTransaction(): void
@@ -2060,7 +2108,7 @@ final class ReservationLifecycleEngineTest extends TestCase
         // Voiding erroneous approved status on $0 stay is permitted
         $voidResult = $this->engine->adjustCancellationSettlement(
             'res-zero-approved',
-            CancellationSettlementAdjustmentRequest::void('Clear erroneous approved status on $0 booking')
+            CancellationSettlementAdjustmentRequest::void('Clear erroneous approved status on $0 Reservation')
         );
         $this->assertSame('voided', $voidResult->reservation->paymentStatus);
         $this->assertEmpty($this->persistenceAdapter->getRefunds());
@@ -2420,19 +2468,38 @@ final class ReservationLifecycleEngineTest extends TestCase
             'source' => 'admin_pms',
         ]);
 
-        // Reject live gateway dispatch when delta <= 0 (no gateway call should be made)
+        // Reject live gateway dispatch on a real non-no-op downward adjustment (current refunded 400k, verified floor 0, target 200k -> delta -200k)
+        $downwardStay = Reservation::create(
+            reservationUid: 'ovf_mp_downward_1',
+            propertyId: '1707',
+            guestName: 'Downward Delta Guest',
+            guestEmail: 'downward@example.com',
+            guestPhone: '+573009998877',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
+            totalPrice: 1200000.0,
+            status: ReservationStatus::CANCELLED,
+            paymentMethodId: 'master',
+            mercadopagoPaymentId: 'pay_mp_downward_1',
+            paymentStatus: 'partially_refunded',
+            source: 'web',
+            refundedAmount: 400000.0
+        );
+        $this->persistenceAdapter->save($downwardStay);
+
         try {
             $this->engine->adjustCancellationSettlement(
-                'ovf_mp_live_1',
-                CancellationSettlementAdjustmentRequest::create(
+                'ovf_mp_downward_1',
+                new CancellationSettlementAdjustmentRequest(
                     targetMode: CancellationSettlementMode::PARTIAL_REFUND,
-                    reason: 'Trying live refund on non-positive delta',
-                    targetRefundedAmountCop: 400000.0,
+                    reason: 'Trying live refund on downward delta',
+                    targetRefundedAmountCop: 200000.0,
                     dispatchGatewayRefund: true
                 )
             );
-            $this->fail('Expected ReservationValidationException for no-op / non-positive delta');
-        } catch (ReservationValidationException) {
+            $this->fail('Expected ReservationValidationException for downward adjustment with live gateway dispatch');
+        } catch (ReservationValidationException $e) {
+            $this->assertSame('GATEWAY_REFUND_REQUIRES_POSITIVE_DELTA', $e->getErrorCode());
             $this->assertEmpty($this->paymentGateway->getRefundCalls());
         }
 
@@ -2647,7 +2714,7 @@ final class ReservationLifecycleEngineTest extends TestCase
         // 2. Void mode suppresses email even when sendCancellationEmail = true
         $voidSuppressed = $this->engine->adjustCancellationSettlement(
             'ovf_notice_eligible',
-            CancellationSettlementAdjustmentRequest::create(
+            new CancellationSettlementAdjustmentRequest(
                 targetMode: CancellationSettlementMode::VOID,
                 reason: 'Voiding suppresses notice',
                 sendCancellationEmail: true
@@ -2715,5 +2782,213 @@ final class ReservationLifecycleEngineTest extends TestCase
             $this->assertFalse($res->emailSent, 'Expected email suppression for ' . $placeholderEmail);
         }
         $this->assertEmpty($this->eventPublisherAdapter->getSettlementAdjustedEvents());
+    }
+
+    public function testAdjustCancellationSettlementDispatchesGatewayRefundStrictlyBeforeDbTransaction(): void
+    {
+        [$checkIn, $checkOut] = RelativeStayDates::future(75, 3);
+        $mpCancelled = Reservation::create(
+            reservationUid: 'ovf_mp_ordering_1',
+            propertyId: '1606',
+            guestName: 'Ordering Invariant Guest',
+            guestEmail: 'ordering@example.com',
+            guestPhone: '+573001112233',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
+            totalPrice: 1200000.0,
+            status: ReservationStatus::CANCELLED,
+            mercadopagoPaymentId: 'pay_mp_ordering_1',
+            paymentStatus: 'approved',
+            source: 'web',
+            refundedAmount: 0.0
+        );
+        $this->persistenceAdapter->save($mpCancelled);
+
+        /** @var list<string> $callOrder */
+        $callOrder = [];
+        $recordCall = static function (string $event) use (&$callOrder): void {
+            $callOrder[] = $event;
+        };
+
+        $persistenceSpy = new class($this->persistenceAdapter, $recordCall) implements ReservationPersistencePort {
+            /**
+             * @param \Closure(string): void $recordCall
+             */
+            public function __construct(
+                private readonly ReservationPersistencePort $inner,
+                private readonly \Closure $recordCall
+            ) {
+            }
+
+            public function getReservation(string $reservationUid): ?Reservation
+            {
+                return $this->inner->getReservation($reservationUid);
+            }
+
+            public function findByPaymentId(string $paymentId): ?Reservation
+            {
+                return $this->inner->findByPaymentId($paymentId);
+            }
+
+            public function save(Reservation $reservation): Reservation
+            {
+                return $this->inner->save($reservation);
+            }
+
+            public function holdAtomic(Reservation $reservation, ?DateTimeImmutable $now = null): Reservation
+            {
+                return $this->inner->holdAtomic($reservation, $now);
+            }
+
+            public function recordRefund(array $data): void
+            {
+                $this->inner->recordRefund($data);
+            }
+
+            public function hasRefund(string $reservationUid, ?string $mercadopagoRefundId = null, ?string $source = null): bool
+            {
+                return $this->inner->hasRefund($reservationUid, $mercadopagoRefundId, $source);
+            }
+
+            public function getVerifiedGatewayRefundedAmount(string $reservationUid): float
+            {
+                return $this->inner->getVerifiedGatewayRefundedAmount($reservationUid);
+            }
+
+            public function findPaymentIdByIdempotencyKey(string $key): ?string
+            {
+                return $this->inner->findPaymentIdByIdempotencyKey($key);
+            }
+
+            public function recordIdempotencyKey(string $key, string $paymentId): void
+            {
+                $this->inner->recordIdempotencyKey($key, $paymentId);
+            }
+
+            public function executeInTransaction(callable $operation): mixed
+            {
+                ($this->recordCall)('db:transactionStart');
+                try {
+                    return $this->inner->executeInTransaction($operation);
+                } finally {
+                    ($this->recordCall)('db:transactionEnd');
+                }
+            }
+        };
+
+        $gatewaySpy = new class($this->paymentGateway, $recordCall) implements PaymentGatewayInterface {
+            /**
+             * @param \Closure(string): void $recordCall
+             */
+            public function __construct(
+                private readonly PaymentGatewayInterface $inner,
+                private readonly \Closure $recordCall
+            ) {
+            }
+
+            public function createPayment(PaymentIntent $intent): PaymentGatewayResult
+            {
+                return $this->inner->createPayment($intent);
+            }
+
+            public function getPayment(string $paymentId): PaymentDetails
+            {
+                return $this->inner->getPayment($paymentId);
+            }
+
+            public function issueRefund(string $paymentId, float $amountCop, string $idempotencyKey): RefundReceipt
+            {
+                ($this->recordCall)('gateway:issueRefund');
+                return $this->inner->issueRefund($paymentId, $amountCop, $idempotencyKey);
+            }
+        };
+
+        $engineWithSpies = new ReservationLifecycleEngine(
+            persistencePort: $persistenceSpy,
+            paymentGateway: $gatewaySpy,
+            eventPublisherPort: $this->eventPublisherAdapter,
+            auditPort: $this->auditAdapter,
+            ledger: $this->ledger,
+            quoteEngine: $this->quoteEngine
+        );
+
+        $result = $engineWithSpies->adjustCancellationSettlement(
+            'ovf_mp_ordering_1',
+            CancellationSettlementAdjustmentRequest::partialRefund(
+                reason: 'Verify ADR 0011 pre-transaction gateway call ordering',
+                targetRefundedAmountCop: 500000.0,
+                actor: ActorContext::admin(1, '127.0.0.1', 'PHPUnit'),
+                dispatchGatewayRefund: true
+            )
+        );
+
+        $this->assertSame(500000.0, $result->refundDeltaCop);
+        $this->assertSame(['gateway:issueRefund', 'db:transactionStart', 'db:transactionEnd'], $callOrder);
+    }
+
+    public function testPreviewCancellationSettlementAdjustmentComputesEligibilityFloorBoundsAndDeliverability(): void
+    {
+        [$checkIn, $checkOut] = RelativeStayDates::future(80, 3);
+
+        // 1. Fully verified-gateway-refunded stay locks all adjustment modes and disables partial refund
+        $fullyRefunded = Reservation::create(
+            reservationUid: 'ovf_prev_full_mp',
+            propertyId: '1606',
+            guestName: 'Fully Refunded Guest',
+            guestEmail: 'full@example.com',
+            guestPhone: '',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
+            totalPrice: 1000000.0,
+            status: ReservationStatus::CANCELLED,
+            mercadopagoPaymentId: 'pay_full_mp',
+            paymentStatus: 'refunded',
+            source: 'web',
+            refundedAmount: 1000000.0
+        );
+        $this->persistenceAdapter->save($fullyRefunded);
+        $this->persistenceAdapter->recordRefund([
+            'reservation_uid' => 'ovf_prev_full_mp',
+            'mercadopago_refund_id' => 'mp_ref_full_1000',
+            'mercadopago_payment_id' => 'pay_full_mp',
+            'amount' => 1000000.0,
+            'status' => 'approved',
+            'source' => 'admin_pms',
+        ]);
+
+        $fullPreview = $this->engine->previewCancellationSettlementAdjustment('ovf_prev_full_mp');
+        $this->assertTrue($fullPreview->eligible);
+        $this->assertTrue($fullPreview->isSettled);
+        $this->assertSame(0.0, $fullPreview->currentPolicyRetentionCop);
+        $this->assertSame(1000000.0, $fullPreview->verifiedGatewayRefundedCop);
+        $this->assertFalse($fullPreview->canPartialRefund);
+        $this->assertTrue($fullPreview->isFullyGatewayRefunded);
+        $this->assertTrue($fullPreview->allModesBlockedByGatewayFloor);
+        $this->assertTrue($fullPreview->emailNotificationAllowed);
+
+        // 2. Non-cancelled owner stay reports ineligible with reason
+        $ownerCancelled = Reservation::create(
+            reservationUid: 'ovf_prev_owner',
+            propertyId: '1707',
+            guestName: 'Owner',
+            guestEmail: 'owner@oceanviewflats.com',
+            guestPhone: '',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
+            totalPrice: 0.0,
+            status: ReservationStatus::CANCELLED,
+            paymentStatus: 'approved',
+            source: 'owner_stay'
+        );
+        $this->persistenceAdapter->save($ownerCancelled);
+
+        $ownerPreview = $this->engine->previewCancellationSettlementAdjustment('ovf_prev_owner');
+        $this->assertFalse($ownerPreview->eligible);
+        $this->assertNotNull($ownerPreview->ineligibleReason);
+        $this->assertStringContainsString('owner stays', $ownerPreview->ineligibleReason);
+
+        // 3. Unknown UID throws ReservationNotFoundException
+        $this->expectException(ReservationNotFoundException::class);
+        $this->engine->previewCancellationSettlementAdjustment('ovf_does_not_exist');
     }
 }
