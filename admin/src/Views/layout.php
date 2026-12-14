@@ -38,6 +38,13 @@ if ($currentUserName === '') {
 $currentUserEmail = trim((string) ($currentUser['email'] ?? ''));
 $currentUserRole = \OceanViewFlats\Admin\Auth\AdminRole::tryFrom(strtolower(trim((string) ($currentUser['role'] ?? ''))))
     ?? \OceanViewFlats\Admin\Auth\AdminRole::VIEWER;
+$currentUserInitials = \OceanViewFlats\Admin\Auth\AdminSessionUser::deriveInitials($currentUserName);
+$roleBadgeClasses = match ($currentUserRole) {
+    \OceanViewFlats\Admin\Auth\AdminRole::SUPERADMIN,
+    \OceanViewFlats\Admin\Auth\AdminRole::ADMIN => 'bg-indigo-50 text-indigo-700 border border-indigo-200',
+    \OceanViewFlats\Admin\Auth\AdminRole::MANAGER => 'bg-amber-50 text-amber-800 border border-amber-200',
+    \OceanViewFlats\Admin\Auth\AdminRole::VIEWER => 'bg-gray-100 text-gray-700 border border-gray-200',
+};
 $isPrivileged = $currentUserRole->isPrivileged();
 
 $rawCurrentRoute = (string) ($currentRoute ?? '');
@@ -138,18 +145,56 @@ foreach ($navigationItems as $navItem) {
                     <?php endforeach; ?>
                 </nav>
             </div>
-            <div class="hidden lg:flex items-center space-x-3 shrink-0">
-                <div class="flex items-center space-x-2 text-sm text-gray-700 whitespace-nowrap"<?= $currentUserEmail !== '' ? ' title="' . htmlspecialchars($currentUserEmail, ENT_QUOTES, 'UTF-8') . '"' : '' ?>>
-                    <span class="inline-block h-2 w-2 rounded-full bg-emerald-500 shrink-0"></span>
-                    <span class="font-medium"><?= htmlspecialchars($currentUserName, ENT_QUOTES, 'UTF-8') ?></span>
-                    <span class="text-xs text-gray-500">(<?= htmlspecialchars($currentUserRole->value, ENT_QUOTES, 'UTF-8') ?>)</span>
+            <div id="admin-user-menu-wrapper" class="hidden lg:flex items-center relative shrink-0">
+                <button type="button"
+                        id="admin-user-menu-button"
+                        class="inline-flex items-center gap-2 rounded-full pl-1 pr-2 py-1 text-sm text-gray-700 hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1 transition cursor-pointer"
+                        aria-haspopup="menu"
+                        aria-expanded="false"
+                        aria-controls="admin-user-menu"
+                        aria-label="<?= htmlspecialchars('Admin User menu for ' . $currentUserName, ENT_QUOTES, 'UTF-8') ?>">
+                    <span class="relative inline-flex shrink-0">
+                        <span data-admin-avatar-slot="desktop-trigger"
+                              class="inline-flex items-center justify-center h-8 w-8 rounded-full overflow-hidden bg-indigo-100 text-indigo-700 text-xs font-semibold border border-gray-200 select-none shrink-0"
+                              aria-hidden="true"><?= htmlspecialchars($currentUserInitials, ENT_QUOTES, 'UTF-8') ?></span>
+                        <span class="absolute bottom-0 right-0 block h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white" aria-hidden="true" data-admin-presence-indicator="true"></span>
+                    </span>
+                    <span class="hidden xl:inline-block max-w-36 truncate font-medium text-gray-800" data-admin-trigger-name="true"><?= htmlspecialchars($currentUserName, ENT_QUOTES, 'UTF-8') ?></span>
+                    <svg id="admin-user-menu-chevron" class="h-4 w-4 text-gray-500 shrink-0 transition-transform duration-150" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                    </svg>
+                </button>
+                <div id="admin-user-menu"
+                     role="menu"
+                     aria-labelledby="admin-user-menu-button"
+                     class="hidden absolute right-0 top-full mt-2 w-64 origin-top-right rounded-lg bg-white shadow-lg ring-1 ring-black/5 border border-gray-200 py-1 z-40">
+                    <div class="px-4 py-3 flex items-center gap-3">
+                        <span data-admin-avatar-slot="desktop-menu"
+                              class="inline-flex items-center justify-center h-10 w-10 rounded-full overflow-hidden bg-indigo-100 text-indigo-700 text-sm font-semibold border border-gray-200 select-none shrink-0"
+                              aria-hidden="true"><?= htmlspecialchars($currentUserInitials, ENT_QUOTES, 'UTF-8') ?></span>
+                        <div class="min-w-0 flex-1">
+                            <p class="text-sm font-semibold text-gray-900 truncate" data-admin-user-name="true"><?= htmlspecialchars($currentUserName, ENT_QUOTES, 'UTF-8') ?></p>
+                            <?php if ($currentUserEmail !== ''): ?>
+                                <p class="text-xs text-gray-500 truncate mt-0.5" data-admin-user-email="true"><?= htmlspecialchars($currentUserEmail, ENT_QUOTES, 'UTF-8') ?></p>
+                            <?php endif; ?>
+                            <div class="mt-1.5">
+                                <span data-admin-role-badge="true" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium <?= $roleBadgeClasses ?>"><?= htmlspecialchars($currentUserRole->value, ENT_QUOTES, 'UTF-8') ?></span>
+                            </div>
+                        </div>
+                    </div>
+                    <hr aria-hidden="true" class="my-1 border-gray-100">
+                    <form method="POST" action="/logout" class="px-1 py-1">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($effectiveCsrfToken, ENT_QUOTES, 'UTF-8') ?>">
+                        <button type="submit"
+                                role="menuitem"
+                                class="w-full flex items-center gap-2 px-3 py-2 text-left text-sm font-medium text-gray-700 hover:text-red-600 hover:bg-red-50 focus:outline-none focus-visible:bg-red-50 focus-visible:text-red-600 rounded-md transition cursor-pointer">
+                            <svg class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path>
+                            </svg>
+                            <span>Sign Out</span>
+                        </button>
+                    </form>
                 </div>
-                <form method="POST" action="/logout" class="inline shrink-0">
-                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($effectiveCsrfToken, ENT_QUOTES, 'UTF-8') ?>">
-                    <button type="submit" class="text-sm font-medium text-gray-600 hover:text-red-600 px-3 py-1.5 rounded-md hover:bg-red-50 border border-transparent transition cursor-pointer whitespace-nowrap">
-                        Sign Out
-                    </button>
-                </form>
             </div>
             <div class="flex items-center lg:hidden shrink-0">
                 <button type="button"
@@ -176,15 +221,27 @@ foreach ($navigationItems as $navItem) {
                 </a>
             <?php endforeach; ?>
         </nav>
-        <div class="pt-3 pb-3 border-t border-gray-200 px-4 flex items-center justify-between">
-            <div class="flex items-center space-x-2 text-sm text-gray-700"<?= $currentUserEmail !== '' ? ' title="' . htmlspecialchars($currentUserEmail, ENT_QUOTES, 'UTF-8') . '"' : '' ?>>
-                <span class="inline-block h-2 w-2 rounded-full bg-emerald-500 shrink-0"></span>
-                <span class="font-medium"><?= htmlspecialchars($currentUserName, ENT_QUOTES, 'UTF-8') ?></span>
-                <span class="text-xs text-gray-500">(<?= htmlspecialchars($currentUserRole->value, ENT_QUOTES, 'UTF-8') ?>)</span>
+        <div class="pt-3 pb-3 border-t border-gray-200 px-4 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+                <span class="relative inline-flex shrink-0">
+                    <span data-admin-avatar-slot="mobile-drawer"
+                          class="inline-flex items-center justify-center h-8 w-8 rounded-full overflow-hidden bg-indigo-100 text-indigo-700 text-xs font-semibold border border-gray-200 select-none shrink-0"
+                          aria-hidden="true"><?= htmlspecialchars($currentUserInitials, ENT_QUOTES, 'UTF-8') ?></span>
+                    <span class="absolute bottom-0 right-0 block h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white" aria-hidden="true" data-admin-presence-indicator="true"></span>
+                </span>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-sm font-medium text-gray-900 truncate" data-admin-user-name="true"><?= htmlspecialchars($currentUserName, ENT_QUOTES, 'UTF-8') ?></span>
+                        <span data-admin-role-badge="true" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium <?= $roleBadgeClasses ?>"><?= htmlspecialchars($currentUserRole->value, ENT_QUOTES, 'UTF-8') ?></span>
+                    </div>
+                    <?php if ($currentUserEmail !== ''): ?>
+                        <p class="text-xs text-gray-500 truncate mt-0.5" data-admin-user-email="true"><?= htmlspecialchars($currentUserEmail, ENT_QUOTES, 'UTF-8') ?></p>
+                    <?php endif; ?>
+                </div>
             </div>
-            <form method="POST" action="/logout" class="inline">
+            <form method="POST" action="/logout" class="inline shrink-0">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($effectiveCsrfToken, ENT_QUOTES, 'UTF-8') ?>">
-                <button type="submit" class="text-sm font-medium text-gray-600 hover:text-red-600 px-3 py-1.5 rounded-md hover:bg-red-50 border border-transparent transition cursor-pointer">
+                <button type="submit" class="text-sm font-medium text-gray-600 hover:text-red-600 px-3 py-1.5 rounded-md hover:bg-red-50 border border-transparent transition cursor-pointer whitespace-nowrap">
                     Sign Out
                 </button>
             </form>

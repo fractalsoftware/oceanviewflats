@@ -59,4 +59,40 @@ final class AdminSessionUser
 
         return '';
     }
+
+    /**
+     * Derives concise uppercase initials (1–2 characters) from an Admin User display name
+     * for instant server-rendered circular avatar fallbacks.
+     */
+    public static function deriveInitials(string $name): string
+    {
+        $trimmed = trim($name);
+        if ($trimmed === '') {
+            return 'AD';
+        }
+
+        $rawParts = preg_split('/\s+/u', $trimmed);
+        $tokens = [];
+        if (is_array($rawParts)) {
+            foreach ($rawParts as $part) {
+                $cleaned = preg_replace('/[^\p{L}\p{N}]+/u', '', $part);
+                if (is_string($cleaned) && $cleaned !== '') {
+                    $tokens[] = $cleaned;
+                }
+            }
+        }
+
+        if ($tokens === []) {
+            return 'AD';
+        }
+
+        if (count($tokens) >= 2) {
+            $first = mb_substr($tokens[0], 0, 1, 'UTF-8');
+            $last = mb_substr($tokens[count($tokens) - 1], 0, 1, 'UTF-8');
+
+            return mb_strtoupper($first . $last, 'UTF-8');
+        }
+
+        return mb_strtoupper(mb_substr($tokens[0], 0, 2, 'UTF-8'), 'UTF-8');
+    }
 }

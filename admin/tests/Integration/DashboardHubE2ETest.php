@@ -85,7 +85,11 @@ final class DashboardHubE2ETest extends TestCase
         // 1. Master Layout & Shell
         $this->assertStringContainsString('<!DOCTYPE html>', $body);
         $this->assertStringContainsString('Manuel Admin', $body);
-        $this->assertStringContainsString('(admin)', $body);
+        $this->assertMatchesRegularExpression(
+            '/<span[^>]*data-admin-role-badge="true"[^>]*bg-indigo-50[^>]*>admin<\/span>/',
+            $body
+        );
+        $this->assertStringNotContainsString('(admin)', $body);
         $this->assertStringNotContainsString('Welcome back', $body);
         $this->assertStringNotContainsString('Reservations & Calendar', $body);
         $this->assertStringNotContainsString('Smart Lock Status', $body);

@@ -20,12 +20,14 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
 /**
- * Full-kernel HTTP integration tests for Ticket #395:
+ * Full-kernel HTTP integration tests for Tickets #395 and #396:
  * - Responsive desktop navigation breakpoint (`lg`) and non-wrapping safeguards
  * - Single shared navigation definition across desktop and mobile menus
  * - Role-gated privileged links (`Financial Report`, `Audit Logs`) and desktop vertical divider
  * - Sub-route and alias active navigation styling + `aria-current="page"` across desktop and mobile
  * - Unified Admin User session email resolution across every controller, RBAC 403, and 500 handler
+ * - Compact Admin User desktop dropdown, ARIA menu wiring, role-tinted pill badges, SSR initials slots,
+ *   mobile drawer parity, incomplete-session fail-closed defaults, and CSRF-protected POST /logout
  */
 final class AdminNavigationBarIntegrationTest extends TestCase
 {
@@ -91,49 +93,59 @@ final class AdminNavigationBarIntegrationTest extends TestCase
     }
 
     /**
-     * @return array<string, array{role: ?string, expectedPrivileged: bool, expectedRoleText: string}>
+     * @return array<string, array{role: ?string, expectedPrivileged: bool, expectedRoleValue: string, expectedBadgeClasses: list<string>}>
      */
     public static function roleVisibilityProvider(): array
     {
         return [
-            'superadmin sees privileged links and divider' => [
+            'superadmin sees privileged links, divider, and indigo badge' => [
                 'role' => 'superadmin',
                 'expectedPrivileged' => true,
-                'expectedRoleText' => '(superadmin)',
+                'expectedRoleValue' => 'superadmin',
+                'expectedBadgeClasses' => ['bg-indigo-50', 'text-indigo-700', 'border-indigo-200'],
             ],
-            'admin sees privileged links and divider' => [
+            'admin sees privileged links, divider, and indigo badge' => [
                 'role' => 'admin',
                 'expectedPrivileged' => true,
-                'expectedRoleText' => '(admin)',
+                'expectedRoleValue' => 'admin',
+                'expectedBadgeClasses' => ['bg-indigo-50', 'text-indigo-700', 'border-indigo-200'],
             ],
-            'manager hides privileged links and divider' => [
+            'manager hides privileged links and divider with amber badge' => [
                 'role' => 'manager',
                 'expectedPrivileged' => false,
-                'expectedRoleText' => '(manager)',
+                'expectedRoleValue' => 'manager',
+                'expectedBadgeClasses' => ['bg-amber-50', 'text-amber-800', 'border-amber-200'],
             ],
-            'viewer hides privileged links and divider' => [
+            'viewer hides privileged links and divider with gray badge' => [
                 'role' => 'viewer',
                 'expectedPrivileged' => false,
-                'expectedRoleText' => '(viewer)',
+                'expectedRoleValue' => 'viewer',
+                'expectedBadgeClasses' => ['bg-gray-100', 'text-gray-700', 'border-gray-200'],
             ],
-            'missing role fails closed to viewer without privileged links or divider' => [
+            'missing role fails closed to viewer gray badge without privileged links or divider' => [
                 'role' => null,
                 'expectedPrivileged' => false,
-                'expectedRoleText' => '(viewer)',
+                'expectedRoleValue' => 'viewer',
+                'expectedBadgeClasses' => ['bg-gray-100', 'text-gray-700', 'border-gray-200'],
             ],
-            'unknown role fails closed to viewer without privileged links or divider' => [
+            'unknown role fails closed to viewer gray badge without privileged links or divider' => [
                 'role' => 'superuser',
                 'expectedPrivileged' => false,
-                'expectedRoleText' => '(viewer)',
+                'expectedRoleValue' => 'viewer',
+                'expectedBadgeClasses' => ['bg-gray-100', 'text-gray-700', 'border-gray-200'],
             ],
         ];
     }
 
+    /**
+     * @param list<string> $expectedBadgeClasses
+     */
     #[DataProvider('roleVisibilityProvider')]
     public function testRoleGatedPrivilegedLinksAndDesktopDivider(
         ?string $role,
         bool $expectedPrivileged,
-        string $expectedRoleText
+        string $expectedRoleValue,
+        array $expectedBadgeClasses
     ): void {
         $session = [
             'admin_user_id' => 1,
@@ -210,9 +222,236 @@ final class AdminNavigationBarIntegrationTest extends TestCase
         $this->assertNotFalse($mobileDividers);
         $this->assertSame(0, $mobileDividers->length);
 
-        // Verify fail-closed role text in header
+        // Verify canonical role-tinted pill badges in both desktop dropdown and mobile drawer (no retired parenthesized role)
         $header = $this->requireSingleElement($xpath, '//header');
-        $this->assertStringContainsString($expectedRoleText, $header->textContent);
+        $this->assertStringNotContainsString("({$expectedRoleValue})", $header->textContent);
+
+        foreach (['//header//div[@id="admin-user-menu"]', '//header//div[@id="mobile-menu"]'] as $surfaceXPath) {
+            $badge = $this->requireSingleElement($xpath, $surfaceXPath . '//span[@data-admin-role-badge="true"]');
+            $this->assertSame($expectedRoleValue, trim($badge->textContent));
+            $badgeClasses = $this->getClassList($badge);
+            $this->assertContains('rounded-full', $badgeClasses);
+            foreach ($expectedBadgeClasses as $expectedClass) {
+                $this->assertContains(
+                    $expectedClass,
+                    $badgeClasses,
+                    "Role badge for '{$expectedRoleValue}' inside {$surfaceXPath} must include '{$expectedClass}'."
+                );
+            }
+        }
+    }
+
+    public function testDesktopAdminUserDropdownMarkupAriaAndMobileDrawerParity(): void
+    {
+        $session = [
+            'admin_user_id' => 7,
+            'admin_user_name' => 'Manuel Enrique Herrera',
+            'admin_user_email' => 'manuel@oceanviewflats.com',
+            'admin_user_role' => 'superadmin',
+            'csrf_token' => 'csrf_dropdown_parity_token',
+        ];
+
+        $response = $this->app->handle(new Request('GET', '/'), $session);
+        $this->assertSame(200, $response->getStatusCode());
+
+        $xpath = $this->createXPath($response->getBody());
+
+        // 1. Desktop wrapper is strictly desktop-only (lg+) — no separate top-bar dropdown on mobile
+        $wrapper = $this->requireSingleElement($xpath, '//header//div[@id="admin-user-menu-wrapper"]');
+        $wrapperClasses = $this->getClassList($wrapper);
+        $this->assertContains('hidden', $wrapperClasses);
+        $this->assertContains('lg:flex', $wrapperClasses);
+        $this->assertContains('relative', $wrapperClasses);
+
+        // 2. Desktop dropdown trigger ARIA & visual slots
+        $trigger = $this->requireSingleElement($xpath, '//header//div[@id="admin-user-menu-wrapper"]/button[@id="admin-user-menu-button"]');
+        $this->assertSame('button', $trigger->getAttribute('type'));
+        $this->assertSame('menu', $trigger->getAttribute('aria-haspopup'));
+        $this->assertSame('false', $trigger->getAttribute('aria-expanded'));
+        $this->assertSame('admin-user-menu', $trigger->getAttribute('aria-controls'));
+        $this->assertStringContainsString('Manuel Enrique Herrera', $trigger->getAttribute('aria-label'));
+
+        $triggerAvatar = $this->requireSingleElement($xpath, './/span[@data-admin-avatar-slot="desktop-trigger"]', $trigger);
+        $this->assertSame('MH', trim($triggerAvatar->textContent));
+        $triggerAvatarClasses = $this->getClassList($triggerAvatar);
+        $this->assertContains('h-8', $triggerAvatarClasses);
+        $this->assertContains('w-8', $triggerAvatarClasses);
+        $this->assertContains('rounded-full', $triggerAvatarClasses);
+
+        $triggerPresence = $this->requireSingleElement($xpath, './/span[@data-admin-presence-indicator="true"]', $trigger);
+        $this->assertContains('bg-emerald-500', $this->getClassList($triggerPresence));
+
+        $triggerName = $this->requireSingleElement($xpath, './/span[@data-admin-trigger-name="true"]', $trigger);
+        $this->assertSame('Manuel Enrique Herrera', trim($triggerName->textContent));
+        $triggerNameClasses = $this->getClassList($triggerName);
+        $this->assertContains('hidden', $triggerNameClasses);
+        $this->assertContains('xl:inline-block', $triggerNameClasses);
+        $this->assertContains('truncate', $triggerNameClasses);
+
+        $this->requireSingleElement($xpath, './/*[local-name()="svg" and @id="admin-user-menu-chevron"]', $trigger);
+
+        // 3. Desktop dropdown menu panel (immediate sibling of trigger)
+        $menu = $this->requireSingleElement($xpath, '//header//div[@id="admin-user-menu-wrapper"]/div[@id="admin-user-menu"]');
+        $this->assertSame('menu', $menu->getAttribute('role'));
+        $this->assertSame('admin-user-menu-button', $menu->getAttribute('aria-labelledby'));
+        $this->assertContains('hidden', $this->getClassList($menu));
+
+        $menuAvatar = $this->requireSingleElement($xpath, './/span[@data-admin-avatar-slot="desktop-menu"]', $menu);
+        $this->assertSame('MH', trim($menuAvatar->textContent));
+        $menuAvatarClasses = $this->getClassList($menuAvatar);
+        $this->assertContains('h-10', $menuAvatarClasses);
+        $this->assertContains('w-10', $menuAvatarClasses);
+        $this->assertContains('rounded-full', $menuAvatarClasses);
+
+        $menuName = $this->requireSingleElement($xpath, './/*[@data-admin-user-name="true"]', $menu);
+        $this->assertSame('Manuel Enrique Herrera', trim($menuName->textContent));
+
+        $menuEmail = $this->requireSingleElement($xpath, './/*[@data-admin-user-email="true"]', $menu);
+        $this->assertSame('manuel@oceanviewflats.com', trim($menuEmail->textContent));
+
+        $menuBadge = $this->requireSingleElement($xpath, './/span[@data-admin-role-badge="true"]', $menu);
+        $this->assertSame('superadmin', trim($menuBadge->textContent));
+        $this->assertContains('bg-indigo-50', $this->getClassList($menuBadge));
+
+        $divider = $this->requireSingleElement($xpath, './/hr', $menu);
+        $this->assertSame('true', $divider->getAttribute('aria-hidden'));
+
+        $desktopLogoutForm = $this->requireSingleElement($xpath, './/form[@method="POST" and @action="/logout"]', $menu);
+        $desktopCsrfInput = $this->requireSingleElement($xpath, './/input[@type="hidden" and @name="csrf_token"]', $desktopLogoutForm);
+        $this->assertSame('csrf_dropdown_parity_token', $desktopCsrfInput->getAttribute('value'));
+        $desktopLogoutBtn = $this->requireSingleElement($xpath, './/button[@type="submit" and @role="menuitem"]', $desktopLogoutForm);
+        $this->assertSame('Sign Out', trim($desktopLogoutBtn->textContent));
+
+        // 4. Mobile drawer parity below lg
+        $mobileDrawer = $this->requireSingleElement($xpath, '//header//div[@id="mobile-menu"]');
+        $mobileAvatar = $this->requireSingleElement($xpath, './/span[@data-admin-avatar-slot="mobile-drawer"]', $mobileDrawer);
+        $this->assertSame('MH', trim($mobileAvatar->textContent));
+        $mobileAvatarClasses = $this->getClassList($mobileAvatar);
+        $this->assertContains('h-8', $mobileAvatarClasses);
+        $this->assertContains('w-8', $mobileAvatarClasses);
+        $this->assertContains('rounded-full', $mobileAvatarClasses);
+
+        $mobilePresence = $this->requireSingleElement($xpath, './/span[@data-admin-presence-indicator="true"]', $mobileDrawer);
+        $this->assertContains('bg-emerald-500', $this->getClassList($mobilePresence));
+
+        $mobileName = $this->requireSingleElement($xpath, './/*[@data-admin-user-name="true"]', $mobileDrawer);
+        $this->assertSame('Manuel Enrique Herrera', trim($mobileName->textContent));
+
+        $mobileEmail = $this->requireSingleElement($xpath, './/*[@data-admin-user-email="true"]', $mobileDrawer);
+        $this->assertSame('manuel@oceanviewflats.com', trim($mobileEmail->textContent));
+
+        $mobileBadge = $this->requireSingleElement($xpath, './/span[@data-admin-role-badge="true"]', $mobileDrawer);
+        $this->assertSame('superadmin', trim($mobileBadge->textContent));
+        $this->assertContains('bg-indigo-50', $this->getClassList($mobileBadge));
+
+        $mobileLogoutForm = $this->requireSingleElement($xpath, './/form[@method="POST" and @action="/logout"]', $mobileDrawer);
+        $mobileCsrfInput = $this->requireSingleElement($xpath, './/input[@type="hidden" and @name="csrf_token"]', $mobileLogoutForm);
+        $this->assertSame('csrf_dropdown_parity_token', $mobileCsrfInput->getAttribute('value'));
+        $mobileLogoutBtn = $this->requireSingleElement($xpath, './/button[@type="submit"]', $mobileLogoutForm);
+        $this->assertSame('Sign Out', trim($mobileLogoutBtn->textContent));
+
+        // Exactly two logout forms exist in <header> (desktop dropdown + mobile drawer; no standalone desktop form)
+        $allHeaderLogoutForms = $xpath->query('//header//form[@method="POST" and @action="/logout"]');
+        $this->assertNotFalse($allHeaderLogoutForms);
+        $this->assertSame(2, $allHeaderLogoutForms->length);
+    }
+
+    public function testIncompleteSessionFailsClosedAcrossDropdownAndMobileDrawer(): void
+    {
+        // Only admin_user_id is present; name, email, and role are absent
+        $session = [
+            'admin_user_id' => 1,
+            'csrf_token' => 'csrf_incomplete_session',
+        ];
+
+        $response = $this->app->handle(new Request('GET', '/'), $session);
+        $this->assertSame(200, $response->getStatusCode());
+
+        $xpath = $this->createXPath($response->getBody());
+
+        // Safe fallback name 'Admin' and initials 'AD' across all 3 circular avatar slots
+        foreach (['desktop-trigger', 'desktop-menu', 'mobile-drawer'] as $slot) {
+            $avatar = $this->requireSingleElement($xpath, "//header//span[@data-admin-avatar-slot=\"{$slot}\"]");
+            $this->assertSame('AD', trim($avatar->textContent));
+        }
+
+        $triggerName = $this->requireSingleElement($xpath, '//header//span[@data-admin-trigger-name="true"]');
+        $this->assertSame('Admin', trim($triggerName->textContent));
+
+        // Fail-closed viewer gray pill badge in both desktop menu and mobile drawer
+        foreach (['//header//div[@id="admin-user-menu"]', '//header//div[@id="mobile-menu"]'] as $surfaceXPath) {
+            $nameNode = $this->requireSingleElement($xpath, $surfaceXPath . '//*[@data-admin-user-name="true"]');
+            $this->assertSame('Admin', trim($nameNode->textContent));
+
+            $badgeNode = $this->requireSingleElement($xpath, $surfaceXPath . '//span[@data-admin-role-badge="true"]');
+            $this->assertSame('viewer', trim($badgeNode->textContent));
+            $this->assertContains('bg-gray-100', $this->getClassList($badgeNode));
+
+            // Email line omitted completely
+            $emailNodes = $xpath->query($surfaceXPath . '//*[@data-admin-user-email="true"]');
+            $this->assertNotFalse($emailNodes);
+            $this->assertSame(0, $emailNodes->length);
+        }
+
+        // Privileged links and desktop divider hidden
+        $this->assertStringNotContainsString('href="/financial-report"', $response->getBody());
+        $this->assertStringNotContainsString('href="/audit-logs"', $response->getBody());
+        $dividers = $xpath->query('//header//*[@data-nav-privileged-divider="true"]');
+        $this->assertNotFalse($dividers);
+        $this->assertSame(0, $dividers->length);
+    }
+
+    public function testInitialsDerivationHandlesAccentedAndSingleWordDisplayNames(): void
+    {
+        $accentedSession = [
+            'admin_user_id' => 1,
+            'admin_user_name' => 'Álvaro Núñez',
+            'admin_user_email' => 'alvaro@oceanviewflats.com',
+            'admin_user_role' => 'manager',
+            'csrf_token' => 'csrf_accented',
+        ];
+
+        $accentedResp = $this->app->handle(new Request('GET', '/'), $accentedSession);
+        $this->assertSame(200, $accentedResp->getStatusCode());
+        $accentedXPath = $this->createXPath($accentedResp->getBody());
+
+        foreach (['desktop-trigger', 'desktop-menu', 'mobile-drawer'] as $slot) {
+            $avatar = $this->requireSingleElement($accentedXPath, "//header//span[@data-admin-avatar-slot=\"{$slot}\"]");
+            $this->assertSame('ÁN', trim($avatar->textContent));
+        }
+    }
+
+    public function testDropdownSignOutFormExecutesCsrfProtectedLogoutAndRejectsMissingToken(): void
+    {
+        $session = $this->createSession('admin', 'operator@oceanviewflats.com');
+        $getResponse = $this->app->handle(new Request('GET', '/'), $session);
+        $this->assertSame(200, $getResponse->getStatusCode());
+
+        $xpath = $this->createXPath($getResponse->getBody());
+        $csrfInput = $this->requireSingleElement(
+            $xpath,
+            '//header//div[@id="admin-user-menu"]//form[@method="POST" and @action="/logout"]//input[@type="hidden" and @name="csrf_token"]'
+        );
+        $csrfToken = $csrfInput->getAttribute('value');
+        $this->assertNotSame('', $csrfToken);
+
+        // 1. Missing/invalid CSRF token fails closed with 403
+        $invalidSession = $session;
+        $rejectedResponse = $this->app->handle(
+            new Request('POST', '/logout', [], ['csrf_token' => 'invalid_token']),
+            $invalidSession
+        );
+        $this->assertSame(403, $rejectedResponse->getStatusCode());
+        $this->assertSame(1, $invalidSession['admin_user_id']);
+
+        // 2. Valid CSRF token from dropdown form terminates session and redirects to /login
+        $logoutResponse = $this->app->handle(
+            new Request('POST', '/logout', [], ['csrf_token' => $csrfToken]),
+            $session
+        );
+        $this->assertSame(302, $logoutResponse->getStatusCode());
+        $this->assertSame('/login?reason=logged_out', $logoutResponse->getHeader('Location'));
+        $this->assertArrayNotHasKey('admin_user_id', $session);
     }
 
     /**
@@ -482,7 +721,23 @@ final class AdminNavigationBarIntegrationTest extends TestCase
         $this->assertFileExists($cssPath);
         $css = (string) file_get_contents($cssPath);
 
-        foreach (['.lg\\:flex', '.lg\\:hidden', '.whitespace-nowrap', '.shrink-0', '.w-px'] as $selector) {
+        foreach ([
+            '.lg\\:flex',
+            '.lg\\:hidden',
+            '.xl\\:inline-block',
+            '.whitespace-nowrap',
+            '.shrink-0',
+            '.w-px',
+            '.max-w-36',
+            '.truncate',
+            '.w-64',
+            '.top-full',
+            '.rotate-180',
+            '.bg-amber-50',
+            '.text-amber-800',
+            '.border-amber-200',
+            '.border-indigo-200',
+        ] as $selector) {
             $this->assertStringContainsString(
                 $selector,
                 $css,
@@ -540,18 +795,17 @@ final class AdminNavigationBarIntegrationTest extends TestCase
         $xpath = $this->createXPath($html);
         $header = $this->requireSingleElement($xpath, '//header');
 
-        $identityNodes = $xpath->query('.//div[contains(@class, "text-gray-700") and .//span[contains(@class, "bg-emerald-500")]]', $header);
-        $this->assertNotFalse($identityNodes);
-        $this->assertSame(2, $identityNodes->length, 'Expected desktop and mobile Admin User identity containers inside <header>.');
-
-        for ($i = 0; $i < $identityNodes->length; $i++) {
-            $node = $identityNodes->item($i);
-            $this->assertInstanceOf(DOMElement::class, $node);
+        foreach (['//header//div[@id="admin-user-menu"]', '//header//div[@id="mobile-menu"]'] as $surfaceXPath) {
+            $emailNodes = $xpath->query($surfaceXPath . '//*[@data-admin-user-email="true"]');
+            $this->assertNotFalse($emailNodes);
 
             if ($expectedEmail !== '') {
-                $this->assertSame($expectedEmail, $node->getAttribute('title'));
+                $this->assertSame(1, $emailNodes->length, "Expected exactly 1 email row inside {$surfaceXPath}.");
+                $emailNode = $emailNodes->item(0);
+                $this->assertInstanceOf(DOMElement::class, $emailNode);
+                $this->assertSame($expectedEmail, trim($emailNode->textContent));
             } else {
-                $this->assertFalse($node->hasAttribute('title'), 'Header identity must not emit a title attribute when session email is empty.');
+                $this->assertSame(0, $emailNodes->length, "Expected email row to be omitted inside {$surfaceXPath} when session email is empty.");
             }
         }
 
@@ -569,16 +823,16 @@ final class AdminNavigationBarIntegrationTest extends TestCase
     {
         $dom = new DOMDocument();
         $previous = libxml_use_internal_errors(true);
-        $dom->loadHTML($html);
+        $dom->loadHTML('<?xml encoding="utf-8" ?>' . $html);
         libxml_clear_errors();
         libxml_use_internal_errors($previous);
 
         return new DOMXPath($dom);
     }
 
-    private function requireSingleElement(DOMXPath $xpath, string $query): DOMElement
+    private function requireSingleElement(DOMXPath $xpath, string $query, ?DOMElement $contextNode = null): DOMElement
     {
-        $nodes = $xpath->query($query);
+        $nodes = $contextNode !== null ? $xpath->query($query, $contextNode) : $xpath->query($query);
         $this->assertNotFalse($nodes, "Invalid XPath query: {$query}");
         $this->assertSame(1, $nodes->length, "Expected exactly 1 element matching {$query}, found {$nodes->length}.");
         $item = $nodes->item(0);

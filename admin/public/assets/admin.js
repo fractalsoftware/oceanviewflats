@@ -682,16 +682,52 @@
 	})();
 
 	// =========================================================================
-	// 3. Mobile Hamburger Navigation Toggle
+	// 3. Header Navigation: Mobile Drawer & Admin User Dropdown
 	// =========================================================================
 	(() => {
 		const menuBtn = document.getElementById("mobile-menu-button");
 		const mobileMenu = document.getElementById("mobile-menu");
 		const iconOpen = document.getElementById("mobile-menu-icon-open");
 		const iconClose = document.getElementById("mobile-menu-icon-close");
-		if (!menuBtn || !mobileMenu) return;
 
-		function setMobileMenuOpen(isOpen) {
+		const userMenuBtn = document.getElementById("admin-user-menu-button");
+		const userMenu = document.getElementById("admin-user-menu");
+		const userMenuWrapper =
+			document.getElementById("admin-user-menu-wrapper") ||
+			userMenuBtn?.parentElement ||
+			null;
+		const userMenuChevron = document.getElementById("admin-user-menu-chevron");
+
+		const hasMobileMenu = Boolean(menuBtn && mobileMenu);
+		const hasUserMenu = Boolean(userMenuBtn && userMenu);
+		if (!hasMobileMenu && !hasUserMenu) return;
+
+		function isMobileMenuOpen() {
+			return hasMobileMenu && menuBtn.getAttribute("aria-expanded") === "true";
+		}
+
+		function isUserMenuOpen() {
+			return (
+				hasUserMenu && userMenuBtn.getAttribute("aria-expanded") === "true"
+			);
+		}
+
+		function isNodeInsideUserMenu(node) {
+			if (!node) return false;
+			if (userMenuWrapper && typeof userMenuWrapper.contains === "function") {
+				return userMenuWrapper.contains(node);
+			}
+			return (
+				Boolean(userMenuBtn?.contains?.(node)) ||
+				Boolean(userMenu?.contains?.(node))
+			);
+		}
+
+		function setMobileMenuOpen(isOpen, options = {}) {
+			if (!hasMobileMenu) return;
+			if (isOpen && isUserMenuOpen()) {
+				setUserMenuOpen(false);
+			}
 			menuBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
 			if (isOpen) {
 				mobileMenu.classList.remove("hidden");
@@ -701,28 +737,90 @@
 				mobileMenu.classList.add("hidden");
 				if (iconOpen) iconOpen.classList.remove("hidden");
 				if (iconClose) iconClose.classList.add("hidden");
+				if (options.restoreFocus && typeof menuBtn.focus === "function") {
+					menuBtn.focus();
+				}
 			}
 		}
 
-		menuBtn.addEventListener("click", () => {
-			const expanded = menuBtn.getAttribute("aria-expanded") === "true";
-			setMobileMenuOpen(!expanded);
-		});
+		function setUserMenuOpen(isOpen, options = {}) {
+			if (!hasUserMenu) return;
+			if (isOpen && isMobileMenuOpen()) {
+				setMobileMenuOpen(false);
+			}
+			userMenuBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+			if (isOpen) {
+				userMenu.classList.remove("hidden");
+				if (userMenuChevron) userMenuChevron.classList.add("rotate-180");
+			} else {
+				userMenu.classList.add("hidden");
+				if (userMenuChevron) userMenuChevron.classList.remove("rotate-180");
+				if (options.restoreFocus && typeof userMenuBtn.focus === "function") {
+					userMenuBtn.focus();
+				}
+			}
+		}
+
+		if (hasMobileMenu) {
+			menuBtn.addEventListener("click", () => {
+				setMobileMenuOpen(!isMobileMenuOpen());
+			});
+		}
+
+		if (hasUserMenu) {
+			userMenuBtn.addEventListener("click", () => {
+				setUserMenuOpen(!isUserMenuOpen());
+			});
+
+			userMenuBtn.addEventListener("keydown", (evt) => {
+				if (evt.key === "ArrowDown") {
+					evt.preventDefault();
+					if (!isUserMenuOpen()) {
+						setUserMenuOpen(true);
+					}
+					const firstItem = userMenu.querySelector?.('[role="menuitem"]');
+					if (firstItem && typeof firstItem.focus === "function") {
+						firstItem.focus();
+					}
+				}
+			});
+
+			if (userMenuWrapper) {
+				userMenuWrapper.addEventListener("focusout", (evt) => {
+					if (!isUserMenuOpen()) return;
+					const nextTarget = evt.relatedTarget;
+					if (nextTarget && !isNodeInsideUserMenu(nextTarget)) {
+						setUserMenuOpen(false);
+					}
+				});
+			}
+		}
 
 		document.addEventListener("keydown", (evt) => {
-			if (
-				evt.key === "Escape" &&
-				menuBtn.getAttribute("aria-expanded") === "true"
-			) {
-				setMobileMenuOpen(false);
+			if (evt.key !== "Escape") return;
+			if (isUserMenuOpen()) {
+				setUserMenuOpen(false, { restoreFocus: true });
+			}
+			if (isMobileMenuOpen()) {
+				setMobileMenuOpen(false, { restoreFocus: true });
 			}
 		});
 
 		document.addEventListener("click", (evt) => {
-			if (menuBtn.getAttribute("aria-expanded") !== "true") return;
-			const header = menuBtn.closest("header");
-			if (header && !header.contains(evt.target)) {
-				setMobileMenuOpen(false);
+			if (isUserMenuOpen() && !isNodeInsideUserMenu(evt.target)) {
+				setUserMenuOpen(false);
+			}
+			if (isMobileMenuOpen()) {
+				const header = menuBtn.closest("header");
+				if (header && !header.contains(evt.target)) {
+					setMobileMenuOpen(false);
+				}
+			}
+		});
+
+		document.addEventListener("focusin", (evt) => {
+			if (isUserMenuOpen() && !isNodeInsideUserMenu(evt.target)) {
+				setUserMenuOpen(false);
 			}
 		});
 	})();
