@@ -912,6 +912,163 @@ final class ReservationLifecycleEngineTest extends TestCase
         $this->engine->cancel('ovf_blank_reason', $request);
     }
 
+    public function testCancelWithVoidDirectiveOnNonGatewayReservation(): void
+    {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 5);
+        $reservation = Reservation::create(
+            reservationUid: 'res-abnb-void-test',
+            propertyId: '1707',
+            guestName: 'Airbnb Cancelled Guest',
+            guestEmail: 'airbnb-void@guest.oceanviewflats.com',
+            guestPhone: '+573001234567',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
+            totalPrice: 1800000.0,
+            status: ReservationStatus::CONFIRMED,
+            paymentStatus: 'approved',
+            source: 'airbnb',
+            notes: 'Imported from Airbnb'
+        );
+        $this->persistenceAdapter->save($reservation);
+
+        $instruction = RefundInstruction::void();
+        $this->assertSame('void', $instruction->type);
+        $this->assertSame(0.0, $instruction->amountCop);
+        $this->assertTrue($instruction->isVoid());
+        $this->assertFalse($instruction->isNone());
+        $this->assertFalse($instruction->isFull());
+        $this->assertFalse($instruction->isPartial());
+
+        $request = CancellationRequest::asVoid(
+            reason: 'Cancelled on Airbnb with $0 host payout',
+            actor: ActorContext::admin(1, '127.0.0.1')
+        );
+
+        $result = $this->engine->cancel('res-abnb-void-test', $request);
+
+        $this->assertSame(ReservationStatus::CANCELLED, $result->reservation->status);
+        $this->assertSame('voided', $result->reservation->paymentStatus);
+        $this->assertSame(0.0, $result->reservation->refundedAmount);
+        $this->assertSame(1800000.0, $result->reservation->totalPrice);
+        $this->assertSame(0.0, $result->refundAmountCop);
+        $this->assertSame(0.0, $result->policyRetentionCop);
+        $this->assertNull($result->refundReceipt);
+        $this->assertFalse($result->emailSent);
+        $this->assertStringContainsString('Imported from Airbnb', (string) $result->reservation->notes);
+        $this->assertStringContainsString('Voided: No payment collected, $0 retained', (string) $result->reservation->notes);
+
+        // Persisted state matches
+        $persisted = $this->persistenceAdapter->getReservation('res-abnb-void-test');
+        $this->assertNotNull($persisted);
+        $this->assertSame(ReservationStatus::CANCELLED, $persisted->status);
+        $this->assertSame('voided', $persisted->paymentStatus);
+        $this->assertSame(0.0, $persisted->refundedAmount);
+        $this->assertSame(1800000.0, $persisted->totalPrice);
+
+        // Zero gateway calls and zero refund ledger rows
+        $this->assertEmpty($this->paymentGateway->getRefundCalls());
+        $this->assertEmpty($this->persistenceAdapter->getRefunds());
+
+        // Audit log records voided status and $0 policy retention
+        $records = $this->auditAdapter->getRecords();
+        $this->assertCount(1, $records);
+        $this->assertSame('reservation_cancelled', $records[0]['action']);
+        $this->assertSame('res-abnb-void-test', $records[0]['entityId']);
+        $this->assertIsArray($records[0]['payloadAfter']);
+        $this->assertSame('voided', $records[0]['payloadAfter']['payment_status']);
+        $this->assertSame('void', $records[0]['payloadAfter']['refund_type']);
+        $this->assertSame(0.0, $records[0]['payloadAfter']['refund_amount']);
+        $this->assertSame(0.0, $records[0]['payloadAfter']['new_refunded_amount']);
+        $this->assertSame(0.0, $records[0]['payloadAfter']['policy_retention']);
+    }
+
+    public function testCancelWithVoidDirectiveRejectsLiveMercadoPagoDirectReservation(): void
+    {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 5);
+        $reservation = Reservation::create(
+            reservationUid: 'ovf_mp_void_rejected',
+            propertyId: '1606',
+            guestName: 'Direct MP Guest',
+            guestEmail: 'mp@example.com',
+            guestPhone: '+573001112233',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
+            totalPrice: 2000000.0,
+            status: ReservationStatus::CONFIRMED,
+            paymentMethodId: 'credit_card',
+            mercadopagoPaymentId: 'pay_live_mp_555',
+            paymentStatus: 'approved',
+            source: 'web'
+        );
+        $this->persistenceAdapter->save($reservation);
+
+        $request = CancellationRequest::create(
+            reason: 'Attempting to void online payment',
+            refundInstruction: RefundInstruction::void(),
+            actor: ActorContext::admin(1, '127.0.0.1')
+        );
+
+        $this->expectException(ReservationValidationException::class);
+        $this->expectExceptionMessage('Mercado Pago');
+
+        try {
+            $this->engine->cancel('ovf_mp_void_rejected', $request);
+        } catch (ReservationValidationException $e) {
+            $this->assertSame('VOID_NOT_ALLOWED_FOR_GATEWAY_PAYMENT', $e->getErrorCode());
+            throw $e;
+        } finally {
+            $unmutated = $this->persistenceAdapter->getReservation('ovf_mp_void_rejected');
+            $this->assertNotNull($unmutated);
+            $this->assertSame(ReservationStatus::CONFIRMED, $unmutated->status);
+            $this->assertSame('approved', $unmutated->paymentStatus);
+            $this->assertSame(0.0, $unmutated->refundedAmount);
+            $this->assertEmpty($this->paymentGateway->getRefundCalls());
+            $this->assertEmpty($this->persistenceAdapter->getRefunds());
+            $this->assertEmpty($this->auditAdapter->getRecords());
+            $this->assertEmpty($this->eventPublisherAdapter->getCancelledEvents());
+        }
+    }
+
+    public function testCancelWithVoidDirectiveRejectsReservationWithPriorRefunds(): void
+    {
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 5);
+        $reservation = Reservation::create(
+            reservationUid: 'res-man-void-prior-refund',
+            propertyId: '1707',
+            guestName: 'Prior Refund Guest',
+            guestEmail: 'prior@example.com',
+            guestPhone: '+573009998877',
+            checkIn: $checkIn,
+            checkOut: $checkOut,
+            totalPrice: 1200000.0,
+            status: ReservationStatus::CONFIRMED,
+            paymentStatus: 'partially_refunded',
+            source: 'manual_override',
+            refundedAmount: 300000.0
+        );
+        $this->persistenceAdapter->save($reservation);
+
+        $request = CancellationRequest::asVoid(
+            reason: 'Attempting void after prior refund',
+            actor: ActorContext::admin(1, '127.0.0.1')
+        );
+
+        $this->expectException(ReservationValidationException::class);
+        $this->expectExceptionMessage('refunds have already been recorded');
+
+        try {
+            $this->engine->cancel('res-man-void-prior-refund', $request);
+        } catch (ReservationValidationException $e) {
+            $this->assertSame('VOID_NOT_ALLOWED_WITH_PRIOR_REFUNDS', $e->getErrorCode());
+            throw $e;
+        } finally {
+            $unmutated = $this->persistenceAdapter->getReservation('res-man-void-prior-refund');
+            $this->assertNotNull($unmutated);
+            $this->assertSame(ReservationStatus::CONFIRMED, $unmutated->status);
+            $this->assertSame(300000.0, $unmutated->refundedAmount);
+        }
+    }
+
     public function testConfirmOrRecordPersistsDefaultAndOverriddenMaxGuests(): void
     {
         $guest = PrimaryGuest::create('Large Family Guest', 'family@example.com', '+573101112233');

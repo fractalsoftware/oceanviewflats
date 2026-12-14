@@ -26,6 +26,11 @@ $inputReason = (string) ($oldInput['reason'] ?? '');
 $sendCancellationEmail = !empty($oldInput)
     ? !empty($oldInput['send_cancellation_email'])
     : true;
+$noRefundRetentionCop = max(0.0, round($totalPrice - $refundedAmount, 2));
+$clampedInitialPartial = max(0.0, min($refundableBalance, $inputRefundAmount));
+$initialPartialRefunded = round($refundedAmount + $clampedInitialPartial, 2);
+$initialPartialRetention = max(0.0, round($totalPrice - $initialPartialRefunded, 2));
+$isVoidSelected = $selectedRefundType === 'void' && !$isOnlinePayment;
 ?>
 
 <div class="fixed inset-0 z-50 overflow-y-auto" aria-labelledby="modal-title" role="dialog" aria-modal="true">
@@ -205,8 +210,8 @@ $sendCancellationEmail = !empty($oldInput)
                         </label>
 
                         <!-- Partial Amount Input Container -->
-                        <div id="partial-amount-container" class="ml-7 <?= $selectedRefundType === 'partial' ? '' : 'hidden' ?>">
-                            <label for="partial-refund-amount" class="block text-[11px] font-semibold text-gray-600 mb-1">
+                        <div id="partial-amount-container" class="ml-7 space-y-2 <?= $selectedRefundType === 'partial' ? '' : 'hidden' ?>">
+                            <label for="partial-refund-amount" class="block text-[11px] font-semibold text-gray-600">
                                 Refund Amount (COP) - Max $<?= number_format($refundableBalance, 0, '.', ',') ?>
                             </label>
                             <div class="relative rounded-md shadow-2xs w-48">
@@ -218,8 +223,22 @@ $sendCancellationEmail = !empty($oldInput)
                                        max="<?= max(0, (int) $refundableBalance) ?>"
                                        step="any"
                                        value="<?= (int) $inputRefundAmount ?>"
+                                       data-action="cancel-partial-amount"
+                                       data-total-price="<?= htmlspecialchars(number_format($totalPrice, 2, '.', ''), ENT_QUOTES, 'UTF-8') ?>"
+                                       data-already-refunded="<?= htmlspecialchars(number_format($refundedAmount, 2, '.', ''), ENT_QUOTES, 'UTF-8') ?>"
+                                       data-refundable-balance="<?= htmlspecialchars(number_format($refundableBalance, 2, '.', ''), ENT_QUOTES, 'UTF-8') ?>"
                                        <?= $selectedRefundType === 'partial' ? 'required' : 'disabled' ?>
                                        class="pl-6 pr-3 py-1.5 text-xs border border-gray-300 rounded-lg w-full font-mono focus:ring-1 focus:ring-rose-500 focus:border-rose-500">
+                            </div>
+                            <div id="cancel-partial-preview" class="p-2.5 bg-amber-50/70 border border-amber-200 rounded-lg text-[11px] space-y-1">
+                                <div class="flex items-center justify-between text-gray-700">
+                                    <span>Refunded Amount:</span>
+                                    <strong id="cancel-preview-refunded" class="font-mono text-emerald-700">$<?= number_format($initialPartialRefunded, 0, '.', ',') ?> COP</strong>
+                                </div>
+                                <div class="flex items-center justify-between text-gray-700">
+                                    <span>Resulting Policy Retention (Gross Revenue):</span>
+                                    <strong id="cancel-preview-retention" class="font-mono text-amber-700">$<?= number_format($initialPartialRetention, 0, '.', ',') ?> COP</strong>
+                                </div>
                             </div>
                         </div>
 
@@ -233,13 +252,34 @@ $sendCancellationEmail = !empty($oldInput)
                                    class="mt-0.5 text-rose-600 focus:ring-rose-500 h-4 w-4 border-gray-300">
                             <div class="ml-3">
                                 <span class="block font-semibold text-gray-900">
-                                    No Refund (Policy Retention)
+                                    No Refund (Policy Retention) &mdash; <span class="text-amber-700">$<?= number_format($noRefundRetentionCop, 0, '.', ',') ?> COP Gross Revenue</span>
                                 </span>
                                 <span class="block text-gray-500 text-[11px]">
-                                    Cancel reservation dates and retain the full payment per cancellation policy.
+                                    Cancel reservation dates and recognize <strong class="text-amber-700">$<?= number_format($noRefundRetentionCop, 0, '.', ',') ?> COP</strong> as Policy Retention inside Gross Revenue on the Financial Report.
                                 </span>
                             </div>
                         </label>
+
+                        <?php if (!$isOnlinePayment): ?>
+                            <!-- No Payment Collected / Void Option -->
+                            <label class="flex items-start p-3 border border-gray-200 rounded-xl hover:bg-gray-50 cursor-pointer transition">
+                                <input type="radio"
+                                       name="refund_type"
+                                       value="void"
+                                       <?= $selectedRefundType === 'void' ? 'checked' : '' ?>
+                                       <?= $refundedAmount > 0 ? 'disabled' : '' ?>
+                                       data-action="cancel-refund-type"
+                                       class="mt-0.5 text-rose-600 focus:ring-rose-500 h-4 w-4 border-gray-300">
+                                <div class="ml-3">
+                                    <span class="block font-semibold text-gray-900">
+                                        No Payment Collected / Void ($0 Retained)
+                                    </span>
+                                    <span class="block text-gray-500 text-[11px]">
+                                        Cancel dates with $0 Policy Retention and $0 Refunded (e.g. unpaid manual booking or Airbnb-cancelled stay with $0 payout). Preserves historical quote and sets payment status to voided.
+                                    </span>
+                                </div>
+                            </label>
+                        <?php endif; ?>
                     </div>
                 </div>
 
@@ -254,11 +294,13 @@ $sendCancellationEmail = !empty($oldInput)
                            id="send_cancellation_email"
                            name="send_cancellation_email"
                            value="1"
-                           <?= $sendCancellationEmail ? 'checked' : '' ?>
+                           <?= ($sendCancellationEmail && !$isVoidSelected) ? 'checked' : '' ?>
+                           <?= $isVoidSelected ? 'disabled' : '' ?>
                            class="mt-0.5 rounded text-rose-600 focus:ring-rose-500 h-4 w-4 border-gray-300">
                     <label for="send_cancellation_email" class="text-xs text-gray-700 cursor-pointer select-none">
                         <span class="font-semibold block text-gray-900">Send cancellation notice to guest</span>
                         <span class="text-gray-500 block text-[11px]">Dispatches a localized email with the refund breakdown to <code><?= htmlspecialchars($guestEmail) ?></code></span>
+                        <span id="cancel-void-email-hint" class="text-amber-700 block text-[11px] mt-1 <?= $isVoidSelected ? '' : 'hidden' ?>">Email notification is disabled when voiding an unpaid reservation.</span>
                     </label>
                 </div>
 

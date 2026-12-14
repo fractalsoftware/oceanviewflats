@@ -867,6 +867,41 @@
 		}
 	});
 
+	function formatCopAmount(amount) {
+		const rounded = Math.round(
+			Math.max(0, Number.isFinite(amount) ? amount : 0),
+		);
+		return `$${rounded.toLocaleString("en-US")} COP`;
+	}
+
+	function updateCancelPartialPreview(inputEl) {
+		if (!inputEl) return;
+		const totalPrice =
+			Number.parseFloat(inputEl.getAttribute("data-total-price") || "0") || 0;
+		const alreadyRefunded =
+			Number.parseFloat(inputEl.getAttribute("data-already-refunded") || "0") ||
+			0;
+		const refundableBalance =
+			Number.parseFloat(
+				inputEl.getAttribute("data-refundable-balance") || "0",
+			) || 0;
+		const rawInput = Number.parseFloat(inputEl.value);
+		const enteredRefund = Number.isFinite(rawInput)
+			? Math.max(0, Math.min(refundableBalance, rawInput))
+			: 0;
+		const totalRefunded = alreadyRefunded + enteredRefund;
+		const retention = Math.max(0, totalPrice - totalRefunded);
+
+		const refundedEl = document.getElementById("cancel-preview-refunded");
+		const retentionEl = document.getElementById("cancel-preview-retention");
+		if (refundedEl) {
+			refundedEl.textContent = formatCopAmount(totalRefunded);
+		}
+		if (retentionEl) {
+			retentionEl.textContent = formatCopAmount(retention);
+		}
+	}
+
 	// Capture-phase change listener ensures dependent inputs (date ranges, period
 	// presets, and check-out minimums) mutate BEFORE HTMX serializes requests.
 	document.addEventListener(
@@ -901,12 +936,42 @@
 				);
 				const partialInput = document.getElementById("partial-refund-amount");
 				const isPartial = el.value === "partial";
+				const isVoid = el.value === "void";
 				if (partialContainer) {
 					partialContainer.classList.toggle("hidden", !isPartial);
 				}
 				if (partialInput) {
 					partialInput.disabled = !isPartial;
 					partialInput.required = isPartial;
+					if (isPartial) {
+						updateCancelPartialPreview(partialInput);
+					}
+				}
+				const emailCheckbox = document.getElementById(
+					"send_cancellation_email",
+				);
+				const voidEmailHint = document.getElementById("cancel-void-email-hint");
+				if (emailCheckbox) {
+					if (isVoid) {
+						if (!emailCheckbox.hasAttribute("data-prev-checked")) {
+							emailCheckbox.setAttribute(
+								"data-prev-checked",
+								emailCheckbox.checked ? "1" : "0",
+							);
+						}
+						emailCheckbox.checked = false;
+						emailCheckbox.disabled = true;
+					} else {
+						emailCheckbox.disabled = false;
+						if (emailCheckbox.hasAttribute("data-prev-checked")) {
+							emailCheckbox.checked =
+								emailCheckbox.getAttribute("data-prev-checked") === "1";
+							emailCheckbox.removeAttribute("data-prev-checked");
+						}
+					}
+				}
+				if (voidEmailHint) {
+					voidEmailHint.classList.toggle("hidden", !isVoid);
 				}
 			} else if (action === "financial-period-change") {
 				const isCustom = el.value === "custom";
@@ -933,6 +998,19 @@
 		},
 		true,
 	);
+
+	document.addEventListener("input", (evt) => {
+		const target = evt.target;
+		if (!target) return;
+
+		const el = target.closest?.("[data-action]");
+		if (!el) return;
+
+		const action = el.getAttribute("data-action");
+		if (action === "cancel-partial-amount") {
+			updateCancelPartialPreview(el);
+		}
+	});
 
 	// =========================================================================
 	// 5. Occupancy Heatmap Popover Tooltip (DOM-safe, zero innerHTML)

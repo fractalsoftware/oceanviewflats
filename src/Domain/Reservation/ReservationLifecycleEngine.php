@@ -1284,8 +1284,27 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
         $totalPrice = $reservation->totalPrice;
         $alreadyRefunded = $reservation->refundedAmount;
         $refundableBalance = max(0.0, round($totalPrice - $alreadyRefunded, 2));
+        $isOnlinePayment = !empty($reservation->mercadopagoPaymentId);
+        $mpPaymentId = $isOnlinePayment ? $reservation->mercadopagoPaymentId : null;
+        $isVoid = $request->refundInstruction->isVoid();
 
-        if ($request->refundInstruction->isNone()) {
+        if ($isVoid) {
+            if ($isOnlinePayment) {
+                throw new ReservationValidationException(
+                    'No Payment Collected / Void is not allowed for live Mercado Pago-backed reservations. Use Full Refund, Partial Refund, or Policy Retention instead.',
+                    ['Cannot void a reservation backed by a Mercado Pago payment ID.'],
+                    'VOID_NOT_ALLOWED_FOR_GATEWAY_PAYMENT'
+                );
+            }
+            if ($alreadyRefunded > 0.0) {
+                throw new ReservationValidationException(
+                    'No Payment Collected / Void is not allowed when refunds have already been recorded on this reservation.',
+                    ['Cannot void a reservation with prior refunds.'],
+                    'VOID_NOT_ALLOWED_WITH_PRIOR_REFUNDS'
+                );
+            }
+            $refundAmount = 0.0;
+        } elseif ($request->refundInstruction->isNone()) {
             $refundAmount = 0.0;
         } elseif ($request->refundInstruction->isFull()) {
             $refundAmount = $refundableBalance;
@@ -1301,8 +1320,6 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
 
         // 3. Pre-Transaction Gateway Refund Dispatch (CRITICAL INVARIANT per ADR 0011)
         // Dispatches remote HTTP call BEFORE opening database transaction to prevent row lock contention.
-        $isOnlinePayment = !empty($reservation->mercadopagoPaymentId);
-        $mpPaymentId = $isOnlinePayment ? $reservation->mercadopagoPaymentId : null;
         $receipt = null;
         $mpRefundId = null;
 
@@ -1318,6 +1335,10 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
         // 4. Database Transaction for Local State Mutation
         $tz = new DateTimeZone('America/Bogota');
         $now = new DateTimeImmutable('now', $tz);
+        $newRefundedAmount = round($alreadyRefunded + $refundAmount, 2);
+        $policyRetention = $isVoid
+            ? 0.0
+            : max(0.0, round($totalPrice - $newRefundedAmount, 2));
 
         /** @var array{0: Reservation, 1: int|null} $transactionResult */
         $transactionResult = $this->persistencePort->executeInTransaction(function () use (
@@ -1326,8 +1347,11 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
             $reason,
             $refundAmount,
             $alreadyRefunded,
+            $newRefundedAmount,
+            $policyRetention,
             $totalPrice,
             $isOnlinePayment,
+            $isVoid,
             $mpPaymentId,
             $mpRefundId,
             $request,
@@ -1335,7 +1359,9 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
         ): array {
             $dateStr = $now->format('Y-m-d H:i');
             $cancelNote = sprintf('[Cancelled %s] %s', $dateStr, $reason);
-            if ($refundAmount > 0.0) {
+            if ($isVoid) {
+                $cancelNote .= ' (Voided: No payment collected, $0 retained)';
+            } elseif ($refundAmount > 0.0) {
                 $cancelNote .= sprintf(
                     ' (Refund: COP %s, type: %s)',
                     number_format($refundAmount, 2, '.', ''),
@@ -1348,12 +1374,15 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
             $existingNotes = $reservation->notes !== null ? trim($reservation->notes) : '';
             $updatedNotes = $existingNotes !== '' ? $existingNotes . "\n" . $cancelNote : $cancelNote;
 
-            $newRefundedAmount = round($alreadyRefunded + $refundAmount, 2);
-            $newPaymentStatus = $reservation->paymentStatus ?? 'pending_payment';
-            if ($newRefundedAmount >= $totalPrice && $totalPrice > 0.0) {
-                $newPaymentStatus = 'refunded';
-            } elseif ($newRefundedAmount > 0.0) {
-                $newPaymentStatus = 'partially_refunded';
+            if ($isVoid) {
+                $newPaymentStatus = 'voided';
+            } else {
+                $newPaymentStatus = $reservation->paymentStatus ?? 'pending_payment';
+                if ($newRefundedAmount >= $totalPrice && $totalPrice > 0.0) {
+                    $newPaymentStatus = 'refunded';
+                } elseif ($newRefundedAmount > 0.0) {
+                    $newPaymentStatus = 'partially_refunded';
+                }
             }
 
             $cancelledReservation = $reservation->withRefund(
@@ -1404,10 +1433,12 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
                 ],
                 payloadAfter: [
                     'status' => 'cancelled',
+                    'payment_status' => $newPaymentStatus,
                     'reason' => $reason,
                     'refund_type' => $request->refundInstruction->type,
                     'refund_amount' => $refundAmount,
                     'new_refunded_amount' => $newRefundedAmount,
+                    'policy_retention' => $policyRetention,
                 ],
                 actor: $request->actor
             );
@@ -1435,14 +1466,14 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
         });
 
         [$savedReservation, $auditLogId] = $transactionResult;
-        $policyRetention = max(0.0, round($totalPrice - ($alreadyRefunded + $refundAmount), 2));
+        $effectiveSendEmail = $isVoid ? false : $request->sendCancellationEmail;
 
         $cancellationResult = new CancellationResult(
             reservation: $savedReservation,
             refundReceipt: $receipt,
             refundAmountCop: $refundAmount,
             policyRetentionCop: $policyRetention,
-            emailSent: $request->sendCancellationEmail,
+            emailSent: $effectiveSendEmail,
             auditLogId: $auditLogId
         );
 
