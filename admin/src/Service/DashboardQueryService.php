@@ -322,10 +322,11 @@ final class DashboardQueryService implements DashboardQueryServiceInterface
         $currentWeekDays = array_fill(0, 7, null);
         $colIndex = 0;
         $colMonthLabel = null;
+        $colMonthKey = null;
 
-        /** @var list<array{label: string, startCol: int, span: int}> $monthHeaders */
+        /** @var list<array{label: string, startCol: int, span: int, month: string}> $monthHeaders */
         $monthHeaders = [];
-        /** @var ?array{label: string, startCol: int, span: int} $currentMonthHeader */
+        /** @var ?array{label: string, startCol: int, span: int, month: string} $currentMonthHeader */
         $currentMonthHeader = null;
 
         $propertiesToEval = ($propertyId === 'all') ? ['1606', '1707'] : [$propertyId];
@@ -489,7 +490,9 @@ final class DashboardQueryService implements DashboardQueryServiceInterface
 
             if ($dayOfMonth === 1) {
                 $monthLabel = $cursor->format('M');
+                $monthKey = $cursor->format('Y-m');
                 $colMonthLabel = $monthLabel;
+                $colMonthKey = $monthKey;
 
                 if ($currentMonthHeader !== null) {
                     $currentMonthHeader['span'] = $colIndex - $currentMonthHeader['startCol'];
@@ -499,6 +502,7 @@ final class DashboardQueryService implements DashboardQueryServiceInterface
                     'label' => $monthLabel,
                     'startCol' => $colIndex,
                     'span' => 0,
+                    'month' => $monthKey,
                 ];
             }
 
@@ -549,11 +553,13 @@ final class DashboardQueryService implements DashboardQueryServiceInterface
                 $columns[] = new HeatmapWeekColumn(
                     weekNumber: $colIndex + 1,
                     days: $currentWeekDays,
-                    monthLabel: $colMonthLabel
+                    monthLabel: $colMonthLabel,
+                    monthKey: $colMonthKey
                 );
                 $colIndex++;
                 $currentWeekDays = array_fill(0, 7, null);
                 $colMonthLabel = null;
+                $colMonthKey = null;
             }
 
             $cursor = $cursor->modify('+1 day');

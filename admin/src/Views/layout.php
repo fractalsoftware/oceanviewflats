@@ -192,6 +192,7 @@
 </footer>
 
     <script src="/assets/random-avatar-generator.js"></script>
+    <script src="/assets/calendar-selection.js"></script>
     <script src="/assets/admin.js"></script>
 
 </body>

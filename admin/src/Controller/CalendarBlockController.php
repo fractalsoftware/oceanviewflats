@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Admin\Controller;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use OceanViewFlats\Admin\Audit\AuditLogger;
+use OceanViewFlats\Admin\Auth\AdminRole;
 use OceanViewFlats\Admin\Auth\AdminSessionUser;
 use OceanViewFlats\Admin\Http\Request;
 use OceanViewFlats\Admin\Http\Response;
@@ -29,7 +32,8 @@ final class CalendarBlockController
         private readonly ViewRenderer $viewRenderer,
         private readonly AuditLogger $auditLogger,
         private readonly ?InboundChannelSyncServiceInterface $syncService = null,
-        private readonly ?ReservationRepositoryInterface $reservationRepository = null
+        private readonly ?ReservationRepositoryInterface $reservationRepository = null,
+        private readonly ?DateTimeImmutable $now = null
     ) {
     }
 
@@ -76,6 +80,89 @@ final class CalendarBlockController
     }
 
     /**
+     * GET /calendar-blocks/{id} (and /calendar/blocks/{id}):
+     * Renders the slide-over Maintenance Block detail drawer into #drawer-container.
+     *
+     * @param array<string, mixed> $session
+     */
+    public function show(Request $request, array &$session): Response
+    {
+        $rawId = trim((string) ($request->getAttribute('id') ?? ''));
+        $id = ($rawId !== '' && ctype_digit($rawId)) ? (int) $rawId : 0;
+        $block = $id > 0 ? $this->blockRepository->findById($id) : null;
+
+        if ($block === null) {
+            if ($request->isHtmx()) {
+                $errorBanner = '
+                    <div class="fixed inset-0 z-40 bg-gray-900/50 backdrop-blur-xs flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Maintenance Block not found">
+                        <div class="bg-white rounded-xl shadow-xl p-6 max-w-sm text-center border border-gray-200">
+                            <p class="text-sm font-semibold text-rose-600 mb-2">Maintenance Block not found</p>
+                            <p class="text-xs text-gray-500 mb-4">No Maintenance Block exists with ID #' . htmlspecialchars($rawId !== '' ? $rawId : '0', ENT_QUOTES, 'UTF-8') . '.</p>
+                            <button type="button" data-action="close-calendar-block-drawer" class="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-xs rounded-md text-gray-700 font-medium cursor-pointer">Dismiss</button>
+                        </div>
+                    </div>
+                ';
+                return Response::html($errorBanner, 404);
+            }
+
+            return Response::html('Maintenance Block not found.', 404);
+        }
+
+        $isConcluded = $block->isConcluded($this->now);
+        $todayStr = ($this->now ?? new DateTimeImmutable('today', new DateTimeZone('America/Bogota')))->format('Y-m-d');
+        $isActive = !$isConcluded && $block->startDate <= $todayStr;
+        $nights = max(1, count($block->nights()));
+        $canManage = AdminRole::fromSession($session)->canManage();
+        $csrfToken = (string) ($session['csrf_token'] ?? '');
+
+        $hxCurrentPath = $this->extractCurrentUrlPath($request);
+        $returnContext = ($hxCurrentPath === '/calendar-blocks' || $hxCurrentPath === '/calendar/blocks')
+            ? 'calendar_blocks_drawer'
+            : 'calendar_drawer';
+
+        $drawerHtml = $this->viewRenderer->renderPartial('calendar_blocks/_detail_drawer.php', [
+            'block' => $block,
+            'nights' => $nights,
+            'isConcluded' => $isConcluded,
+            'isActive' => $isActive,
+            'canManage' => $canManage,
+            'csrfToken' => $csrfToken,
+            'returnContext' => $returnContext,
+        ]);
+
+        if ($request->isHtmx() && $request->getHeader('HX-Target') !== 'body') {
+            return Response::html($drawerHtml, 200);
+        }
+
+        // Direct browser navigation or HX-Target: body renders full page with drawer pre-opened
+        $propertyId = $this->resolvePropertyId((string) $request->getQuery('property_id', 'all'));
+        $filter = $this->resolveFilter((string) $request->getQuery('filter', 'upcoming'));
+        $viewContainerHtml = $this->renderViewContainerHtml($propertyId, $filter, oob: false, session: $session);
+        $headerActionsHtml = $this->renderHeaderActionsHtml($propertyId, $filter, oob: false);
+        $panelData = ChannelSyncController::buildPanelViewData(
+            syncService: $this->syncService,
+            csrfToken: $csrfToken,
+            notice: null,
+            ledger: $this->ledger,
+            reservationRepository: $this->reservationRepository
+        );
+
+        $fullHtml = $this->viewRenderer->render('calendar_blocks/index.php', [
+            'propertyId' => $propertyId,
+            'filter' => $filter,
+            'headerActionsHtml' => $headerActionsHtml,
+            'viewContainerHtml' => $viewContainerHtml,
+            'drawerHtml' => $drawerHtml,
+            'csrfToken' => $csrfToken,
+            'currentUser' => AdminSessionUser::fromSession($session),
+            'currentRoute' => Router::normalizePath($request->getUri()),
+            'channelSyncPanel' => $panelData,
+        ]);
+
+        return Response::html($fullHtml, 200);
+    }
+
+    /**
      * GET /calendar-blocks/new: Renders modal dialog for adding a new maintenance hold.
      *
      * @param array<string, mixed> $session
@@ -89,6 +176,10 @@ final class CalendarBlockController
 
         $startDate = trim((string) $request->getQuery('start_date', ''));
         $endDate = trim((string) $request->getQuery('end_date', ''));
+        $returnContext = $this->resolveReturnContext(
+            $request,
+            trim((string) $request->getQuery('return_context', ''))
+        );
 
         $modalHtml = $this->viewRenderer->renderPartial('calendar_blocks/_modal_form.php', [
             'propertyId' => $selectedPropertyId,
@@ -100,6 +191,7 @@ final class CalendarBlockController
             'errors' => [],
             'infoMessage' => null,
             'filter' => $filter,
+            'returnContext' => $returnContext,
         ]);
 
         return Response::html($modalHtml, 200);
@@ -118,6 +210,10 @@ final class CalendarBlockController
         $endDate = trim((string) $request->getPost('end_date', ''));
         $reason = trim((string) $request->getPost('reason', ''));
         $filter = $this->resolveFilter((string) $request->getPost('current_filter', 'upcoming'));
+        $returnContext = $this->resolveReturnContext(
+            $request,
+            trim((string) $request->getPost('return_context', ''))
+        );
         $csrfToken = (string) ($session['csrf_token'] ?? '');
 
         // 1. Validate CSRF token
@@ -186,6 +282,7 @@ final class CalendarBlockController
                 'errors' => $errors,
                 'infoMessage' => $infoMessage,
                 'filter' => $filter,
+                'returnContext' => $returnContext,
             ]);
 
             return new Response(
@@ -229,22 +326,33 @@ final class CalendarBlockController
             userAgent: (string) $request->getHeader('User-Agent', '')
         );
 
-        // 7. Response: close modal and re-render blocks container & header actions
+        // 7. Response: close modal cleanly without missing OOB targets when invoked from /reservations
         $viewPropertyId = $this->resolvePropertyId((string) $request->getPost('current_property_id', $propertyId));
 
-        $viewContainerHtml = $this->renderViewContainerHtml(
-            $viewPropertyId,
-            $filter,
-            oob: true,
-            session: $session
-        );
-        $headerActionsHtml = $this->renderHeaderActionsHtml(
-            $viewPropertyId,
-            $filter,
-            oob: true
-        );
-
         if ($request->isHtmx()) {
+            if ($this->isCalendarReturnContext($returnContext)) {
+                return new Response(
+                    statusCode: 200,
+                    headers: [
+                        'Content-Type' => 'text/html; charset=UTF-8',
+                        'HX-Trigger' => 'blockSaved',
+                    ],
+                    body: '<div id="modal-container" hx-swap-oob="innerHTML"></div>'
+                );
+            }
+
+            $viewContainerHtml = $this->renderViewContainerHtml(
+                $viewPropertyId,
+                $filter,
+                oob: true,
+                session: $session
+            );
+            $headerActionsHtml = $this->renderHeaderActionsHtml(
+                $viewPropertyId,
+                $filter,
+                oob: true
+            );
+
             $responseHtml = $viewContainerHtml . "\n" . $headerActionsHtml . "\n" . '<div id="modal-container" hx-swap-oob="innerHTML"></div>';
 
             return new Response(
@@ -255,6 +363,10 @@ final class CalendarBlockController
                 ],
                 body: $responseHtml
             );
+        }
+
+        if ($this->isCalendarReturnContext($returnContext)) {
+            return Response::redirect('/reservations?view=calendar');
         }
 
         return Response::redirect('/calendar-blocks?property_id=' . urlencode($viewPropertyId) . '&filter=' . urlencode($filter));
@@ -271,6 +383,8 @@ final class CalendarBlockController
         $id = (int) $request->getAttribute('id');
         $propertyId = $this->resolvePropertyId((string) $request->getQuery('property_id', (string) $request->getPost('property_id', 'all')));
         $filter = $this->resolveFilter((string) $request->getQuery('filter', (string) $request->getPost('filter', 'upcoming')));
+        $explicitReturnContext = trim((string) $request->getPost('return_context', (string) $request->getQuery('return_context', '')));
+        $returnContext = $this->resolveReturnContext($request, $explicitReturnContext);
         $csrfToken = (string) ($session['csrf_token'] ?? '');
 
         // 1. Verify CSRF for mutating requests
@@ -286,7 +400,7 @@ final class CalendarBlockController
         }
 
         // 3. Immutability Invariant: Concluded historical blocks cannot be deleted (ADR 0006)
-        if ($block->isConcluded()) {
+        if ($block->isConcluded($this->now)) {
             return Response::html('<div class="p-4 text-xs text-rose-600 font-semibold">Concluded historical maintenance blocks cannot be deleted.</div>', 422);
         }
 
@@ -307,20 +421,54 @@ final class CalendarBlockController
             userAgent: (string) $request->getHeader('User-Agent', '')
         );
 
-        // 6. Response: re-render view container and header actions
-        $viewContainerHtml = $this->renderViewContainerHtml(
-            $propertyId,
-            $filter,
-            oob: false,
-            session: $session
-        );
-        $headerActionsHtml = $this->renderHeaderActionsHtml(
-            $propertyId,
-            $filter,
-            oob: true
-        );
-
+        // 6. Response: close drawer cleanly on /reservations or re-render /calendar-blocks table
         if ($request->isHtmx()) {
+            if ($this->isCalendarReturnContext($returnContext)) {
+                return new Response(
+                    statusCode: 200,
+                    headers: [
+                        'Content-Type' => 'text/html; charset=UTF-8',
+                        'HX-Trigger' => 'blockReleased',
+                    ],
+                    body: '<div id="drawer-container" hx-swap-oob="innerHTML"></div>'
+                );
+            }
+
+            if ($returnContext === 'calendar_blocks_drawer') {
+                $viewContainerOobHtml = $this->renderViewContainerHtml(
+                    $propertyId,
+                    $filter,
+                    oob: true,
+                    session: $session
+                );
+                $headerActionsHtml = $this->renderHeaderActionsHtml(
+                    $propertyId,
+                    $filter,
+                    oob: true
+                );
+
+                return new Response(
+                    statusCode: 200,
+                    headers: [
+                        'Content-Type' => 'text/html; charset=UTF-8',
+                        'HX-Trigger' => 'blockReleased',
+                    ],
+                    body: $viewContainerOobHtml . "\n" . $headerActionsHtml . "\n" . '<div id="drawer-container" hx-swap-oob="innerHTML"></div>'
+                );
+            }
+
+            $viewContainerHtml = $this->renderViewContainerHtml(
+                $propertyId,
+                $filter,
+                oob: false,
+                session: $session
+            );
+            $headerActionsHtml = $this->renderHeaderActionsHtml(
+                $propertyId,
+                $filter,
+                oob: true
+            );
+
             return new Response(
                 statusCode: 200,
                 headers: [
@@ -329,6 +477,10 @@ final class CalendarBlockController
                 ],
                 body: $viewContainerHtml . "\n" . $headerActionsHtml
             );
+        }
+
+        if ($this->isCalendarReturnContext($returnContext)) {
+            return Response::redirect('/reservations?view=calendar');
         }
 
         return Response::redirect('/calendar-blocks?property_id=' . urlencode($propertyId) . '&filter=' . urlencode($filter));
@@ -388,5 +540,35 @@ final class CalendarBlockController
     {
         $cleaned = trim($raw);
         return in_array($cleaned, ['upcoming', 'past', 'all'], true) ? $cleaned : 'upcoming';
+    }
+    private function resolveReturnContext(Request $request, string $explicitContext): string
+    {
+        $normalized = strtolower(trim($explicitContext));
+        if (in_array($normalized, ['calendar', 'calendar_drawer', 'reservations', 'calendar_blocks_drawer', 'calendar_blocks'], true)) {
+            return $normalized;
+        }
+
+        $currentPath = $this->extractCurrentUrlPath($request);
+        if ($currentPath === '/reservations' || str_starts_with($currentPath, '/reservations/')) {
+            return 'calendar';
+        }
+
+        return '';
+    }
+
+    private function isCalendarReturnContext(string $returnContext): bool
+    {
+        return in_array($returnContext, ['calendar', 'calendar_drawer', 'reservations'], true);
+    }
+
+    private function extractCurrentUrlPath(Request $request): string
+    {
+        $rawUrl = trim((string) ($request->getHeader('HX-Current-URL') ?? ''));
+        if ($rawUrl === '') {
+            return '';
+        }
+
+        $parsedPath = parse_url($rawUrl, PHP_URL_PATH);
+        return is_string($parsedPath) ? rtrim($parsedPath, '/') : '';
     }
 }

@@ -32,6 +32,7 @@ use OceanViewFlats\Admin\Repository\AdminRateRepository;
 use OceanViewFlats\Admin\Repository\AdminReservationRepository;
 use OceanViewFlats\Admin\Service\DashboardQueryService;
 use OceanViewFlats\Admin\Service\PublicUrlBuilder;
+use OceanViewFlats\Admin\Service\ReservationCalendarQueryService;
 use OceanViewFlats\Admin\Views\ViewRenderer;
 use OceanViewFlats\Domain\Finance\FinanceLedgerEngine;
 use OceanViewFlats\Domain\Finance\FinanceLedgerEngineInterface;
@@ -260,28 +261,6 @@ final class AdminApp
         $piiRedactionService = $options['pii_redaction_service']
             ?? new PdoPiiRedactionService($pdo, $reservationRepository);
 
-        $reservationController = new ReservationController(
-            repository: $reservationRepository,
-            search: $reservationSearch,
-            viewRenderer: $viewRenderer,
-            auditLogger: $auditLogger,
-            ledger: $ledger,
-            quoteEngine: $quoteEngine,
-            emailSender: $emailSender,
-            lifecycleService: $lifecycleService,
-            publicSiteUrl: $publicSiteUrl,
-            paymentGateway: $paymentGateway,
-            cancellationEmailRenderer: $cancellationEmailRenderer,
-            pdo: $pdo,
-            urlBuilder: $urlBuilder,
-            clearanceRepo: $clearanceRepo,
-            clearanceSync: $clearanceSync,
-            lifecycleEngine: $lifecycleEngine,
-            bookingFulfillment: $bookingFulfillment,
-            alertDismissalRepo: $dismissalRepo,
-            piiRedactionService: $piiRedactionService
-        );
-
         // 6. Rates Repository & Controller
         /** @var RateRepositoryInterface $rateRepo */
         $rateRepo = $options['rate_repository']
@@ -302,6 +281,10 @@ final class AdminApp
             cacheDir: $cacheDir
         );
 
+        $calendarNow = isset($options['calendar_now']) && $options['calendar_now'] instanceof \DateTimeImmutable
+            ? $options['calendar_now']
+            : null;
+
         // 7. Channel Sync & Calendar Blocks Controllers
         $channelSyncController = new ChannelSyncController(
             syncService: $channelSyncService,
@@ -317,7 +300,8 @@ final class AdminApp
             viewRenderer: $viewRenderer,
             auditLogger: $auditLogger,
             syncService: $channelSyncService,
-            reservationRepository: $reservationRepository
+            reservationRepository: $reservationRepository,
+            now: $calendarNow
         );
 
         // 8. Dashboard Dependencies & Controller
@@ -344,6 +328,43 @@ final class AdminApp
                 ratesConfig: $ratesConfig,
                 parafiscalRepository: $parafiscalRepository
             );
+
+        /** @var ReservationCalendarQueryService $reservationCalendarQueryService */
+        $reservationCalendarQueryService = $options['reservation_calendar_service']
+            ?? new ReservationCalendarQueryService(
+                reservationRepository: $reservationRepository,
+                rateRepository: $rateRepo,
+                ratesConfig: $ratesConfig,
+                financialReportEngine: $financialReportEngine,
+                maintenanceBlockRepository: $calendarBlockRepo,
+                ledger: $ledger,
+                clearanceRepository: $clearanceRepo,
+                dismissalRepository: $dismissalRepo
+            );
+
+        $reservationController = new ReservationController(
+            repository: $reservationRepository,
+            search: $reservationSearch,
+            viewRenderer: $viewRenderer,
+            auditLogger: $auditLogger,
+            ledger: $ledger,
+            quoteEngine: $quoteEngine,
+            emailSender: $emailSender,
+            lifecycleService: $lifecycleService,
+            publicSiteUrl: $publicSiteUrl,
+            paymentGateway: $paymentGateway,
+            cancellationEmailRenderer: $cancellationEmailRenderer,
+            pdo: $pdo,
+            urlBuilder: $urlBuilder,
+            clearanceRepo: $clearanceRepo,
+            clearanceSync: $clearanceSync,
+            lifecycleEngine: $lifecycleEngine,
+            bookingFulfillment: $bookingFulfillment,
+            alertDismissalRepo: $dismissalRepo,
+            piiRedactionService: $piiRedactionService,
+            calendarQueryService: $reservationCalendarQueryService,
+            calendarNow: $calendarNow
+        );
 
         /** @var DashboardQueryServiceInterface $dashboardQueryService */
         $dashboardQueryService = $options['dashboard_query_service'] ?? new DashboardQueryService(
@@ -461,6 +482,8 @@ final class AdminApp
             ->get('/calendar/blocks', [$calendarBlockController, 'index'], RouteAccess::AUTHENTICATED)
             ->get('/calendar-blocks/new', [$calendarBlockController, 'newHold'], RouteAccess::MANAGER)
             ->get('/calendar/blocks/new', [$calendarBlockController, 'newHold'], RouteAccess::MANAGER)
+            ->get('/calendar-blocks/{id}', [$calendarBlockController, 'show'], RouteAccess::AUTHENTICATED)
+            ->get('/calendar/blocks/{id}', [$calendarBlockController, 'show'], RouteAccess::AUTHENTICATED)
             ->post('/calendar-blocks', [$calendarBlockController, 'create'], RouteAccess::MANAGER)
             ->post('/calendar/blocks', [$calendarBlockController, 'create'], RouteAccess::MANAGER)
             ->delete('/calendar-blocks/{id}', [$calendarBlockController, 'delete'], RouteAccess::MANAGER)

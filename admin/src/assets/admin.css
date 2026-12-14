@@ -79,3 +79,23 @@ body.htmx-request #global-progress-bar {
 		font-size: 16px !important;
 	}
 }
+
+.calendar-bar-maintenance-hatch {
+	background-image: repeating-linear-gradient(
+		-45deg,
+		color-mix(in oklab, var(--color-amber-600) 14%, transparent) 0,
+		color-mix(in oklab, var(--color-amber-600) 14%, transparent) 5px,
+		transparent 5px,
+		transparent 10px
+	);
+}
+
+.calendar-bar-channel-hatch {
+	background-image: repeating-linear-gradient(
+		-45deg,
+		color-mix(in oklab, var(--color-orange-600) 14%, transparent) 0,
+		color-mix(in oklab, var(--color-orange-600) 14%, transparent) 5px,
+		transparent 5px,
+		transparent 10px
+	);
+}

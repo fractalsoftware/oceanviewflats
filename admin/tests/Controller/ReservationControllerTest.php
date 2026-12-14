@@ -171,20 +171,35 @@ final class ReservationControllerTest extends TestCase
 
     public function testIndexReturnsFullPageForStandardBrowserRequest(): void
     {
-        $response = $this->executeIndex();
-        $this->assertSame(200, $response->getStatusCode());
-        $html = $response->getBody();
+        $calendarResponse = $this->executeIndex();
+        $this->assertSame(200, $calendarResponse->getStatusCode());
+        $calendarHtml = $calendarResponse->getBody();
 
-        $this->assertStringContainsString('<!DOCTYPE html>', $html);
-        $this->assertStringContainsString('Reservations Management', $html);
-        $this->assertStringContainsString('id="search-input"', $html);
-        $this->assertStringContainsString('Alice Smith', $html);
-        $this->assertStringContainsString('Bob Jones', $html);
+        $this->assertStringContainsString('<!DOCTYPE html>', $calendarHtml);
+        $this->assertStringContainsString('Reservations Management', $calendarHtml);
+        $this->assertStringContainsString('id="reservation-calendar-container"', $calendarHtml);
+        $this->assertStringContainsString('data-view-switcher="calendar"', $calendarHtml);
+        $this->assertStringContainsString('data-view-switcher="list"', $calendarHtml);
+
+        $listResponse = $this->executeIndex(new Request('GET', '/reservations', query: ['view' => 'list']));
+        $this->assertSame(200, $listResponse->getStatusCode());
+        $listHtml = $listResponse->getBody();
+
+        $this->assertStringContainsString('<!DOCTYPE html>', $listHtml);
+        $this->assertStringContainsString('Reservations Management', $listHtml);
+        $this->assertStringContainsString('id="search-input"', $listHtml);
+        $this->assertStringContainsString('Alice Smith', $listHtml);
+        $this->assertStringContainsString('Bob Jones', $listHtml);
     }
 
     public function testIndexReturnsTablePartialForHtmxRequest(): void
     {
-        $partial = $this->executeIndex(new Request('GET', '/reservations', server: ['HTTP_HX_REQUEST' => 'true']));
+        $partial = $this->executeIndex(new Request(
+            'GET',
+            '/reservations',
+            query: ['view' => 'list'],
+            server: ['HTTP_HX_REQUEST' => 'true', 'HTTP_HX_TARGET' => 'reservations-table-container']
+        ));
 
         $this->assertSame(200, $partial->getStatusCode());
         $content = $partial->getBody();
@@ -200,8 +215,8 @@ final class ReservationControllerTest extends TestCase
         $filteredReq = new Request(
             'GET',
             '/reservations',
-            query: ['property_id' => '1707'],
-            server: ['HTTP_HX_REQUEST' => 'true']
+            query: ['view' => 'list', 'property_id' => '1707'],
+            server: ['HTTP_HX_REQUEST' => 'true', 'HTTP_HX_TARGET' => 'reservations-table-container']
         );
         $html = $this->executeIndex($filteredReq)->getBody();
 

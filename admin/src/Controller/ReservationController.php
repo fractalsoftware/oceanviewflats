@@ -14,6 +14,7 @@ use OceanViewFlats\Admin\Http\Response;
 use OceanViewFlats\Admin\Http\Router;
 use OceanViewFlats\Admin\Service\AdminReservationUpdateService;
 use OceanViewFlats\Admin\Service\PublicUrlBuilder;
+use OceanViewFlats\Admin\Service\ReservationCalendarQueryService;
 use OceanViewFlats\Admin\Views\ViewRenderer;
 use OceanViewFlats\Domain\Payment\PaymentGatewayInterface;
 use OceanViewFlats\Domain\Fulfillment\AdminContext;
@@ -79,8 +80,21 @@ final class ReservationController
     private readonly ?PiiRedactionServiceInterface $piiRedactionService;
     private readonly ReservationLifecycleEngineInterface $lifecycleEngine;
     private readonly AdminReservationUpdateService $updateService;
+    private readonly ReservationCalendarQueryService $calendarQueryService;
 
     public const AUTHORIZED_PII_REDACTION_ROLES = ['admin', 'superadmin'];
+    public const VIEW_CALENDAR = 'calendar';
+    public const VIEW_LIST = 'list';
+
+    /** @var list<string> */
+    private const LIST_ONLY_QUERY_PARAMS = [
+        'search',
+        'status',
+        'check_in_from',
+        'check_in_to',
+        'sort_by',
+        'page',
+    ];
 
     public function __construct(
         private readonly ReservationRepositoryInterface $repository,
@@ -102,7 +116,9 @@ final class ReservationController
         private readonly ?BookingFulfillmentInterface $bookingFulfillment = null,
         ?AdminReservationUpdateService $updateService = null,
         ?OperationalAlertDismissalRepositoryInterface $alertDismissalRepo = null,
-        ?PiiRedactionServiceInterface $piiRedactionService = null
+        ?PiiRedactionServiceInterface $piiRedactionService = null,
+        ?ReservationCalendarQueryService $calendarQueryService = null,
+        private readonly ?DateTimeImmutable $calendarNow = null
     ) {
         $this->cancellationEmailRenderer = $cancellationEmailRenderer ?? new CancellationEmailRenderer($this->publicSiteUrl);
         $this->urlBuilder = $urlBuilder ?? new PublicUrlBuilder($this->publicSiteUrl);
@@ -128,35 +144,73 @@ final class ReservationController
             clearanceSync: $this->clearanceSync,
             alertDismissalRepo: $this->alertDismissalRepo
         );
+        $this->calendarQueryService = $calendarQueryService ?? new ReservationCalendarQueryService(
+            reservationRepository: $this->repository,
+            ledger: $this->ledger,
+            clearanceRepository: $this->clearanceRepo,
+            dismissalRepository: $this->alertDismissalRepo
+        );
     }
 
     /**
-     * Lists reservations with pagination, live debounced filtering, and sorting.
+     * Resolves the active /reservations view mode ('calendar' or 'list').
+     *
+     * Rules:
+     * 1. Explicit `view=calendar` or `view=list` is always honored.
+     * 2. When `view` is omitted, any non-empty legacy List-only query parameter
+     *    (`search`, `status`, `check_in_from`, `check_in_to`, `sort_by`, `page`)
+     *    automatically falls back to `list` so bookmarks and deep links work seamlessly.
+     * 3. Otherwise defaults to `calendar`.
+     *
+     * @param array<string, mixed> $query
+     */
+    public function resolveViewMode(array $query): string
+    {
+        $explicitView = strtolower(trim((string) ($query['view'] ?? '')));
+        if ($explicitView === self::VIEW_CALENDAR || $explicitView === self::VIEW_LIST) {
+            return $explicitView;
+        }
+
+        foreach (self::LIST_ONLY_QUERY_PARAMS as $listOnlyParam) {
+            if (array_key_exists($listOnlyParam, $query) && trim((string) $query[$listOnlyParam]) !== '') {
+                return self::VIEW_LIST;
+            }
+        }
+
+        return self::VIEW_CALENDAR;
+    }
+
+    /**
+     * Renders /reservations in either Reservation Calendar mode (default) or paginated List mode,
+     * supporting targeted HTMX partial refreshes for workspace, calendar, and table containers.
      *
      * @param array<string, mixed> $session
      */
     public function list(Request $request, array &$session): Response
     {
         $filters = $request->getAllQuery();
-        $criteria = ReservationSearchCriteria::fromArray($filters);
-        $searchResult = $this->search->search($criteria);
+        $viewMode = $this->resolveViewMode($filters);
+        $hxTarget = trim((string) ($request->getHeader('HX-Target') ?? ''));
 
-        if ($request->isHtmx()) {
-            $tableHtml = $this->viewRenderer->renderPartial('reservations/_table.php', [
-                'items' => $searchResult->items,
-                'total' => $searchResult->totalCount,
-                'page' => $searchResult->page,
-                'per_page' => $searchResult->limit,
-                'total_pages' => $searchResult->totalPages,
-                'filters' => $filters,
-            ]);
-            return Response::html($tableHtml);
+        if ($request->isHtmx() && $hxTarget !== 'body') {
+            if ($hxTarget === 'reservations-workspace') {
+                return Response::html($this->renderWorkspaceHtml($session, $filters, $viewMode));
+            }
+
+            if ($viewMode === self::VIEW_CALENDAR && $hxTarget !== 'reservations-table-container') {
+                return Response::html($this->renderCalendarPartialHtml($session, $filters));
+            }
+
+            $criteria = ReservationSearchCriteria::fromArray($filters);
+            $searchResult = $this->search->search($criteria);
+
+            return Response::html($this->renderTablePartialHtml($searchResult, $filters));
         }
 
         return Response::html($this->renderFullDashboard(
             session: $session,
             filters: $filters,
-            searchResult: $searchResult,
+            viewMode: $viewMode,
             currentRoute: Router::normalizePath($request->getUri())
         ));
     }
@@ -980,6 +1034,88 @@ final class ReservationController
 
 
     /**
+     * @param array<string, mixed> $filters
+     */
+    private function renderTablePartialHtml(ReservationSearchResult $result, array $filters): string
+    {
+        return $this->viewRenderer->renderPartial('reservations/_table.php', [
+            'items' => $result->items,
+            'total' => $result->totalCount,
+            'page' => $result->page,
+            'per_page' => $result->limit,
+            'total_pages' => $result->totalPages,
+            'filters' => $filters,
+        ]);
+    }
+
+    /**
+     * @param array<string, mixed> $session
+     * @param array<string, mixed> $filters
+     */
+    private function renderCalendarPartialHtml(array $session, array $filters): string
+    {
+        $monthParam = isset($filters['month']) ? (string) $filters['month'] : null;
+        $propertyFilter = (string) ($filters['property_id'] ?? 'all');
+        $isPrivileged = AdminRole::fromSession($session)->isPrivileged();
+        $showRates = ReservationCalendarQueryService::parseLayerToggle($filters['show_rates'] ?? null, true);
+        $showHolidays = ReservationCalendarQueryService::parseLayerToggle($filters['show_holidays'] ?? null, true);
+        $highlightSource = ReservationCalendarQueryService::normalizeHighlightSource($filters['highlight_source'] ?? null);
+        $highlightRegistry = ReservationCalendarQueryService::normalizeHighlightRegistry($filters['highlight_registry'] ?? null);
+
+        $calendar = $this->calendarQueryService->getMonthCalendar(
+            month: $monthParam,
+            propertyFilter: $propertyFilter,
+            now: $this->calendarNow,
+            isPrivileged: $isPrivileged
+        );
+
+        return $this->viewRenderer->renderPartial('reservations/_calendar.php', [
+            'calendar' => $calendar,
+            'filters' => $filters,
+            'currentUser' => AdminSessionUser::fromSession($session),
+            'isPrivileged' => $isPrivileged,
+            'showRates' => $showRates,
+            'showHolidays' => $showHolidays,
+            'highlightSource' => $highlightSource,
+            'highlightRegistry' => $highlightRegistry,
+        ]);
+    }
+
+    /**
+     * @param array<string, mixed> $session
+     * @param array<string, mixed> $filters
+     */
+    private function renderWorkspaceHtml(
+        array $session,
+        array $filters,
+        string $viewMode,
+        ?ReservationSearchResult $searchResult = null
+    ): string {
+        $activeView = $viewMode === self::VIEW_LIST ? self::VIEW_LIST : self::VIEW_CALENDAR;
+        $propertyFilter = ReservationCalendarQueryService::normalizePropertyFilter((string) ($filters['property_id'] ?? 'all'));
+        $monthParam = isset($filters['month']) ? trim((string) $filters['month']) : '';
+
+        $calendarHtml = '';
+        $tableHtml = '';
+        if ($activeView === self::VIEW_CALENDAR) {
+            $calendarHtml = $this->renderCalendarPartialHtml($session, $filters);
+        } else {
+            $result = $searchResult ?? $this->search->search(ReservationSearchCriteria::fromArray($filters));
+            $tableHtml = $this->renderTablePartialHtml($result, $filters);
+        }
+
+        return $this->viewRenderer->renderPartial('reservations/_workspace.php', [
+            'activeView' => $activeView,
+            'propertyFilter' => $propertyFilter,
+            'monthParam' => $monthParam,
+            'calendarHtml' => $calendarHtml,
+            'tableHtml' => $tableHtml,
+            'filters' => $filters,
+            'currentUser' => AdminSessionUser::fromSession($session),
+        ]);
+    }
+
+    /**
      * @param array<string, mixed> $session
      * @param array<string, mixed> $filters
      */
@@ -990,17 +1126,11 @@ final class ReservationController
         ?string $drawerHtml = null,
         ?string $modalHtml = null,
         string $title = 'Reservations - Ocean View Flats Admin',
+        ?string $viewMode = null,
         string $currentRoute = '/reservations'
     ): string {
-        $result = $searchResult ?? $this->search->search(ReservationSearchCriteria::fromArray($filters));
-        $tableHtml = $this->viewRenderer->renderPartial('reservations/_table.php', [
-            'items' => $result->items,
-            'total' => $result->totalCount,
-            'page' => $result->page,
-            'per_page' => $result->limit,
-            'total_pages' => $result->totalPages,
-            'filters' => $filters,
-        ]);
+        $resolvedView = $viewMode ?? $this->resolveViewMode($filters);
+        $workspaceHtml = $this->renderWorkspaceHtml($session, $filters, $resolvedView, $searchResult);
 
         return $this->viewRenderer->render(
             template: 'reservations/index.php',
@@ -1009,7 +1139,8 @@ final class ReservationController
                 'currentRoute' => $currentRoute,
                 'currentUser' => AdminSessionUser::fromSession($session),
                 'csrfToken' => (string) ($session['csrf_token'] ?? ''),
-                'tableHtml' => $tableHtml,
+                'activeView' => $resolvedView,
+                'workspaceHtml' => $workspaceHtml,
                 'drawerHtml' => $drawerHtml,
                 'modalHtml' => $modalHtml,
                 'filters' => $filters,

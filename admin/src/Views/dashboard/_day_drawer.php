@@ -6,6 +6,16 @@
  * @var string $propertyFilter
  * @var string $csrfToken
  */
+
+$dayCalendarMonth = substr($summary->date, 0, 7);
+$dayCalendarParams = [
+    'view' => 'calendar',
+    'month' => $dayCalendarMonth,
+];
+if (in_array($summary->propertyFilter, ['1606', '1707'], true)) {
+    $dayCalendarParams['property_id'] = $summary->propertyFilter;
+}
+$dayCalendarHref = '/reservations?' . http_build_query($dayCalendarParams);
 ?>
 
 <div id="day-summary-drawer" class="fixed inset-0 z-40 overflow-hidden" aria-labelledby="slide-over-day-title" role="dialog" aria-modal="true">
@@ -68,6 +78,16 @@
                         Nightly Rate: <strong class="text-emerald-700 font-bold">$<?= number_format($summary->combinedRate, 0, '.', ',') ?> COP</strong>
                         &bull; <?= $summary->occupiedProperties ?> of <?= $summary->totalProperties ?> properties active
                     </p>
+                    <div class="mt-2">
+                        <a href="<?= htmlspecialchars($dayCalendarHref, ENT_QUOTES, 'UTF-8') ?>"
+                           data-day-drawer-calendar-link="true"
+                           class="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800 hover:underline transition-colors">
+                            <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                            </svg>
+                            <span>Open in Calendar &rarr;</span>
+                        </a>
+                    </div>
                 </div>
                 <button type="button"
                         data-action="close-reservation-drawer"

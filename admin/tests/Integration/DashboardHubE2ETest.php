@@ -944,6 +944,197 @@ final class DashboardHubE2ETest extends TestCase
         $this->assertStringContainsString('hx-get="/reservations/res-abnb-onboarded"', $hubAfterResp->getBody());
     }
 
+    public function testOccupancyHeatmapMonthHeadersAndDayDrawerDeepLinkToReservationCalendarAcrossPropertyFilters(): void
+    {
+        $this->seedOperationalDatabase();
+        $app = $this->createConfiguredApp();
+
+        $session = [
+            'admin_user_id' => 1,
+            'admin_user_name' => 'Manuel Admin',
+            'admin_user_email' => 'admin@oceanviewflats.com',
+            'admin_user_role' => 'admin',
+            'csrf_token' => 'csrf_token_405',
+        ];
+
+        $cot = new DateTimeZone('America/Bogota');
+        $todayObj = new DateTimeImmutable('today', $cot);
+        $firstOfCurrentMonth = new DateTimeImmutable($todayObj->format('Y-m-01'), $cot);
+
+        /** @var list<array{month: string, label: string}> $expectedHorizonMonths */
+        $expectedHorizonMonths = [];
+        for ($i = 0; $i < 7; $i++) {
+            $mDt = $firstOfCurrentMonth->modify("+{$i} months");
+            $expectedHorizonMonths[] = [
+                'month' => $mDt->format('Y-m'),
+                'label' => $mDt->format('M'),
+            ];
+        }
+
+        // 1. Verify Heatmap month-header deep-links across 'all', '1606', and '1707' Property Filters
+        foreach (['all', '1606', '1707'] as $propertyFilter) {
+            $hubReq = $propertyFilter === 'all'
+                ? new Request('GET', '/')
+                : new Request(
+                    method: 'GET',
+                    uri: '/dashboard/hub',
+                    query: ['property_id' => $propertyFilter],
+                    server: [
+                        'HTTP_HX_REQUEST' => 'true',
+                        'HTTP_HX_TARGET' => 'dashboard-hub-content',
+                    ]
+                );
+
+            $hubResp = $app->handle($hubReq, $session);
+            $this->assertSame(200, $hubResp->getStatusCode());
+            $hubHtml = $hubResp->getBody();
+
+            // Extract all month-header anchor links rendered on the Occupancy Heatmap
+            $matches = [];
+            preg_match_all(
+                '/<a\s+href="([^"]+)"[^>]*data-heatmap-month-link="(\d{4}-\d{2})"[^>]*>([^<]+)<\/a>/',
+                $hubHtml,
+                $matches,
+                PREG_SET_ORDER
+            );
+
+            $this->assertCount(
+                7,
+                $matches,
+                "Expected 7 clickable month headers on Occupancy Heatmap for propertyFilter={$propertyFilter}."
+            );
+
+            foreach ($expectedHorizonMonths as $idx => $expectedMonth) {
+                $rawHref = html_entity_decode($matches[$idx][1], ENT_QUOTES, 'UTF-8');
+                $dataMonth = $matches[$idx][2];
+                $linkText = trim($matches[$idx][3]);
+
+                $this->assertSame($expectedMonth['month'], $dataMonth);
+                $this->assertSame($expectedMonth['label'], $linkText);
+
+                $expectedUrl = '/reservations?view=calendar&month=' . $expectedMonth['month'];
+                if ($propertyFilter !== 'all') {
+                    $expectedUrl .= '&property_id=' . $propertyFilter;
+                }
+                $this->assertSame($expectedUrl, $rawHref);
+                if ($propertyFilter === 'all') {
+                    $this->assertStringNotContainsString('property_id=', $rawHref);
+                }
+            }
+
+            // Verify existing Heatmap popover container & cell click-routing attributes remain intact
+            $this->assertStringContainsString('id="heatmap-popover"', $hubHtml);
+            $this->assertStringContainsString('data-heatmap-cell="true"', $hubHtml);
+            $this->assertStringContainsString('data-popover="', $hubHtml);
+
+            // Round-trip: follow the 4th month's deep-link directly into Reservation Calendar via AdminApp::handle()
+            $targetHref = html_entity_decode($matches[3][1], ENT_QUOTES, 'UTF-8');
+            $parsedUrl = parse_url($targetHref);
+            $this->assertIsArray($parsedUrl);
+            $queryParams = [];
+            parse_str((string) ($parsedUrl['query'] ?? ''), $queryParams);
+
+            /** @var array<string, mixed> $calendarQuery */
+            $calendarQuery = $queryParams;
+            $calResp = $app->handle(new Request('GET', (string) ($parsedUrl['path'] ?? '/reservations'), query: $calendarQuery), $session);
+            $this->assertSame(200, $calResp->getStatusCode());
+            $calHtml = $calResp->getBody();
+            $this->assertStringContainsString('data-active-view="calendar"', $calHtml);
+            $this->assertStringContainsString('data-calendar-month="' . $expectedHorizonMonths[3]['month'] . '"', $calHtml);
+            $this->assertStringContainsString('data-calendar-property="' . $propertyFilter . '"', $calHtml);
+        }
+
+        // 2. Verify Day Drawer "Open in Calendar →" deep-link across 'all', '1606', and '1707' Property Filters
+        //    (including a future date in +3 months to confirm inspected date's month is targeted, not today's month)
+        $inspectedDates = [
+            $todayObj->format('Y-m-d'),
+            $firstOfCurrentMonth->modify('+3 months')->modify('+14 days')->format('Y-m-d'),
+        ];
+
+        foreach ($inspectedDates as $inspectedDate) {
+            $expectedMonth = substr($inspectedDate, 0, 7);
+
+            foreach (['all', '1606', '1707'] as $propertyFilter) {
+                $dayQuery = ['date' => $inspectedDate];
+                if ($propertyFilter !== 'all') {
+                    $dayQuery['property_id'] = $propertyFilter;
+                }
+
+                $dayResp = $app->handle(
+                    new Request(
+                        method: 'GET',
+                        uri: '/dashboard/day',
+                        query: $dayQuery,
+                        server: [
+                            'HTTP_HX_REQUEST' => 'true',
+                            'HTTP_HX_TARGET' => 'drawer-container',
+                        ]
+                    ),
+                    $session
+                );
+
+                $this->assertSame(200, $dayResp->getStatusCode());
+                $dayHtml = $dayResp->getBody();
+
+                $this->assertStringContainsString('id="day-summary-drawer"', $dayHtml);
+                $this->assertStringContainsString('Open in Calendar &rarr;', $dayHtml);
+
+                $linkMatch = [];
+                $matched = preg_match(
+                    '/<a\s+href="([^"]+)"[^>]*data-day-drawer-calendar-link="true"[^>]*>.*?Open in Calendar &rarr;.*?<\/a>/s',
+                    $dayHtml,
+                    $linkMatch
+                );
+                $this->assertSame(
+                    1,
+                    $matched,
+                    "Expected Day Drawer 'Open in Calendar →' link for date={$inspectedDate}, propertyFilter={$propertyFilter}."
+                );
+
+                $decodedHref = html_entity_decode($linkMatch[1], ENT_QUOTES, 'UTF-8');
+                $expectedDayCalendarUrl = '/reservations?view=calendar&month=' . $expectedMonth;
+                if ($propertyFilter !== 'all') {
+                    $expectedDayCalendarUrl .= '&property_id=' . $propertyFilter;
+                }
+
+                $this->assertSame($expectedDayCalendarUrl, $decodedHref);
+                if ($propertyFilter === 'all') {
+                    $this->assertStringNotContainsString('property_id=', $decodedHref);
+                }
+
+                // Round-trip: follow Day Drawer link into /reservations Calendar view
+                $parsedDayUrl = parse_url($decodedHref);
+                $this->assertIsArray($parsedDayUrl);
+                $dayCalQuery = [];
+                parse_str((string) ($parsedDayUrl['query'] ?? ''), $dayCalQuery);
+                /** @var array<string, mixed> $dayCalQueryTyped */
+                $dayCalQueryTyped = $dayCalQuery;
+                $dayCalResp = $app->handle(
+                    new Request('GET', (string) ($parsedDayUrl['path'] ?? '/reservations'), query: $dayCalQueryTyped),
+                    $session
+                );
+                $this->assertSame(200, $dayCalResp->getStatusCode());
+                $this->assertStringContainsString('data-active-view="calendar"', $dayCalResp->getBody());
+                $this->assertStringContainsString('data-calendar-month="' . $expectedMonth . '"', $dayCalResp->getBody());
+                $this->assertStringContainsString('data-calendar-property="' . $propertyFilter . '"', $dayCalResp->getBody());
+            }
+        }
+
+        // 3. Confirm existing adaptive Heatmap cell click-routing remains unchanged on seeded data
+        $todayStr = $todayObj->format('Y-m-d');
+        $inEightDaysStr = $todayObj->modify('+8 days')->format('Y-m-d');
+        $vacantFutureStr = $todayObj->modify('+25 days')->format('Y-m-d');
+
+        $allHubHtml = $app->handle(new Request('GET', '/'), $session)->getBody();
+        // Today has multiple stays/turnover -> routes to Day Drawer
+        $this->assertStringContainsString('hx-get="/dashboard/day?date=' . $todayStr . '&property_id=all"', $allHubHtml);
+        // +8 days has single reservation res_future_eight -> routes directly to reservation detail drawer
+        $this->assertStringContainsString('data-date="' . $inEightDaysStr . '"', $allHubHtml);
+        $this->assertStringContainsString('hx-get="/reservations/res_future_eight"', $allHubHtml);
+        // +25 days is vacant -> routes to create reservation modal
+        $this->assertStringContainsString('hx-get="/reservations/new?check_in=' . $vacantFutureStr . '&property_id=1606"', $allHubHtml);
+    }
+
     private function seedOperationalDatabase(): void
     {
         $today = date('Y-m-d');

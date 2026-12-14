@@ -361,6 +361,14 @@ _Avoid_: Warning, System Notification, Todo, Action Item
 The high-density, multi-month calendar matrix on the Dashboard Hub rendering daily occupancy levels, turnarounds, and reservation statuses across managed properties over a seven-month horizon.
 _Avoid_: Contribution Graph, Activity Calendar, Booking Grid, Availability Table
 
+**Reservation Calendar**:
+The interactive multi-**Property** horizontal timeline in the **Admin Console** displaying **Confirmed Reservations**, **Concluded Reservations**, **Pending Reservations**, **Maintenance Blocks**, and un-onboarded **Channel Blocks** alongside **Turnover Indicators**, **Operational Warning Indicators**, **Seasonal Rate Tiers**, **Colombian Statutory Holidays**, and **Parafiscal Period** statutory due dates.
+_Avoid_: Booking Calendar, Tape Chart, Schedule Grid, Availability Chart
+
+**Colombian Statutory Holiday**:
+An official national public holiday established under Colombian Law 51 of 1983 (*Ley Emiliani*), excluded from business-day counts when calculating **Parafiscal Period** liquidation due dates and highlighted on the **Reservation Calendar** as a peak-demand signal.
+_Avoid_: National Holiday, Festivo, Bank Holiday, Public Holiday
+
 **Occupancy Level**:
 The quantitative measurement of property capacity utilized on a given calendar date (e.g. 0/2 vacant, 1/2 partial, 2/2 full occupancy across all properties, or binary occupancy when filtered to a single Property).
 _Avoid_: Heat Level, Fill Rate, Booking Score
@@ -370,7 +378,7 @@ A visual operational marker indicating that a Check-out Date and Check-in Date c
 _Avoid_: Same-day Switch, Turnaround Flag, Double Day
 
 **Operational Warning Indicator**:
-A visual operational marker displayed on a current or future Occupancy Heatmap date cell signifying an active, non-dismissed Operational Alert (such as an upcoming Confirmed Reservation with an incomplete Guest Registry or failed Condominium Clearance Sync).
+A visual operational marker displayed on a current or future **Occupancy Heatmap** date cell or **Reservation Calendar** bar signifying an active, non-dismissed **Operational Alert** (such as an upcoming **Confirmed Reservation** with an incomplete **Guest Registry**, a failed **Condominium Clearance Sync**, or an un-onboarded **Channel Block**).
 _Avoid_: Warning Dot, Error Badge, Alert Pin
 
 **Financial Report**:

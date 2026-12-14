@@ -8,7 +8,7 @@ final class OccupancyHeatmapViewData
 {
     /**
      * @param list<HeatmapWeekColumn> $columns
-     * @param list<array{label: string, startCol: int, span: int}> $monthHeaders
+     * @param list<array{label: string, startCol: int, span: int, month?: string}> $monthHeaders
      */
     public function __construct(
         public readonly string $startDate,
