@@ -816,6 +816,8 @@ final class FinancialReportController
             'reservations' => $this->viewRenderer->renderPartial('financial_report/_tab_reservations.php', [
                 'slice' => $currentSlice,
                 'filters' => $resolvedFilters,
+                'activeQueryParams' => $activeQueryParams,
+                'currentUserRole' => AdminRole::fromSession($session)->value,
                 'unpricedAirbnbBannerHtml' => $unpricedAirbnbBannerHtml,
                 'channelNoticeBannerHtml' => $channelNoticeBannerHtml,
             ]),

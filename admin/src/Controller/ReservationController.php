@@ -1220,6 +1220,9 @@ final class ReservationController
         }
 
         $returnContext = $this->normalizeAdjustmentReturnContext((string) $request->getQuery('return_context', 'drawer'));
+        $returnQuery = $returnContext === 'financial_report'
+            ? $this->sanitizeFinancialReportReturnQuery($request->getAllQuery())
+            : '';
 
         return $this->renderAdjustSettlementModal(
             reservation: $reservation,
@@ -1227,7 +1230,8 @@ final class ReservationController
             errorMessage: null,
             oldInput: [],
             csrfToken: (string) ($session['csrf_token'] ?? ''),
-            statusCode: 200
+            statusCode: 200,
+            returnQuery: $returnQuery
         );
     }
 
@@ -1274,6 +1278,9 @@ final class ReservationController
         }
 
         $returnContext = $this->normalizeAdjustmentReturnContext((string) $request->getPost('return_context', 'drawer'));
+        $returnQuery = $returnContext === 'financial_report'
+            ? $this->sanitizeFinancialReportReturnQueryString((string) $request->getPost('return_query', ''))
+            : '';
         $modeRaw = trim((string) $request->getPost('settlement_mode', ''));
         $reason = trim((string) $request->getPost('reason', ''));
         $targetRefundedRaw = $request->getPost('target_refunded_amount');
@@ -1290,7 +1297,8 @@ final class ReservationController
             errorMessage: $errorMessage,
             oldInput: $oldInput,
             csrfToken: $sessionCsrf,
-            statusCode: 422
+            statusCode: 422,
+            returnQuery: $returnQuery
         );
 
         $mode = CancellationSettlementMode::tryFrom($modeRaw);
@@ -1350,7 +1358,11 @@ final class ReservationController
                 );
             }
 
-            return Response::redirect('/financial-report');
+            $redirectUrl = $returnQuery !== ''
+                ? '/financial-report?' . $returnQuery
+                : '/financial-report';
+
+            return Response::redirect($redirectUrl);
         }
 
         $savedReservation = $result->reservation;
@@ -1397,6 +1409,54 @@ final class ReservationController
     }
 
     /**
+     * Allowlisted query keys preserved when returning to /financial-report via non-HTMX redirect.
+     */
+    private const FINANCIAL_REPORT_RETURN_QUERY_KEYS = [
+        'property_id',
+        'period',
+        'date_from',
+        'date_to',
+        'compare',
+        'source',
+        'category',
+        'tab',
+        'search',
+    ];
+
+    /**
+     * @param array<int|string, mixed> $params
+     */
+    private function sanitizeFinancialReportReturnQuery(array $params): string
+    {
+        $safe = [];
+        foreach (self::FINANCIAL_REPORT_RETURN_QUERY_KEYS as $key) {
+            if (!array_key_exists($key, $params) || !is_scalar($params[$key])) {
+                continue;
+            }
+            $value = trim((string) $params[$key]);
+            if ($value === '' || preg_match('/[\r\n]/', $value) === 1) {
+                continue;
+            }
+            $safe[$key] = $value;
+        }
+
+        return $safe !== [] ? http_build_query($safe) : '';
+    }
+
+    private function sanitizeFinancialReportReturnQueryString(string $rawQuery): string
+    {
+        $trimmed = ltrim(trim($rawQuery), '?');
+        if ($trimmed === '') {
+            return '';
+        }
+
+        $parsed = [];
+        parse_str($trimmed, $parsed);
+
+        return $this->sanitizeFinancialReportReturnQuery($parsed);
+    }
+
+    /**
      * @param array<string, mixed> $oldInput
      */
     private function renderAdjustSettlementModal(
@@ -1405,7 +1465,8 @@ final class ReservationController
         ?string $errorMessage,
         array $oldInput,
         string $csrfToken,
-        int $statusCode = 200
+        int $statusCode = 200,
+        string $returnQuery = ''
     ): Response {
         $totalPrice = round(max(0.0, $reservation->totalPrice), 2);
         $currentRefunded = round(max(0.0, $reservation->refundedAmount), 2);
@@ -1421,6 +1482,7 @@ final class ReservationController
             'currentPolicyRetention' => $currentPolicyRetention,
             'isZeroPrice' => $totalPrice <= 0.0,
             'returnContext' => $returnContext,
+            'returnQuery' => $returnQuery,
             'errorMessage' => $errorMessage,
             'oldInput' => $oldInput,
             'csrfToken' => $csrfToken,

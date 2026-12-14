@@ -4,12 +4,14 @@
  * @var float $currentPolicyRetention
  * @var bool $isZeroPrice
  * @var string $returnContext
+ * @var string|null $returnQuery
  * @var string|null $errorMessage
  * @var array<string, mixed> $oldInput
  * @var string $csrfToken
  */
 
 $uid = (string) ($reservation['reservation_uid'] ?? '');
+$returnQueryValue = isset($returnQuery) ? (string) $returnQuery : '';
 $propertyId = (string) ($reservation['property_id'] ?? '');
 $guestName = (string) ($reservation['guest_name'] ?? '');
 $checkIn = (string) ($reservation['check_in'] ?? '');
@@ -88,6 +90,8 @@ $formatDeltaLabel = static function (float $delta): string {
 
             <!-- Modal Body Form -->
             <form id="adjust-settlement-form"
+                  action="/reservations/<?= urlencode($uid) ?>/adjust-settlement"
+                  method="POST"
                   hx-post="/reservations/<?= urlencode($uid) ?>/adjust-settlement"
                   hx-target="#modal-container"
                   hx-swap="innerHTML"
@@ -97,6 +101,9 @@ $formatDeltaLabel = static function (float $delta): string {
 
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="return_context" value="<?= htmlspecialchars($returnContext, ENT_QUOTES, 'UTF-8') ?>">
+                <?php if ($returnContext === 'financial_report' && $returnQueryValue !== ''): ?>
+                    <input type="hidden" name="return_query" value="<?= htmlspecialchars($returnQueryValue, ENT_QUOTES, 'UTF-8') ?>">
+                <?php endif; ?>
 
                 <?php if (!empty($errorMessage)): ?>
                     <div class="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-start space-x-2">
