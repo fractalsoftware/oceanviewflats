@@ -39,6 +39,7 @@ $currentUserEmail = trim((string) ($currentUser['email'] ?? ''));
 $currentUserRole = \OceanViewFlats\Admin\Auth\AdminRole::tryFrom(strtolower(trim((string) ($currentUser['role'] ?? ''))))
     ?? \OceanViewFlats\Admin\Auth\AdminRole::VIEWER;
 $currentUserInitials = \OceanViewFlats\Admin\Auth\AdminSessionUser::deriveInitials($currentUserName);
+$currentUserAvatarData = \OceanViewFlats\Admin\Views\AdminAvatarData::forUser($currentUser);
 $roleBadgeClasses = match ($currentUserRole) {
     \OceanViewFlats\Admin\Auth\AdminRole::SUPERADMIN,
     \OceanViewFlats\Admin\Auth\AdminRole::ADMIN => 'bg-indigo-50 text-indigo-700 border border-indigo-200',
@@ -155,6 +156,7 @@ foreach ($navigationItems as $navItem) {
                         aria-label="<?= htmlspecialchars('Admin User menu for ' . $currentUserName, ENT_QUOTES, 'UTF-8') ?>">
                     <span class="relative inline-flex shrink-0">
                         <span data-admin-avatar-slot="desktop-trigger"
+                              data-avatar-data="<?= htmlspecialchars($currentUserAvatarData, ENT_QUOTES, 'UTF-8') ?>"
                               class="inline-flex items-center justify-center h-8 w-8 rounded-full overflow-hidden bg-indigo-100 text-indigo-700 text-xs font-semibold border border-gray-200 select-none shrink-0"
                               aria-hidden="true"><?= htmlspecialchars($currentUserInitials, ENT_QUOTES, 'UTF-8') ?></span>
                         <span class="absolute bottom-0 right-0 block h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white" aria-hidden="true" data-admin-presence-indicator="true"></span>
@@ -170,6 +172,7 @@ foreach ($navigationItems as $navItem) {
                      class="hidden absolute right-0 top-full mt-2 w-64 origin-top-right rounded-lg bg-white shadow-lg ring-1 ring-black/5 border border-gray-200 py-1 z-40">
                     <div class="px-4 py-3 flex items-center gap-3">
                         <span data-admin-avatar-slot="desktop-menu"
+                              data-avatar-data="<?= htmlspecialchars($currentUserAvatarData, ENT_QUOTES, 'UTF-8') ?>"
                               class="inline-flex items-center justify-center h-10 w-10 rounded-full overflow-hidden bg-indigo-100 text-indigo-700 text-sm font-semibold border border-gray-200 select-none shrink-0"
                               aria-hidden="true"><?= htmlspecialchars($currentUserInitials, ENT_QUOTES, 'UTF-8') ?></span>
                         <div class="min-w-0 flex-1">
@@ -225,6 +228,7 @@ foreach ($navigationItems as $navItem) {
             <div class="flex items-center gap-3 min-w-0">
                 <span class="relative inline-flex shrink-0">
                     <span data-admin-avatar-slot="mobile-drawer"
+                          data-avatar-data="<?= htmlspecialchars($currentUserAvatarData, ENT_QUOTES, 'UTF-8') ?>"
                           class="inline-flex items-center justify-center h-8 w-8 rounded-full overflow-hidden bg-indigo-100 text-indigo-700 text-xs font-semibold border border-gray-200 select-none shrink-0"
                           aria-hidden="true"><?= htmlspecialchars($currentUserInitials, ENT_QUOTES, 'UTF-8') ?></span>
                     <span class="absolute bottom-0 right-0 block h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white" aria-hidden="true" data-admin-presence-indicator="true"></span>
@@ -279,6 +283,7 @@ foreach ($navigationItems as $navItem) {
     </div>
 </footer>
 
+    <script src="/assets/random-avatar-generator.js"></script>
     <script src="/assets/admin.js"></script>
 
 </body>

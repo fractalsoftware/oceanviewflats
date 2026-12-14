@@ -826,6 +826,102 @@
 	})();
 
 	// =========================================================================
+	// 3b. Deterministic Admin User Geometric Avatars (CSP-Compliant Data URI)
+	// =========================================================================
+	(() => {
+		const generator = window.randomAvatarGenerator;
+		if (
+			!generator ||
+			typeof generator.getAvatarFromData !== "function" ||
+			typeof window.btoa !== "function"
+		) {
+			return;
+		}
+
+		const slots = document.querySelectorAll(
+			"[data-admin-avatar-slot][data-avatar-data]",
+		);
+		if (!slots || slots.length === 0) return;
+
+		const AVATAR_DATA_PATTERN = /^[0-9a-z]+(?:-[0-9a-z]+){2,}$/;
+
+		function isValidAvatarData(code) {
+			if (typeof code !== "string" || !AVATAR_DATA_PATTERN.test(code)) {
+				return false;
+			}
+			const parts = code.split("-");
+			const complexity = parts.length - 2;
+			if (complexity < 1 || complexity > 30) {
+				return false;
+			}
+			const xAxis = Number.parseInt(parts[0], 36);
+			const yAxis = Number.parseInt(parts[1], 36);
+			const maxX = 2 ** (complexity - 1);
+			const maxY = 2 ** complexity;
+			if (
+				!Number.isInteger(xAxis) ||
+				xAxis < 0 ||
+				xAxis >= maxX ||
+				!Number.isInteger(yAxis) ||
+				yAxis < 1 ||
+				yAxis >= maxY
+			) {
+				return false;
+			}
+			for (let i = 2; i < parts.length; i += 1) {
+				const color = Number.parseInt(parts[i], 36);
+				if (!Number.isInteger(color) || color < 0 || color > 0xffffff) {
+					return false;
+				}
+			}
+			return true;
+		}
+
+		const renderedDataUris = new Map();
+
+		for (const slot of slots) {
+			const code = (slot.getAttribute("data-avatar-data") || "").trim();
+			if (!isValidAvatarData(code)) {
+				continue;
+			}
+
+			let dataUri = renderedDataUris.get(code);
+			if (dataUri === undefined) {
+				try {
+					const svg = generator.getAvatarFromData(code, "square", 256);
+					if (
+						typeof svg !== "string" ||
+						!svg.startsWith("<svg") ||
+						!svg.endsWith("</svg>") ||
+						svg.includes("NaN") ||
+						svg.includes("undefined")
+					) {
+						renderedDataUris.set(code, null);
+						continue;
+					}
+					dataUri = `data:image/svg+xml;base64,${window.btoa(svg)}`;
+					renderedDataUris.set(code, dataUri);
+				} catch {
+					renderedDataUris.set(code, null);
+					continue;
+				}
+			}
+
+			if (!dataUri) {
+				continue;
+			}
+
+			const img = document.createElement("img");
+			img.setAttribute("src", dataUri);
+			img.setAttribute("alt", "");
+			img.setAttribute("aria-hidden", "true");
+			img.setAttribute("decoding", "async");
+			img.className = "w-full h-full object-cover block";
+			slot.replaceChildren(img);
+		}
+	})();
+
+	// =========================================================================
 	// 4. Declarative Delegated Event Handlers ([data-action])
 	// =========================================================================
 	// Capture-phase click listener ensures form/filter state mutations execute

@@ -20,6 +20,7 @@
 			"!admin/public/site.webmanifest",
 			"!admin/public/assets/admin.css",
 			"!admin/public/assets/htmx.min.js",
+			"!admin/public/assets/random-avatar-generator.js",
 			"!composer.json",
 			"!composer.lock",
 			"!**/*.md",

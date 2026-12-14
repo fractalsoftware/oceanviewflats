@@ -737,12 +737,224 @@ final class AdminNavigationBarIntegrationTest extends TestCase
             '.text-amber-800',
             '.border-amber-200',
             '.border-indigo-200',
+            '.object-cover',
         ] as $selector) {
             $this->assertStringContainsString(
                 $selector,
                 $css,
                 "Compiled admin.css must contain utility selector '{$selector}'."
             );
+        }
+    }
+
+    public function testDeterministicAvatarDataConsistentAcrossAllSlotsAndRoutesForSameAdminUser(): void
+    {
+        $session = [
+            'admin_user_id' => 7,
+            'admin_user_name' => 'Elena Vargas',
+            'admin_user_email' => 'elena.vargas@oceanviewflats.com',
+            'admin_user_role' => 'admin',
+            'csrf_token' => 'csrf_avatar_consistency',
+        ];
+
+        $routes = [
+            '/',
+            '/reservations',
+            '/reservations/ovf_nav_test_001',
+            '/rates',
+            '/calendar-blocks',
+            '/calendar/blocks',
+            '/financial-report',
+            '/audit-logs',
+            '/audit-logs/1',
+        ];
+
+        $canonicalAvatarData = null;
+
+        foreach ($routes as $uri) {
+            $response = $this->app->handle(new Request('GET', $uri), $session);
+            $this->assertSame(200, $response->getStatusCode(), "Expected HTTP 200 for {$uri}");
+
+            $slotData = $this->extractAvatarSlots($response->getBody());
+            $this->assertSame(['desktop-trigger', 'desktop-menu', 'mobile-drawer'], array_keys($slotData));
+
+            foreach ($slotData as $slotName => $slot) {
+                $this->assertSame(
+                    'EV',
+                    $slot['initials'],
+                    "Slot '{$slotName}' on {$uri} must preserve SSR initials fallback."
+                );
+                $this->assertValidComplexity8AvatarData($slot['avatarData'], "{$uri} ({$slotName})");
+
+                if ($canonicalAvatarData === null) {
+                    $canonicalAvatarData = $slot['avatarData'];
+                } else {
+                    $this->assertSame(
+                        $canonicalAvatarData,
+                        $slot['avatarData'],
+                        "Slot '{$slotName}' on {$uri} must emit identical data-avatar-data for the same Admin User."
+                    );
+                }
+            }
+        }
+
+        // Email normalization (case & surrounding whitespace) must yield the exact same deterministic avatar code
+        $normalizedVariantSession = [
+            'admin_user_id' => 99,
+            'admin_user_name' => 'Elena V.',
+            'admin_user_email' => '  ELENA.VARGAS@OceanViewFlats.COM  ',
+            'admin_user_role' => 'admin',
+            'csrf_token' => 'csrf_avatar_norm',
+        ];
+        $variantResponse = $this->app->handle(new Request('GET', '/'), $normalizedVariantSession);
+        $this->assertSame(200, $variantResponse->getStatusCode());
+        $variantSlots = $this->extractAvatarSlots($variantResponse->getBody());
+        $this->assertSame(
+            $canonicalAvatarData,
+            $variantSlots['desktop-trigger']['avatarData'],
+            'Normalized email identity must produce the same deterministic data-avatar-data regardless of casing or display name.'
+        );
+    }
+
+    public function testDistinctAdminUsersAndIdentityFallbacksReceiveDistinctValidAvatarData(): void
+    {
+        // 1. Distinct email addresses -> distinct valid codes
+        $sessionA = [
+            'admin_user_id' => 1,
+            'admin_user_name' => 'Shared Name',
+            'admin_user_email' => 'alice@oceanviewflats.com',
+            'admin_user_role' => 'admin',
+            'csrf_token' => 'csrf_a',
+        ];
+        $userAResp = $this->app->handle(new Request('GET', '/'), $sessionA);
+
+        $sessionB = [
+            'admin_user_id' => 2,
+            'admin_user_name' => 'Shared Name',
+            'admin_user_email' => 'bob@oceanviewflats.com',
+            'admin_user_role' => 'admin',
+            'csrf_token' => 'csrf_b',
+        ];
+        $userBResp = $this->app->handle(new Request('GET', '/'), $sessionB);
+
+        $codeA = $this->extractAvatarSlots($userAResp->getBody())['desktop-trigger']['avatarData'];
+        $codeB = $this->extractAvatarSlots($userBResp->getBody())['desktop-trigger']['avatarData'];
+        $this->assertValidComplexity8AvatarData($codeA, 'alice@oceanviewflats.com');
+        $this->assertValidComplexity8AvatarData($codeB, 'bob@oceanviewflats.com');
+        $this->assertNotSame($codeA, $codeB, 'Distinct Admin User emails must produce distinct avatarData codes.');
+
+        // 2. Missing email falls back to numeric Admin User ID
+        $sessionId11 = [
+            'admin_user_id' => 11,
+            'admin_user_name' => 'Operator One',
+            'admin_user_role' => 'manager',
+            'csrf_token' => 'csrf_id_11',
+        ];
+        $idOnly11Resp = $this->app->handle(new Request('GET', '/'), $sessionId11);
+
+        $sessionId12 = [
+            'admin_user_id' => 12,
+            'admin_user_name' => 'Operator One',
+            'admin_user_role' => 'manager',
+            'csrf_token' => 'csrf_id_12',
+        ];
+        $idOnly12Resp = $this->app->handle(new Request('GET', '/'), $sessionId12);
+
+        $slots11 = $this->extractAvatarSlots($idOnly11Resp->getBody());
+        $slots12 = $this->extractAvatarSlots($idOnly12Resp->getBody());
+        $this->assertValidComplexity8AvatarData($slots11['desktop-trigger']['avatarData'], 'id=11');
+        $this->assertValidComplexity8AvatarData($slots12['desktop-trigger']['avatarData'], 'id=12');
+        $this->assertSame($slots11['desktop-trigger']['avatarData'], $slots11['desktop-menu']['avatarData']);
+        $this->assertSame($slots11['desktop-trigger']['avatarData'], $slots11['mobile-drawer']['avatarData']);
+        $this->assertNotSame(
+            $slots11['desktop-trigger']['avatarData'],
+            $slots12['desktop-trigger']['avatarData'],
+            'When email is absent, distinct numeric Admin User IDs must produce distinct avatarData codes.'
+        );
+
+        // 3. Missing email and missing numeric ID falls back to display name (still deterministic across all 3 slots)
+        $sessionNameAlpha = [
+            'admin_user_id' => 'non-numeric',
+            'admin_user_name' => 'Camila Torres',
+            'admin_user_role' => 'viewer',
+            'csrf_token' => 'csrf_name_alpha',
+        ];
+        $nameOnlyAlphaResp = $this->app->handle(new Request('GET', '/audit-logs'), $sessionNameAlpha);
+
+        $sessionNameBeta = [
+            'admin_user_id' => 'non-numeric',
+            'admin_user_name' => 'Mateo Silva',
+            'admin_user_role' => 'viewer',
+            'csrf_token' => 'csrf_name_beta',
+        ];
+        $nameOnlyBetaResp = $this->app->handle(new Request('GET', '/audit-logs'), $sessionNameBeta);
+        $this->assertSame(403, $nameOnlyAlphaResp->getStatusCode());
+        $this->assertSame(403, $nameOnlyBetaResp->getStatusCode());
+
+        $slotsAlpha = $this->extractAvatarSlots($nameOnlyAlphaResp->getBody());
+        $slotsBeta = $this->extractAvatarSlots($nameOnlyBetaResp->getBody());
+        $this->assertSame('CT', $slotsAlpha['desktop-trigger']['initials']);
+        $this->assertSame('MS', $slotsBeta['desktop-trigger']['initials']);
+        $this->assertValidComplexity8AvatarData($slotsAlpha['desktop-trigger']['avatarData'], 'name=Camila Torres');
+        $this->assertValidComplexity8AvatarData($slotsBeta['desktop-trigger']['avatarData'], 'name=Mateo Silva');
+        $this->assertNotSame(
+            $slotsAlpha['desktop-trigger']['avatarData'],
+            $slotsBeta['desktop-trigger']['avatarData'],
+            'When email and numeric ID are absent, distinct display names must produce distinct avatarData codes.'
+        );
+    }
+
+    /**
+     * @return array<string, array{avatarData: string, initials: string}>
+     */
+    private function extractAvatarSlots(string $html): array
+    {
+        $xpath = $this->createXPath($html);
+        $expectedSlots = [
+            'desktop-trigger' => '//header//button[@id="admin-user-menu-button"]//*[@data-admin-avatar-slot="desktop-trigger"]',
+            'desktop-menu' => '//header//div[@id="admin-user-menu"]//*[@data-admin-avatar-slot="desktop-menu"]',
+            'mobile-drawer' => '//header//div[@id="mobile-menu"]//*[@data-admin-avatar-slot="mobile-drawer"]',
+        ];
+
+        $result = [];
+        foreach ($expectedSlots as $slotName => $query) {
+            $slotEl = $this->requireSingleElement($xpath, $query);
+            $this->assertTrue(
+                $slotEl->hasAttribute('data-avatar-data'),
+                "Avatar slot '{$slotName}' must emit a data-avatar-data attribute."
+            );
+            $result[$slotName] = [
+                'avatarData' => $slotEl->getAttribute('data-avatar-data'),
+                'initials' => trim($slotEl->textContent),
+            ];
+        }
+
+        return $result;
+    }
+
+    private function assertValidComplexity8AvatarData(string $code, string $context): void
+    {
+        $this->assertMatchesRegularExpression(
+            '/^[0-9a-z]+(?:-[0-9a-z]+){9}$/',
+            $code,
+            "Avatar data for {$context} must contain 10 lowercase base-36 segments (complexity = 8), got '{$code}'."
+        );
+
+        $parts = explode('-', $code);
+        $this->assertCount(10, $parts);
+
+        $xAxis = (int) base_convert($parts[0], 36, 10);
+        $yAxis = (int) base_convert($parts[1], 36, 10);
+
+        $this->assertGreaterThanOrEqual(0, $xAxis, "xAxis out of lower bound for {$context}");
+        $this->assertLessThan(128, $xAxis, "xAxis must be < 2^(8-1)=128 for {$context}");
+        $this->assertGreaterThanOrEqual(1, $yAxis, "yAxis must be >= 1 for {$context}");
+        $this->assertLessThan(256, $yAxis, "yAxis must be < 2^8=256 for {$context}");
+
+        for ($i = 2; $i < 10; $i++) {
+            $rgb = (int) base_convert($parts[$i], 36, 10);
+            $this->assertGreaterThanOrEqual(0, $rgb, "Row color {$i} out of lower bound for {$context}");
+            $this->assertLessThanOrEqual(0xFFFFFF, $rgb, "Row color {$i} must fit 24-bit RGB for {$context}");
         }
     }
 

@@ -31,14 +31,17 @@ final class AdminCspAndLocalAssetsTest extends TestCase
     {
         $adminCssPath = $this->adminDir . '/public/assets/admin.css';
         $htmxPath = $this->adminDir . '/public/assets/htmx.min.js';
+        $avatarGeneratorPath = $this->adminDir . '/public/assets/random-avatar-generator.js';
         $adminJsPath = $this->adminDir . '/public/assets/admin.js';
 
         $this->assertFileExists($adminCssPath);
         $this->assertFileExists($htmxPath);
+        $this->assertFileExists($avatarGeneratorPath);
         $this->assertFileExists($adminJsPath);
 
         $adminCss = (string) file_get_contents($adminCssPath);
         $htmxJs = (string) file_get_contents($htmxPath);
+        $avatarGeneratorJs = (string) file_get_contents($avatarGeneratorPath);
         $adminJs = (string) file_get_contents($adminJsPath);
 
         $this->assertNotEmpty($adminCss, 'Compiled Admin Tailwind CSS must not be empty.');
@@ -80,6 +83,45 @@ final class AdminCspAndLocalAssetsTest extends TestCase
             $htmxJs,
             "Vendored htmx.min.js must match the pinned version ({$pinnedHtmxVersion}) in package.json."
         );
+
+        $pinnedAvatarVersion = $devDependencies['@fractalsoftware/random-avatar-generator'] ?? null;
+        $this->assertIsString($pinnedAvatarVersion);
+        $this->assertMatchesRegularExpression(
+            '/^\d+\.\d+\.\d+$/',
+            $pinnedAvatarVersion,
+            '@fractalsoftware/random-avatar-generator in package.json must be pinned to an exact semver version.'
+        );
+        $this->assertSame(
+            '1.0.11',
+            $pinnedAvatarVersion,
+            '@fractalsoftware/random-avatar-generator must be pinned to exact version 1.0.11.'
+        );
+
+        $packageLock = json_decode((string) file_get_contents($this->rootDir . '/package-lock.json'), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertIsArray($packageLock);
+        $lockPackages = $packageLock['packages'] ?? null;
+        $this->assertIsArray($lockPackages);
+        $avatarLockEntry = $lockPackages['node_modules/@fractalsoftware/random-avatar-generator'] ?? null;
+        $this->assertIsArray($avatarLockEntry);
+        $this->assertSame(
+            $pinnedAvatarVersion,
+            $avatarLockEntry['version'] ?? null,
+            'package-lock.json resolved version for @fractalsoftware/random-avatar-generator must match package.json.'
+        );
+
+        $this->assertNotEmpty($avatarGeneratorJs, 'Vendored random-avatar-generator.js must not be empty.');
+        $this->assertStringContainsString('randomAvatarGenerator', $avatarGeneratorJs);
+        $this->assertStringContainsString('getAvatarFromData', $avatarGeneratorJs);
+
+        $nodeModulesAvatarPath = $this->rootDir . '/node_modules/@fractalsoftware/random-avatar-generator/dist/random-avatar-generator.js';
+        if (is_file($nodeModulesAvatarPath)) {
+            $this->assertSame(
+                (string) file_get_contents($nodeModulesAvatarPath),
+                $avatarGeneratorJs,
+                'Vendored admin/public/assets/random-avatar-generator.js must match node_modules UMD bundle byte-for-byte.'
+            );
+        }
+
         $this->assertNotEmpty($adminJs, 'Extracted admin.js must not be empty.');
         $this->assertMatchesRegularExpression(
             '/document\.addEventListener\(\s*"change"[\s\S]+?true,\s*\);/',
@@ -99,7 +141,17 @@ final class AdminCspAndLocalAssetsTest extends TestCase
 
         $this->assertStringContainsString('<link rel="stylesheet" href="/assets/admin.css">', $layout);
         $this->assertStringContainsString('<script src="/assets/htmx.min.js"></script>', $layout);
+        $this->assertStringContainsString('<script src="/assets/random-avatar-generator.js"></script>', $layout);
         $this->assertStringContainsString('<script src="/assets/admin.js"></script>', $layout);
+        $avatarScriptPos = strpos($layout, '<script src="/assets/random-avatar-generator.js"></script>');
+        $adminScriptPos = strpos($layout, '<script src="/assets/admin.js"></script>');
+        $this->assertIsInt($avatarScriptPos);
+        $this->assertIsInt($adminScriptPos);
+        $this->assertLessThan(
+            $adminScriptPos,
+            $avatarScriptPos,
+            'Vendored random-avatar-generator.js must load before admin.js so avatar slots hydrate reliably.'
+        );
         $this->assertStringContainsString('"allowEval": false', $layout);
         $this->assertStringContainsString('"allowScriptTags": false', $layout);
         $this->assertStringContainsString('"includeIndicatorStyles": false', $layout);
@@ -139,7 +191,7 @@ final class AdminCspAndLocalAssetsTest extends TestCase
             preg_match_all('/<script\b[^>]*>/i', $content, $scriptMatches);
             foreach ($scriptMatches[0] as $scriptTag) {
                 $this->assertMatchesRegularExpression(
-                    '/^<script\s+src="\/assets\/(?:htmx\.min|admin)\.js"><\/script>$|^<script\s+src="\/assets\/(?:htmx\.min|admin)\.js">$/i',
+                    '/^<script\s+src="\/assets\/(?:htmx\.min|random-avatar-generator|admin)\.js"><\/script>$|^<script\s+src="\/assets\/(?:htmx\.min|random-avatar-generator|admin)\.js">$/i',
                     $scriptTag,
                     "{$relative} contains a disallowed <script> tag: {$scriptTag}"
                 );

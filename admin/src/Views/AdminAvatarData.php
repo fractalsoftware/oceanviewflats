@@ -1,0 +1,101 @@
+<?php
+
+declare(strict_types=1);
+
+namespace OceanViewFlats\Admin\Views;
+
+/**
+ * Derives deterministic complexity-8 base-36 avatarData strings for Admin Users
+ * compatible with @fractalsoftware/random-avatar-generator (`getAvatarFromData`).
+ *
+ * Format: "{xAxis}-{yAxis}-{c0}-{c1}-{c2}-{c3}-{c4}-{c5}-{c6}-{c7}"
+ *   - xAxis:  0 <= xAxis < 2^(complexity - 1)  (0..127 for complexity = 8)
+ *   - yAxis:  1 <= yAxis < 2^complexity        (1..255 for complexity = 8)
+ *   - c0..c7: 24-bit RGB integers (0..0xFFFFFF) encoded as lowercase base-36
+ */
+final class AdminAvatarData
+{
+    public const COMPLEXITY = 8;
+    private const MAX_RGB = 0xFFFFFF;
+
+    /**
+     * Derives a deterministic avatarData code from an Admin User view payload.
+     *
+     * Stable identity precedence:
+     *   1. Normalized non-empty email (trimmed, lowercased)
+     *   2. Positive numeric Admin User ID
+     *   3. Normalized non-empty display name (trimmed, lowercased)
+     *   4. Safe fallback seed (`admin`)
+     *
+     * @param array<string, mixed> $currentUser
+     */
+    public static function forUser(array $currentUser): string
+    {
+        return self::fromSeed(self::resolveIdentitySeed($currentUser));
+    }
+
+    /**
+     * Derives a deterministic complexity-8 base-36 avatarData code from a seed string.
+     */
+    public static function fromSeed(string $seed): string
+    {
+        $hash = hash('sha256', $seed, true); // 32 raw bytes; 26 bytes consumed (2 + 8 * 3)
+
+        // 0 <= xAxis < 2^(8 - 1) = 128 (0..127)
+        $xAxis = ord($hash[0]) & 0x7F;
+
+        // 1 <= yAxis < 2^8 = 256 (1..255)
+        $yAxis = (ord($hash[1]) % 255) + 1;
+
+        $segments = [
+            base_convert((string) $xAxis, 10, 36),
+            base_convert((string) $yAxis, 10, 36),
+        ];
+
+        for ($row = 0; $row < self::COMPLEXITY; $row++) {
+            $offset = 2 + ($row * 3);
+            $rgb = (ord($hash[$offset]) << 16)
+                | (ord($hash[$offset + 1]) << 8)
+                | ord($hash[$offset + 2]);
+            $rgb &= self::MAX_RGB;
+            $segments[] = base_convert((string) $rgb, 10, 36);
+        }
+
+        return implode('-', $segments);
+    }
+
+    /**
+     * @param array<string, mixed> $currentUser
+     */
+    private static function resolveIdentitySeed(array $currentUser): string
+    {
+        $rawEmail = $currentUser['email'] ?? null;
+        if (is_string($rawEmail)) {
+            $normalizedEmail = strtolower(trim($rawEmail));
+            if ($normalizedEmail !== '') {
+                return 'email:' . $normalizedEmail;
+            }
+        }
+
+        $rawId = $currentUser['id'] ?? null;
+        if (is_int($rawId) && $rawId > 0) {
+            return 'id:' . $rawId;
+        }
+        if (is_string($rawId)) {
+            $trimmedId = trim($rawId);
+            if ($trimmedId !== '' && ctype_digit($trimmedId) && (int) $trimmedId > 0) {
+                return 'id:' . (int) $trimmedId;
+            }
+        }
+
+        $rawName = $currentUser['name'] ?? null;
+        if (is_string($rawName)) {
+            $normalizedName = mb_strtolower(trim($rawName), 'UTF-8');
+            if ($normalizedName !== '') {
+                return 'name:' . $normalizedName;
+            }
+        }
+
+        return 'admin';
+    }
+}
