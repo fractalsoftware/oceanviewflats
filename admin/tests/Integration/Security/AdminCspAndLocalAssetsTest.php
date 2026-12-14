@@ -31,15 +31,19 @@ final class AdminCspAndLocalAssetsTest extends TestCase
     {
         $adminCssPath = $this->adminDir . '/public/assets/admin.css';
         $htmxPath = $this->adminDir . '/public/assets/htmx.min.js';
+        $calendarSelectionJsPath = $this->adminDir . '/public/assets/calendar-selection.js';
         $adminJsPath = $this->adminDir . '/public/assets/admin.js';
 
         $this->assertFileExists($adminCssPath);
         $this->assertFileExists($htmxPath);
+        $this->assertFileExists($calendarSelectionJsPath);
         $this->assertFileExists($adminJsPath);
 
         $adminCss = (string) file_get_contents($adminCssPath);
         $htmxJs = (string) file_get_contents($htmxPath);
+        $calendarSelectionJs = (string) file_get_contents($calendarSelectionJsPath);
         $adminJs = (string) file_get_contents($adminJsPath);
+        $this->assertNotEmpty($calendarSelectionJs, 'calendar-selection.js must not be empty.');
 
         $this->assertNotEmpty($adminCss, 'Compiled Admin Tailwind CSS must not be empty.');
         $this->assertStringContainsString('.htmx-indicator', $adminCss);
@@ -99,6 +103,7 @@ final class AdminCspAndLocalAssetsTest extends TestCase
 
         $this->assertStringContainsString('<link rel="stylesheet" href="/assets/admin.css">', $layout);
         $this->assertStringContainsString('<script src="/assets/htmx.min.js"></script>', $layout);
+        $this->assertStringContainsString('<script src="/assets/calendar-selection.js"></script>', $layout);
         $this->assertStringContainsString('<script src="/assets/admin.js"></script>', $layout);
         $this->assertStringContainsString('"allowEval": false', $layout);
         $this->assertStringContainsString('"allowScriptTags": false', $layout);
@@ -139,7 +144,7 @@ final class AdminCspAndLocalAssetsTest extends TestCase
             preg_match_all('/<script\b[^>]*>/i', $content, $scriptMatches);
             foreach ($scriptMatches[0] as $scriptTag) {
                 $this->assertMatchesRegularExpression(
-                    '/^<script\s+src="\/assets\/(?:htmx\.min|admin)\.js"><\/script>$|^<script\s+src="\/assets\/(?:htmx\.min|admin)\.js">$/i',
+                    '/^<script\s+src="\/assets\/(?:htmx\.min|calendar-selection|admin)\.js"><\/script>$|^<script\s+src="\/assets\/(?:htmx\.min|calendar-selection|admin)\.js">$/i',
                     $scriptTag,
                     "{$relative} contains a disallowed <script> tag: {$scriptTag}"
                 );

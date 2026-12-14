@@ -1741,6 +1741,7 @@
 		}
 
 		document.addEventListener("mouseover", (e) => {
+			if (window._calendarSelectionDragging) return;
 			const trigger = e.target?.closest?.("[data-calendar-popover]");
 			if (trigger) {
 				showCalendarPopover(trigger);
@@ -1773,6 +1774,15 @@
 
 		document.addEventListener("keydown", (e) => {
 			if (e.key === "Escape") {
+				const selectionPopover = document.getElementById(
+					"calendar-selection-popover",
+				);
+				if (
+					window._calendarSelectionDragging ||
+					(selectionPopover && !selectionPopover.classList.contains("hidden"))
+				) {
+					return;
+				}
 				if (activeTrigger) {
 					hideCalendarPopover();
 				} else if (document.getElementById("calendar-block-detail-drawer")) {
@@ -1790,6 +1800,477 @@
 		document.body.addEventListener("htmx:beforeSwap", hideCalendarPopover);
 		window.addEventListener("scroll", hideCalendarPopover, { passive: true });
 		window.addEventListener("resize", hideCalendarPopover, { passive: true });
+	})();
+
+	// =========================================================================
+	// 5c. Reservation Calendar Vacant-Night Click & Drag-to-Create Selection
+	//     (MANAGER+ only, DOM-safe zero innerHTML, strict CSP)
+	// =========================================================================
+	(() => {
+		if (window._calendarVacantSelectionInitialized) return;
+		window._calendarVacantSelectionInitialized = true;
+
+		const SELECTED_CELL_CLASSES = [
+			"bg-indigo-100/80",
+			"ring-1",
+			"ring-inset",
+			"ring-indigo-400/80",
+		];
+
+		let isDragging = false;
+		let activeRow = null;
+		let activeGrid = null;
+		let activeTrack = null;
+		let activeRowCells = [];
+		let activeCellElements = [];
+		let currentSelection = null;
+		let activePreviewEl = null;
+
+		function getSelectionHelper() {
+			return window.OvfCalendarSelection || null;
+		}
+
+		function getSelectionPopover() {
+			return document.getElementById("calendar-selection-popover");
+		}
+
+		function extractRowCells(rowEl) {
+			const cellElements = Array.from(
+				rowEl.querySelectorAll('[data-calendar-cell="true"]'),
+			);
+			const rowCells = cellElements.map((cellEl) => ({
+				date: cellEl.getAttribute("data-date") || "",
+				occupied: cellEl.getAttribute("data-occupied") === "1",
+				hasCheckout: cellEl.getAttribute("data-has-checkout") === "1",
+				hasCheckin: cellEl.getAttribute("data-has-checkin") === "1",
+			}));
+			return { cellElements, rowCells };
+		}
+
+		function clearVisualSelection() {
+			for (const cellEl of activeCellElements) {
+				cellEl.removeAttribute("data-selected");
+				cellEl.classList.remove(...SELECTED_CELL_CLASSES);
+			}
+			if (activePreviewEl) {
+				activePreviewEl.remove();
+				activePreviewEl = null;
+			}
+		}
+
+		function hideSelectionPopover() {
+			const popover = getSelectionPopover();
+			if (popover) {
+				popover.classList.add("hidden");
+				popover.setAttribute("aria-hidden", "true");
+				popover.replaceChildren();
+			}
+		}
+
+		function dismissSelection() {
+			isDragging = false;
+			window._calendarSelectionDragging = false;
+			clearVisualSelection();
+			hideSelectionPopover();
+			activeRow = null;
+			activeGrid = null;
+			activeTrack = null;
+			activeRowCells = [];
+			activeCellElements = [];
+			currentSelection = null;
+		}
+
+		function renderVisualSelection(selection) {
+			clearVisualSelection();
+			if (!selection || !activeTrack || activeCellElements.length === 0) {
+				return;
+			}
+
+			for (let i = selection.startIndex; i <= selection.endIndex; i++) {
+				const cellEl = activeCellElements[i];
+				if (cellEl) {
+					cellEl.setAttribute("data-selected", "1");
+					cellEl.classList.add(...SELECTED_CELL_CLASSES);
+				}
+			}
+
+			const totalDays = activeCellElements.length;
+			const visualStart = selection.startIndex + 0.5;
+			const visualEnd = Math.min(totalDays, selection.endIndex + 1.5);
+			const leftPct = ((visualStart / totalDays) * 100).toFixed(4);
+			const widthPct = (((visualEnd - visualStart) / totalDays) * 100).toFixed(
+				4,
+			);
+
+			const preview = document.createElement("div");
+			preview.setAttribute("data-calendar-selection-preview", "true");
+			preview.className =
+				"pointer-events-none absolute top-1.5 bottom-1.5 z-[15] rounded-md bg-indigo-500/20 border-2 border-dashed border-indigo-600 flex items-center justify-center overflow-hidden shadow-2xs";
+			preview.style.left = `${leftPct}%`;
+			preview.style.width = `${widthPct}%`;
+
+			const pill = document.createElement("span");
+			pill.className =
+				"px-1.5 py-0.5 rounded bg-indigo-600 text-white text-3xs font-bold leading-none shadow-2xs truncate";
+			pill.textContent = `${selection.nights} ${selection.nights === 1 ? "Night" : "Nights"}`;
+			preview.appendChild(pill);
+
+			activeTrack.appendChild(preview);
+			activePreviewEl = preview;
+		}
+
+		function launchModalFromSelection(url) {
+			dismissSelection();
+			const modalContainer = document.getElementById("modal-container");
+			if (
+				modalContainer &&
+				window.htmx &&
+				typeof window.htmx.ajax === "function"
+			) {
+				window.htmx.ajax("GET", url, {
+					target: "#modal-container",
+					swap: "innerHTML",
+				});
+			} else {
+				window.location.assign(url);
+			}
+		}
+
+		function openSelectionPopover(selection) {
+			const helper = getSelectionHelper();
+			const popover = getSelectionPopover();
+			if (!helper || !popover || !selection) {
+				return;
+			}
+
+			const urls = helper.buildSelectionActionUrls(selection);
+			if (!urls) {
+				return;
+			}
+
+			const firstCellEl = activeCellElements[selection.startIndex];
+			const lastCellEl = activeCellElements[selection.endIndex];
+			if (!firstCellEl || !lastCellEl) {
+				return;
+			}
+
+			popover.replaceChildren();
+
+			// Header row: Property badge + dismiss button
+			const headerRow = document.createElement("div");
+			headerRow.className =
+				"flex items-center justify-between gap-2 pb-2 mb-2 border-b border-gray-100";
+
+			const propBadge = document.createElement("span");
+			const is1606 = selection.propertyId === "1606";
+			propBadge.className = `inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold border ${
+				is1606
+					? "bg-sky-50 text-sky-800 border-sky-200"
+					: "bg-purple-50 text-purple-800 border-purple-200"
+			}`;
+			const propDot = document.createElement("span");
+			propDot.className = `w-1.5 h-1.5 rounded-full mr-1.5 shrink-0 ${
+				is1606 ? "bg-sky-500" : "bg-purple-500"
+			}`;
+			propDot.setAttribute("aria-hidden", "true");
+			propBadge.appendChild(propDot);
+			propBadge.appendChild(
+				document.createTextNode(`Property ${selection.propertyId}`),
+			);
+			headerRow.appendChild(propBadge);
+
+			const closeBtn = document.createElement("button");
+			closeBtn.type = "button";
+			closeBtn.setAttribute("data-selection-dismiss", "true");
+			closeBtn.setAttribute("aria-label", "Dismiss selection");
+			closeBtn.className =
+				"text-gray-400 hover:text-gray-600 rounded p-0.5 hover:bg-gray-100 transition cursor-pointer leading-none text-sm font-bold";
+			closeBtn.textContent = "×";
+			closeBtn.addEventListener("click", dismissSelection);
+			headerRow.appendChild(closeBtn);
+			popover.appendChild(headerRow);
+
+			// Selected half-open Night range summary
+			const summaryBox = document.createElement("div");
+			summaryBox.className = "mb-2.5 space-y-1";
+
+			const dateRow = document.createElement("div");
+			dateRow.className = "flex items-center justify-between gap-2";
+			const dateText = document.createElement("span");
+			dateText.className = "font-mono text-[11px] font-semibold text-gray-900";
+			dateText.textContent = `${selection.startDate} → ${selection.endDate}`;
+			const nightsBadge = document.createElement("span");
+			nightsBadge.className =
+				"shrink-0 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold";
+			nightsBadge.textContent = `${selection.nights} ${selection.nights === 1 ? "Night" : "Nights"}`;
+			dateRow.appendChild(dateText);
+			dateRow.appendChild(nightsBadge);
+			summaryBox.appendChild(dateRow);
+
+			if (selection.startsOnTurnover || selection.endsOnTurnover) {
+				const turnoverNote = document.createElement("div");
+				turnoverNote.className =
+					"inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-semibold";
+				const dot = document.createElement("span");
+				dot.className = "w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0";
+				dot.setAttribute("aria-hidden", "true");
+				turnoverNote.appendChild(dot);
+				turnoverNote.appendChild(document.createTextNode("Same-day Turnover"));
+				summaryBox.appendChild(turnoverNote);
+			}
+
+			if (selection.clamped) {
+				const clampNote = document.createElement("div");
+				clampNote.className =
+					"text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 font-medium";
+				clampNote.textContent = "Clamped at occupied Night boundary";
+				summaryBox.appendChild(clampNote);
+			}
+
+			popover.appendChild(summaryBox);
+
+			// Contextual Action Button Group (plain buttons inside popover)
+			const actionsBox = document.createElement("div");
+			actionsBox.className = "space-y-1.5";
+
+			const newResBtn = document.createElement("button");
+			newResBtn.type = "button";
+			newResBtn.setAttribute("data-selection-action", "new-reservation");
+			newResBtn.setAttribute("data-modal-url", urls.newReservationUrl);
+			newResBtn.className =
+				"w-full inline-flex items-center justify-center px-3 py-2 rounded-lg text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 shadow-2xs transition cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1";
+			newResBtn.textContent = "+ New Reservation";
+			newResBtn.addEventListener("click", () => {
+				launchModalFromSelection(urls.newReservationUrl);
+			});
+			actionsBox.appendChild(newResBtn);
+
+			const newBlockBtn = document.createElement("button");
+			newBlockBtn.type = "button";
+			newBlockBtn.setAttribute(
+				"data-selection-action",
+				"new-maintenance-block",
+			);
+			newBlockBtn.setAttribute("data-modal-url", urls.newMaintenanceBlockUrl);
+			newBlockBtn.className =
+				"w-full inline-flex items-center justify-center px-3 py-2 rounded-lg text-xs font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-300 shadow-2xs transition cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-amber-500 focus:ring-offset-1";
+			newBlockBtn.textContent = "+ Maintenance Block";
+			newBlockBtn.addEventListener("click", () => {
+				launchModalFromSelection(urls.newMaintenanceBlockUrl);
+			});
+			actionsBox.appendChild(newBlockBtn);
+
+			popover.appendChild(actionsBox);
+
+			// Reveal, measure, and viewport-clamp relative to visible selected range
+			popover.classList.remove("hidden");
+			popover.setAttribute("aria-hidden", "false");
+
+			const firstRect = firstCellEl.getBoundingClientRect();
+			const lastRect = lastCellEl.getBoundingClientRect();
+			const scrollEl = document.getElementById("reservation-calendar-scroll");
+			const scrollRect = scrollEl ? scrollEl.getBoundingClientRect() : null;
+
+			let anchorLeft = firstRect.left;
+			let anchorRight = lastRect.right;
+			if (scrollRect) {
+				anchorLeft = Math.max(anchorLeft, scrollRect.left);
+				anchorRight = Math.min(anchorRight, scrollRect.right);
+				if (anchorRight < anchorLeft) {
+					anchorLeft = scrollRect.left;
+					anchorRight = scrollRect.right;
+				}
+			}
+
+			const pos = helper.clampPopoverPosition(
+				{
+					left: anchorLeft,
+					right: anchorRight,
+					top: Math.min(firstRect.top, lastRect.top),
+					bottom: Math.max(firstRect.bottom, lastRect.bottom),
+				},
+				{
+					width: popover.offsetWidth || 256,
+					height: popover.offsetHeight || 168,
+				},
+				{
+					width: window.innerWidth,
+					height: window.innerHeight,
+				},
+			);
+
+			popover.style.left = `${pos.left}px`;
+			popover.style.top = `${pos.top}px`;
+			newResBtn.focus({ preventScroll: true });
+		}
+
+		function resolveTargetDateFromClientX(clientX) {
+			if (!activeGrid || activeRowCells.length === 0) {
+				return null;
+			}
+			const gridRect = activeGrid.getBoundingClientRect();
+			if (gridRect.width <= 0) {
+				return null;
+			}
+			const ratio = (clientX - gridRect.left) / gridRect.width;
+			const clampedIdx = Math.max(
+				0,
+				Math.min(
+					activeRowCells.length - 1,
+					Math.floor(ratio * activeRowCells.length),
+				),
+			);
+			return activeRowCells[clampedIdx]?.date || null;
+		}
+
+		document.addEventListener("pointerdown", (e) => {
+			const popover = getSelectionPopover();
+			if (popover && !popover.classList.contains("hidden")) {
+				if (e.target?.closest?.("#calendar-selection-popover")) {
+					return;
+				}
+				dismissSelection();
+			}
+
+			// Primary button only; ignore clicks on interactive foreground bars
+			if (e.button !== 0) return;
+			if (e.target?.closest?.("[data-calendar-bar]")) return;
+
+			const cellEl = e.target?.closest?.('[data-calendar-cell="true"]');
+			if (!cellEl) return;
+
+			const container = document.getElementById(
+				"reservation-calendar-container",
+			);
+			if (container?.getAttribute("data-can-manage") !== "1") {
+				return;
+			}
+			if (
+				cellEl.getAttribute("data-selectable") !== "1" ||
+				cellEl.getAttribute("data-occupied") === "1"
+			) {
+				return;
+			}
+
+			const helper = getSelectionHelper();
+			if (!helper) return;
+
+			const rowEl = cellEl.closest("[data-calendar-property-row]");
+			const propertyId = cellEl.getAttribute("data-property-id") || "";
+			const anchorDate = cellEl.getAttribute("data-date") || "";
+			if (!rowEl || !propertyId || !anchorDate) return;
+
+			const { cellElements, rowCells } = extractRowCells(rowEl);
+			const started = helper.startNightSelection(
+				propertyId,
+				rowCells,
+				anchorDate,
+			);
+			if (!started) return;
+
+			e.preventDefault();
+
+			// Hide hover tooltip while dragging
+			const hoverTooltip = document.getElementById("calendar-popover");
+			if (hoverTooltip) {
+				hoverTooltip.classList.add("hidden");
+				hoverTooltip.setAttribute("aria-hidden", "true");
+			}
+
+			isDragging = true;
+			window._calendarSelectionDragging = true;
+			activeRow = rowEl;
+			activeGrid = cellEl.parentElement;
+			activeTrack = activeGrid ? activeGrid.parentElement : null;
+			activeRowCells = rowCells;
+			activeCellElements = cellElements;
+			currentSelection = started;
+
+			renderVisualSelection(currentSelection);
+		});
+
+		window.addEventListener("pointermove", (e) => {
+			if (!isDragging || !currentSelection || !activeRow) return;
+
+			const helper = getSelectionHelper();
+			if (!helper) return;
+
+			const targetDate = resolveTargetDateFromClientX(e.clientX);
+			if (!targetDate) return;
+
+			const nextSelection = helper.extendNightSelection(
+				currentSelection,
+				activeRowCells,
+				targetDate,
+			);
+			if (!nextSelection) return;
+
+			if (
+				nextSelection.startDate !== currentSelection.startDate ||
+				nextSelection.endDate !== currentSelection.endDate ||
+				nextSelection.clamped !== currentSelection.clamped
+			) {
+				currentSelection = nextSelection;
+				renderVisualSelection(currentSelection);
+			}
+		});
+
+		window.addEventListener("pointerup", () => {
+			if (!isDragging) return;
+			isDragging = false;
+			window._calendarSelectionDragging = false;
+
+			if (currentSelection) {
+				openSelectionPopover(currentSelection);
+			} else {
+				dismissSelection();
+			}
+		});
+
+		window.addEventListener("pointercancel", () => {
+			if (isDragging) {
+				dismissSelection();
+			}
+		});
+
+		document.addEventListener("keydown", (e) => {
+			if (e.key !== "Escape") return;
+			const popover = getSelectionPopover();
+			if (isDragging || (popover && !popover.classList.contains("hidden"))) {
+				dismissSelection();
+			}
+		});
+
+		document.body.addEventListener("htmx:beforeSwap", (e) => {
+			const targetId = e.detail?.target?.id || "";
+			if (
+				targetId === "reservation-calendar-container" ||
+				targetId === "reservations-workspace" ||
+				targetId === "modal-container"
+			) {
+				dismissSelection();
+			}
+		});
+
+		document.addEventListener(
+			"scroll",
+			(e) => {
+				if (isDragging) return;
+				const popover = getSelectionPopover();
+				if (!popover || popover.classList.contains("hidden")) return;
+				const target = e.target;
+				if (
+					target === document ||
+					target === window ||
+					target?.id === "reservation-calendar-scroll"
+				) {
+					dismissSelection();
+				}
+			},
+			{ passive: true, capture: true },
+		);
+
+		window.addEventListener("resize", dismissSelection, { passive: true });
 	})();
 
 	// =========================================================================

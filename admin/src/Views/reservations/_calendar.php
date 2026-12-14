@@ -73,6 +73,7 @@ $canManage = $userRole !== null && $userRole->canManage();
      data-calendar-property="<?= htmlspecialchars($calendar->propertyFilter, ENT_QUOTES, 'UTF-8') ?>"
      data-show-rates="<?= $showRatesLayer ? '1' : '0' ?>"
      data-show-holidays="<?= $showHolidaysLayer ? '1' : '0' ?>"
+     data-can-manage="<?= $canManage ? '1' : '0' ?>"
      class="bg-white rounded-xl border border-gray-200 shadow-2xs overflow-hidden">
 
     <!-- Calendar Header & Streamlined Toolbar -->
@@ -319,12 +320,16 @@ $canManage = $userRole !== null && $userRole->canManage();
                                     $isOccupied = !empty($property->occupiedNightsByDate[$day->date]);
                                     $hasCheckout = !empty($property->checkoutDates[$day->date]);
                                     $hasCheckin = !empty($property->checkinDates[$day->date]);
+                                    $isSelectable = $canManage && !$isOccupied;
                                     $isHolidayShaded = $showHolidaysLayer && $day->isHoliday;
                                     $cellBgClass = $day->isToday
                                         ? 'bg-indigo-50/40 ring-1 ring-inset ring-indigo-200/70'
                                         : ($isHolidayShaded
                                             ? 'bg-teal-50/55'
                                             : ($day->isWeekend ? 'bg-slate-50/60' : ''));
+                                    $cellInteractionClass = $isSelectable
+                                        ? 'cursor-crosshair hover:bg-indigo-50/70 transition-colors select-none'
+                                        : 'select-none';
                                     ?>
                                     <div data-calendar-cell="true"
                                          data-property-id="<?= htmlspecialchars($property->propertyId, ENT_QUOTES, 'UTF-8') ?>"
@@ -332,8 +337,9 @@ $canManage = $userRole !== null && $userRole->canManage();
                                          data-occupied="<?= $isOccupied ? '1' : '0' ?>"
                                          data-has-checkout="<?= $hasCheckout ? '1' : '0' ?>"
                                          data-has-checkin="<?= $hasCheckin ? '1' : '0' ?>"
+                                         data-selectable="<?= $isSelectable ? '1' : '0' ?>"
                                          data-holiday="<?= $isHolidayShaded ? '1' : '0' ?>"
-                                         class="border-r border-gray-100 last:border-r-0 <?= $cellBgClass ?>">
+                                         class="border-r border-gray-100 last:border-r-0 <?= $cellBgClass ?> <?= $cellInteractionClass ?>">
                                     </div>
                                 <?php endforeach; ?>
                             </div>
