@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Admin\Http;
 
-use OceanViewFlats\Admin\Auth\AdminRole;
+use OceanViewFlats\Admin\Auth\AdminSessionUser;
 use OceanViewFlats\Admin\Views\ViewRenderer;
 use OceanViewFlats\Domain\Support\AppEnvironment;
 use Throwable;
@@ -81,12 +81,7 @@ final class ServerErrorHandler
             $renderAuthenticatedHtml = static function (string $message, string $errorRef) use ($request, $session, $viewRenderer): ?Response {
                 try {
                     $html = $viewRenderer->render('errors/500.php', [
-                        'currentUser' => [
-                            'id' => (int) $session['admin_user_id'],
-                            'name' => (string) ($session['admin_user_name'] ?? 'Admin'),
-                            'email' => (string) ($session['admin_user_email'] ?? ($session['admin_email'] ?? 'admin@oceanviewflats.com')),
-                            'role' => AdminRole::fromSession($session)->value,
-                        ],
+                        'currentUser' => AdminSessionUser::fromSession($session),
                         'csrfToken' => (string) ($session['csrf_token'] ?? ''),
                         'currentRoute' => Router::normalizePath($request->getUri()),
                         'title' => '500 Server Error - Ocean View Flats Admin',

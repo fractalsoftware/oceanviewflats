@@ -7,8 +7,10 @@ namespace OceanViewFlats\Admin\Controller;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use OceanViewFlats\Admin\Audit\AuditLogger;
+use OceanViewFlats\Admin\Auth\AdminSessionUser;
 use OceanViewFlats\Admin\Http\Request;
 use OceanViewFlats\Admin\Http\Response;
+use OceanViewFlats\Admin\Http\Router;
 use OceanViewFlats\Admin\Views\ViewRenderer;
 use OceanViewFlats\Domain\Quote\PropertyRatesConfig;
 use OceanViewFlats\Domain\Quote\QuoteEngine;
@@ -59,7 +61,7 @@ final class RateController
             'viewContainerHtml' => $viewContainerHtml,
             'csrfToken' => (string) ($session['csrf_token'] ?? ''),
             'currentUser' => $this->buildCurrentUser($session),
-            'currentRoute' => '/rates',
+            'currentRoute' => Router::normalizePath($request->getUri()),
         ]);
 
         return Response::html($fullHtml, 200);
@@ -752,11 +754,6 @@ final class RateController
      */
     private function buildCurrentUser(array $session): array
     {
-        return [
-            'id' => isset($session['admin_user_id']) ? (int) $session['admin_user_id'] : null,
-            'name' => (string) ($session['admin_user_name'] ?? 'Admin'),
-            'email' => (string) ($session['admin_user_email'] ?? ''),
-            'role' => \OceanViewFlats\Admin\Auth\AdminRole::fromSession($session)->value,
-        ];
+        return AdminSessionUser::fromSession($session);
     }
 }

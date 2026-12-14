@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OceanViewFlats\Admin\Middleware;
 
 use OceanViewFlats\Admin\Auth\AdminRole;
+use OceanViewFlats\Admin\Auth\AdminSessionUser;
 use OceanViewFlats\Admin\Http\Request;
 use OceanViewFlats\Admin\Http\Response;
 use OceanViewFlats\Admin\Http\RouteAccess;
@@ -90,12 +91,7 @@ final class RbacMiddleware
 
         if ($this->viewRenderer !== null) {
             $html = $this->viewRenderer->render('errors/403.php', [
-                'currentUser' => [
-                    'id' => isset($session['admin_user_id']) ? (int) $session['admin_user_id'] : null,
-                    'name' => (string) ($session['admin_user_name'] ?? 'Admin'),
-                    'email' => (string) ($session['admin_user_email'] ?? ($session['admin_email'] ?? 'admin@oceanviewflats.com')),
-                    'role' => AdminRole::fromSession($session)->value,
-                ],
+                'currentUser' => AdminSessionUser::fromSession($session),
                 'csrfToken' => (string) ($session['csrf_token'] ?? ''),
                 'currentRoute' => $uri,
                 'title' => '403 Forbidden - Ocean View Flats Admin',

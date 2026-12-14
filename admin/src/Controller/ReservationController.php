@@ -8,8 +8,10 @@ use DateTimeImmutable;
 use InvalidArgumentException;
 use OceanViewFlats\Admin\Audit\AuditLogger;
 use OceanViewFlats\Admin\Auth\AdminRole;
+use OceanViewFlats\Admin\Auth\AdminSessionUser;
 use OceanViewFlats\Admin\Http\Request;
 use OceanViewFlats\Admin\Http\Response;
+use OceanViewFlats\Admin\Http\Router;
 use OceanViewFlats\Admin\Service\AdminReservationUpdateService;
 use OceanViewFlats\Admin\Service\PublicUrlBuilder;
 use OceanViewFlats\Admin\Views\ViewRenderer;
@@ -151,7 +153,12 @@ final class ReservationController
             return Response::html($tableHtml);
         }
 
-        return Response::html($this->renderFullDashboard($session, $filters, $searchResult));
+        return Response::html($this->renderFullDashboard(
+            session: $session,
+            filters: $filters,
+            searchResult: $searchResult,
+            currentRoute: Router::normalizePath($request->getUri())
+        ));
     }
 
     /**
@@ -191,7 +198,8 @@ final class ReservationController
         return Response::html($this->renderFullDashboard(
             session: $session,
             drawerHtml: $drawerHtml,
-            title: 'Reservation ' . htmlspecialchars($uid, ENT_QUOTES, 'UTF-8') . ' - Ocean View Flats Admin'
+            title: 'Reservation ' . htmlspecialchars($uid, ENT_QUOTES, 'UTF-8') . ' - Ocean View Flats Admin',
+            currentRoute: Router::normalizePath($request->getUri())
         ));
     }
 
@@ -264,7 +272,8 @@ final class ReservationController
             session: $session,
             filters: $request->getAllQuery(),
             modalHtml: $modalHtml,
-            title: 'New Reservation - Ocean View Flats Admin'
+            title: 'New Reservation - Ocean View Flats Admin',
+            currentRoute: Router::normalizePath($request->getUri())
         ));
     }
 
@@ -567,7 +576,8 @@ final class ReservationController
             session: $session,
             filters: $request->getAllQuery(),
             modalHtml: $modalHtml,
-            title: 'Edit Reservation ' . htmlspecialchars($uid, ENT_QUOTES, 'UTF-8') . ' - Ocean View Flats Admin'
+            title: 'Edit Reservation ' . htmlspecialchars($uid, ENT_QUOTES, 'UTF-8') . ' - Ocean View Flats Admin',
+            currentRoute: Router::normalizePath($request->getUri())
         ));
     }
 
@@ -979,7 +989,8 @@ final class ReservationController
         ?ReservationSearchResult $searchResult = null,
         ?string $drawerHtml = null,
         ?string $modalHtml = null,
-        string $title = 'Reservations - Ocean View Flats Admin'
+        string $title = 'Reservations - Ocean View Flats Admin',
+        string $currentRoute = '/reservations'
     ): string {
         $result = $searchResult ?? $this->search->search(ReservationSearchCriteria::fromArray($filters));
         $tableHtml = $this->viewRenderer->renderPartial('reservations/_table.php', [
@@ -995,7 +1006,7 @@ final class ReservationController
             template: 'reservations/index.php',
             data: [
                 'title' => $title,
-                'currentRoute' => '/reservations',
+                'currentRoute' => $currentRoute,
                 'currentUser' => $this->buildCurrentUser($session),
                 'csrfToken' => (string) ($session['csrf_token'] ?? ''),
                 'tableHtml' => $tableHtml,
@@ -1652,12 +1663,7 @@ final class ReservationController
      */
     private function buildCurrentUser(array $session): array
     {
-        return [
-            'id' => isset($session['admin_user_id']) ? (int) $session['admin_user_id'] : null,
-            'name' => (string) ($session['admin_user_name'] ?? 'Admin'),
-            'email' => (string) ($session['admin_user_email'] ?? ''),
-            'role' => AdminRole::fromSession($session)->value,
-        ];
+        return AdminSessionUser::fromSession($session);
     }
 
     private function buildFallbackLifecycleEngine(): ReservationLifecycleEngineInterface

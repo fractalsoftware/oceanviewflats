@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace OceanViewFlats\Admin\Controller;
 
 use OceanViewFlats\Admin\Audit\AuditLogger;
+use OceanViewFlats\Admin\Auth\AdminSessionUser;
 use OceanViewFlats\Admin\Http\Request;
 use OceanViewFlats\Admin\Http\Response;
+use OceanViewFlats\Admin\Http\Router;
 use OceanViewFlats\Admin\Service\PublicUrlBuilder;
 use OceanViewFlats\Admin\Views\ViewRenderer;
 use OceanViewFlats\Domain\Fulfillment\CondominiumClearanceRepositoryInterface;
@@ -49,7 +51,7 @@ final class DashboardController
             return $this->renderHubPartial($propertyId, $session);
         }
 
-        return $this->renderFullDashboard($propertyId, $session);
+        return $this->renderFullDashboard($propertyId, $session, Router::normalizePath($request->getUri()));
     }
 
     /**
@@ -63,7 +65,7 @@ final class DashboardController
 
         // If not HTMX or explicitly targeting whole body, render full page
         if (!$request->isHtmx() || $request->getHeader('HX-Target') === 'body') {
-            return $this->renderFullDashboard($propertyId, $session);
+            return $this->renderFullDashboard($propertyId, $session, Router::normalizePath($request->getUri()));
         }
 
         return $this->renderHubPartial($propertyId, $session);
@@ -233,14 +235,9 @@ final class DashboardController
     /**
      * @param array<string, mixed> $session
      */
-    private function renderFullDashboard(string $propertyId, array &$session): Response
+    private function renderFullDashboard(string $propertyId, array &$session, string $currentRoute = '/'): Response
     {
-        $currentUser = [
-            'id' => $session['admin_user_id'] ?? null,
-            'name' => $session['admin_user_name'] ?? 'Admin',
-            'email' => $session['admin_user_email'] ?? '',
-            'role' => \OceanViewFlats\Admin\Auth\AdminRole::fromSession($session)->value,
-        ];
+        $currentUser = AdminSessionUser::fromSession($session);
 
         $csrfToken = (string) ($session['csrf_token'] ?? '');
         $viewData = $this->fetchHubViewData($propertyId);
@@ -258,7 +255,7 @@ final class DashboardController
 
         $html = $this->viewRenderer->render('dashboard/index.php', [
             'title' => 'Dashboard - Ocean View Flats Admin',
-            'currentRoute' => '/',
+            'currentRoute' => $currentRoute,
             'currentUser' => $currentUser,
             'csrfToken' => $csrfToken,
             'propertyId' => $propertyId,

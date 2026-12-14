@@ -30,97 +30,157 @@
 <div id="global-alert-container" class="fixed top-4 right-4 z-50 pointer-events-none space-y-2" role="alert" aria-live="assertive" data-msg-error="Network or server error occurred. Please try again." data-msg-dismiss="Dismiss alert"></div>
 
 <?php if (!empty($currentUser)): ?>
+<?php
+$currentUserName = trim((string) ($currentUser['name'] ?? ''));
+if ($currentUserName === '') {
+    $currentUserName = 'Admin';
+}
+$currentUserEmail = trim((string) ($currentUser['email'] ?? ''));
+$currentUserRole = \OceanViewFlats\Admin\Auth\AdminRole::tryFrom(strtolower(trim((string) ($currentUser['role'] ?? ''))))
+    ?? \OceanViewFlats\Admin\Auth\AdminRole::VIEWER;
+$isPrivileged = $currentUserRole->isPrivileged();
+
+$rawCurrentRoute = (string) ($currentRoute ?? '');
+$normalizedCurrentRoute = $rawCurrentRoute !== ''
+    ? \OceanViewFlats\Admin\Http\Router::normalizePath($rawCurrentRoute)
+    : '';
+
+/** @var list<array{label: string, href: string, prefixes: list<string>, privileged: bool}> $navigationItems */
+$navigationItems = [
+    [
+        'label' => 'Dashboard',
+        'href' => '/',
+        'prefixes' => ['/', '/dashboard'],
+        'privileged' => false,
+    ],
+    [
+        'label' => 'Reservations',
+        'href' => '/reservations',
+        'prefixes' => ['/reservations'],
+        'privileged' => false,
+    ],
+    [
+        'label' => 'Rates',
+        'href' => '/rates',
+        'prefixes' => ['/rates'],
+        'privileged' => false,
+    ],
+    [
+        'label' => 'Calendar Blocks',
+        'href' => '/calendar-blocks',
+        'prefixes' => ['/calendar-blocks', '/calendar/blocks'],
+        'privileged' => false,
+    ],
+    [
+        'label' => 'Financial Report',
+        'href' => '/financial-report',
+        'prefixes' => ['/financial-report'],
+        'privileged' => true,
+    ],
+    [
+        'label' => 'Audit Logs',
+        'href' => '/audit-logs',
+        'prefixes' => ['/audit-logs'],
+        'privileged' => true,
+    ],
+];
+
+/** @var list<array{label: string, href: string, privileged: bool, active: bool}> $visibleNavigationItems */
+$visibleNavigationItems = [];
+foreach ($navigationItems as $navItem) {
+    if ($navItem['privileged'] && !$isPrivileged) {
+        continue;
+    }
+
+    $isActive = false;
+    if ($normalizedCurrentRoute !== '') {
+        foreach ($navItem['prefixes'] as $prefix) {
+            if ($prefix === '/') {
+                if ($normalizedCurrentRoute === '/') {
+                    $isActive = true;
+                    break;
+                }
+            } elseif ($normalizedCurrentRoute === $prefix || str_starts_with($normalizedCurrentRoute, $prefix . '/')) {
+                $isActive = true;
+                break;
+            }
+        }
+    }
+
+    $visibleNavigationItems[] = [
+        'label' => $navItem['label'],
+        'href' => $navItem['href'],
+        'privileged' => $navItem['privileged'],
+        'active' => $isActive,
+    ];
+}
+?>
 <header class="bg-white border-b border-gray-200 sticky top-0 z-30 shadow-sm">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div class="flex justify-between h-16">
-            <div class="flex items-center space-x-8">
-                <a href="/" class="flex items-center space-x-3 text-indigo-700 font-bold text-lg tracking-tight">
-                    <svg class="w-7 h-7 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+        <div class="flex items-center justify-between gap-4 h-16">
+            <div class="flex items-center gap-4 xl:gap-6 min-w-0">
+                <a href="/" class="flex items-center space-x-2.5 text-indigo-700 font-bold text-lg tracking-tight shrink-0 whitespace-nowrap">
+                    <svg class="w-7 h-7 text-indigo-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"></path>
                     </svg>
-                    <span>Ocean View Flats <span class="text-xs bg-indigo-100 text-indigo-800 uppercase px-2 py-0.5 rounded font-semibold ml-1">Admin</span></span>
+                    <span class="whitespace-nowrap">Ocean View Flats <span class="text-xs bg-indigo-100 text-indigo-800 uppercase px-2 py-0.5 rounded font-semibold ml-1">Admin</span></span>
                 </a>
-                <nav class="hidden md:flex space-x-4">
-                    <a href="/" class="px-3 py-2 rounded-md text-sm font-medium <?= ($currentRoute ?? '') === '/' ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100' ?>">
-                        Dashboard
-                    </a>
-                    <a href="/reservations" class="px-3 py-2 rounded-md text-sm font-medium <?= ($currentRoute ?? '') === '/reservations' ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100' ?>">
-                        Reservations
-                    </a>
-                    <a href="/rates" class="px-3 py-2 rounded-md text-sm font-medium <?= ($currentRoute ?? '') === '/rates' ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100' ?>">
-                        Rates
-                    </a>
-                    <a href="/calendar-blocks" class="px-3 py-2 rounded-md text-sm font-medium <?= ($currentRoute ?? '') === '/calendar-blocks' ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100' ?>">
-                        Calendar Blocks
-                    </a>
-                    <?php if (\OceanViewFlats\Admin\Auth\AdminRole::tryFrom((string) ($currentUser['role'] ?? ''))?->isPrivileged() === true): ?>
-                    <a href="/financial-report" class="px-3 py-2 rounded-md text-sm font-medium <?= ($currentRoute ?? '') === '/financial-report' ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100' ?>">
-                        Financial Report
-                    </a>
-                    <a href="/audit-logs" class="px-3 py-2 rounded-md text-sm font-medium <?= ($currentRoute ?? '') === '/audit-logs' ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100' ?>">
-                        Audit Logs
-                    </a>
-                    <?php endif; ?>
+                <nav class="hidden lg:flex items-center space-x-1" aria-label="Primary navigation">
+                    <?php $renderedPrivilegedDivider = false; ?>
+                    <?php foreach ($visibleNavigationItems as $navItem): ?>
+                        <?php if ($navItem['privileged'] && !$renderedPrivilegedDivider): ?>
+                            <?php $renderedPrivilegedDivider = true; ?>
+                            <span class="mx-1.5 h-5 w-px bg-gray-200 shrink-0" aria-hidden="true" data-nav-privileged-divider="true"></span>
+                        <?php endif; ?>
+                        <a href="<?= htmlspecialchars($navItem['href'], ENT_QUOTES, 'UTF-8') ?>"<?= $navItem['active'] ? ' aria-current="page"' : '' ?> class="shrink-0 whitespace-nowrap px-2.5 xl:px-3 py-2 rounded-md text-sm font-medium transition <?= $navItem['active'] ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100' ?>">
+                            <?= htmlspecialchars($navItem['label'], ENT_QUOTES, 'UTF-8') ?>
+                        </a>
+                    <?php endforeach; ?>
                 </nav>
             </div>
-            <div class="hidden md:flex items-center space-x-4">
-                <div class="flex items-center space-x-2 text-sm text-gray-700">
-                    <span class="inline-block h-2 w-2 rounded-full bg-emerald-500"></span>
-                    <span class="font-medium"><?= htmlspecialchars((string) ($currentUser['name'] ?? 'Admin'), ENT_QUOTES, 'UTF-8') ?></span>
-                    <span class="text-xs text-gray-500">(<?= htmlspecialchars((string) ($currentUser['role'] ?? 'viewer'), ENT_QUOTES, 'UTF-8') ?>)</span>
+            <div class="hidden lg:flex items-center space-x-3 shrink-0">
+                <div class="flex items-center space-x-2 text-sm text-gray-700 whitespace-nowrap"<?= $currentUserEmail !== '' ? ' title="' . htmlspecialchars($currentUserEmail, ENT_QUOTES, 'UTF-8') . '"' : '' ?>>
+                    <span class="inline-block h-2 w-2 rounded-full bg-emerald-500 shrink-0"></span>
+                    <span class="font-medium"><?= htmlspecialchars($currentUserName, ENT_QUOTES, 'UTF-8') ?></span>
+                    <span class="text-xs text-gray-500">(<?= htmlspecialchars($currentUserRole->value, ENT_QUOTES, 'UTF-8') ?>)</span>
                 </div>
-                <form method="POST" action="/logout" class="inline">
+                <form method="POST" action="/logout" class="inline shrink-0">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($effectiveCsrfToken, ENT_QUOTES, 'UTF-8') ?>">
-                    <button type="submit" class="text-sm font-medium text-gray-600 hover:text-red-600 px-3 py-1.5 rounded-md hover:bg-red-50 border border-transparent transition cursor-pointer">
+                    <button type="submit" class="text-sm font-medium text-gray-600 hover:text-red-600 px-3 py-1.5 rounded-md hover:bg-red-50 border border-transparent transition cursor-pointer whitespace-nowrap">
                         Sign Out
                     </button>
                 </form>
             </div>
-            <div class="flex items-center md:hidden">
+            <div class="flex items-center lg:hidden shrink-0">
                 <button type="button"
                         id="mobile-menu-button"
                         class="inline-flex items-center justify-center p-2 rounded-md text-gray-600 hover:text-gray-900 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-indigo-500 transition"
                         aria-controls="mobile-menu"
                         aria-expanded="false"
                         aria-label="Toggle navigation menu">
-                    <svg id="mobile-menu-icon-open" class="block h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <svg id="mobile-menu-icon-open" class="block h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
                     </svg>
-                    <svg id="mobile-menu-icon-close" class="hidden h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <svg id="mobile-menu-icon-close" class="hidden h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
                     </svg>
                 </button>
             </div>
         </div>
     </div>
-    <div id="mobile-menu" class="hidden md:hidden border-t border-gray-200 bg-white">
+    <div id="mobile-menu" class="hidden lg:hidden border-t border-gray-200 bg-white">
         <nav class="px-4 pt-2 pb-3 space-y-1" aria-label="Mobile navigation">
-            <a href="/" class="block px-3 py-2 rounded-md text-base font-medium <?= ($currentRoute ?? '') === '/' ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100' ?>">
-                Dashboard
-            </a>
-            <a href="/reservations" class="block px-3 py-2 rounded-md text-base font-medium <?= ($currentRoute ?? '') === '/reservations' ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100' ?>">
-                Reservations
-            </a>
-            <a href="/rates" class="block px-3 py-2 rounded-md text-base font-medium <?= ($currentRoute ?? '') === '/rates' ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100' ?>">
-                Rates
-            </a>
-            <a href="/calendar-blocks" class="block px-3 py-2 rounded-md text-base font-medium <?= ($currentRoute ?? '') === '/calendar-blocks' ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100' ?>">
-                Calendar Blocks
-            </a>
-            <?php if (\OceanViewFlats\Admin\Auth\AdminRole::tryFrom((string) ($currentUser['role'] ?? ''))?->isPrivileged() === true): ?>
-            <a href="/financial-report" class="block px-3 py-2 rounded-md text-base font-medium <?= ($currentRoute ?? '') === '/financial-report' ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100' ?>">
-                Financial Report
-            </a>
-            <a href="/audit-logs" class="block px-3 py-2 rounded-md text-base font-medium <?= ($currentRoute ?? '') === '/audit-logs' ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100' ?>">
-                Audit Logs
-            </a>
-            <?php endif; ?>
+            <?php foreach ($visibleNavigationItems as $navItem): ?>
+                <a href="<?= htmlspecialchars($navItem['href'], ENT_QUOTES, 'UTF-8') ?>"<?= $navItem['active'] ? ' aria-current="page"' : '' ?> class="block px-3 py-2 rounded-md text-base font-medium whitespace-nowrap <?= $navItem['active'] ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100' ?>">
+                    <?= htmlspecialchars($navItem['label'], ENT_QUOTES, 'UTF-8') ?>
+                </a>
+            <?php endforeach; ?>
         </nav>
         <div class="pt-3 pb-3 border-t border-gray-200 px-4 flex items-center justify-between">
-            <div class="flex items-center space-x-2 text-sm text-gray-700">
-                <span class="inline-block h-2 w-2 rounded-full bg-emerald-500"></span>
-                <span class="font-medium"><?= htmlspecialchars((string) ($currentUser['name'] ?? 'Admin'), ENT_QUOTES, 'UTF-8') ?></span>
-                <span class="text-xs text-gray-500">(<?= htmlspecialchars((string) ($currentUser['role'] ?? 'viewer'), ENT_QUOTES, 'UTF-8') ?>)</span>
+            <div class="flex items-center space-x-2 text-sm text-gray-700"<?= $currentUserEmail !== '' ? ' title="' . htmlspecialchars($currentUserEmail, ENT_QUOTES, 'UTF-8') . '"' : '' ?>>
+                <span class="inline-block h-2 w-2 rounded-full bg-emerald-500 shrink-0"></span>
+                <span class="font-medium"><?= htmlspecialchars($currentUserName, ENT_QUOTES, 'UTF-8') ?></span>
+                <span class="text-xs text-gray-500">(<?= htmlspecialchars($currentUserRole->value, ENT_QUOTES, 'UTF-8') ?>)</span>
             </div>
             <form method="POST" action="/logout" class="inline">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($effectiveCsrfToken, ENT_QUOTES, 'UTF-8') ?>">

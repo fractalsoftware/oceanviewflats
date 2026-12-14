@@ -7,8 +7,10 @@ namespace OceanViewFlats\Admin\Controller;
 use DateTimeImmutable;
 use DateTimeZone;
 use OceanViewFlats\Admin\Auth\AdminRole;
+use OceanViewFlats\Admin\Auth\AdminSessionUser;
 use OceanViewFlats\Admin\Http\Request;
 use OceanViewFlats\Admin\Http\Response;
+use OceanViewFlats\Admin\Http\Router;
 use OceanViewFlats\Admin\Views\ViewRenderer;
 use OceanViewFlats\Domain\Finance\CsvExportDocument;
 use OceanViewFlats\Domain\Finance\ExpenseCategory;
@@ -86,7 +88,7 @@ final class FinancialReportController
             'reportContentHtml' => $bundle['reportContentHtml'],
             'csrfToken' => (string) ($session['csrf_token'] ?? ''),
             'currentUser' => $currentUser,
-            'currentRoute' => '/financial-report',
+            'currentRoute' => Router::normalizePath($request->getUri()),
             'title' => 'Financial Report - Ocean View Flats Admin',
         ]);
 
@@ -1032,7 +1034,7 @@ final class FinancialReportController
         $html = $this->viewRenderer->render('errors/403.php', [
             'currentUser' => $currentUser,
             'csrfToken' => (string) ($session['csrf_token'] ?? ''),
-            'currentRoute' => '/financial-report',
+            'currentRoute' => Router::normalizePath($request->getUri()),
             'title' => '403 Forbidden - Ocean View Flats Admin',
         ]);
 
@@ -1041,15 +1043,10 @@ final class FinancialReportController
 
     /**
      * @param array<string, mixed> $session
-     * @return array<string, mixed>
+     * @return array{id: int|null, name: string, email: string, role: string}
      */
     private function buildCurrentUser(array $session): array
     {
-        return [
-            'id' => isset($session['admin_user_id']) ? (int) $session['admin_user_id'] : null,
-            'name' => $session['admin_user_name'] ?? 'Admin',
-            'email' => $session['admin_user_email'] ?? ($session['admin_email'] ?? 'admin@oceanviewflats.com'),
-            'role' => AdminRole::fromSession($session)->value,
-        ];
+        return AdminSessionUser::fromSession($session);
     }
 }

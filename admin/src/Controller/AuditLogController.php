@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Admin\Controller;
 
+use OceanViewFlats\Admin\Auth\AdminSessionUser;
 use OceanViewFlats\Admin\Http\Request;
 use OceanViewFlats\Admin\Http\Response;
+use OceanViewFlats\Admin\Http\Router;
 use OceanViewFlats\Admin\Repository\AdminAuditLogRepository;
 use OceanViewFlats\Admin\Views\ViewRenderer;
 
@@ -63,7 +65,7 @@ class AuditLogController
             'entityTypes' => $entityTypes,
             'currentUser' => $currentUser,
             'csrfToken' => (string) ($session['csrf_token'] ?? ''),
-            'currentRoute' => '/audit-logs',
+            'currentRoute' => Router::normalizePath($request->getUri()),
             'title' => 'Audit Logs - Ocean View Flats Admin',
         ]);
 
@@ -132,7 +134,7 @@ class AuditLogController
             'entityTypes' => $entityTypes,
             'currentUser' => $currentUser,
             'csrfToken' => (string) ($session['csrf_token'] ?? ''),
-            'currentRoute' => '/audit-logs',
+            'currentRoute' => Router::normalizePath($request->getUri()),
             'title' => 'Audit Log #' . $id . ' - Ocean View Flats Admin',
         ]);
 
@@ -175,7 +177,7 @@ class AuditLogController
         $html = $this->viewRenderer->render('errors/403.php', [
             'currentUser' => $currentUser,
             'csrfToken' => (string) ($session['csrf_token'] ?? ''),
-            'currentRoute' => '/audit-logs',
+            'currentRoute' => Router::normalizePath($request->getUri()),
             'title' => '403 Forbidden - Ocean View Flats Admin',
         ]);
 
@@ -184,15 +186,10 @@ class AuditLogController
 
     /**
      * @param array<string, mixed> $session
-     * @return array<string, mixed>
+     * @return array{id: int|null, name: string, email: string, role: string}
      */
     private function buildCurrentUser(array $session): array
     {
-        return [
-            'id' => $session['admin_user_id'] ?? null,
-            'name' => $session['admin_user_name'] ?? 'Admin',
-            'email' => $session['admin_user_email'] ?? ($session['admin_email'] ?? 'admin@oceanviewflats.com'),
-            'role' => \OceanViewFlats\Admin\Auth\AdminRole::fromSession($session)->value,
-        ];
+        return AdminSessionUser::fromSession($session);
     }
 }
