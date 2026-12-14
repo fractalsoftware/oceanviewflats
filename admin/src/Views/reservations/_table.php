@@ -19,7 +19,7 @@ $endItem = min($total, $page * $per_page);
  * @return string
  */
 $buildPageUrl = static function (array $currentFilters, int $targetPage): string {
-    $params = array_merge($currentFilters, ['page' => $targetPage]);
+    $params = array_merge($currentFilters, ['view' => 'list', 'page' => $targetPage]);
     return '/reservations?' . http_build_query($params);
 };
 ?>
