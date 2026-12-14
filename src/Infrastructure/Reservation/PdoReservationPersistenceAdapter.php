@@ -124,6 +124,25 @@ final class PdoReservationPersistenceAdapter implements ReservationPersistencePo
     /**
      * @inheritDoc
      */
+    public function getVerifiedGatewayRefundedAmount(string $reservationUid): float
+    {
+        $stmt = $this->pdo->prepare("
+            SELECT COALESCE(SUM(amount), 0)
+            FROM reservation_refunds
+            WHERE reservation_uid = :uid
+              AND LOWER(TRIM(status)) = 'approved'
+              AND mercadopago_refund_id IS NOT NULL
+              AND TRIM(mercadopago_refund_id) != ''
+        ");
+        $stmt->execute([':uid' => $reservationUid]);
+        $val = $stmt->fetchColumn();
+
+        return round(max(0.0, is_numeric($val) ? (float) $val : 0.0), 2);
+    }
+
+    /**
+     * @inheritDoc
+     */
     public function findPaymentIdByIdempotencyKey(string $key): ?string
     {
         $cleanKey = trim($key);

@@ -253,7 +253,8 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
             }
         }
         $this->assertNotNull($emailLog);
-        $this->assertSame('maria@example.com', $emailLog['recipient']);
+        $this->assertSame('m****@example.com', $emailLog['recipient']);
+        $this->assertStringNotContainsString('maria@example.com', (string) json_encode($emailLog));
         $this->assertEquals(1200000.0, (float) $emailLog['refund_amount']);
         $this->assertEquals(0.0, (float) $emailLog['policy_retention']);
         $this->assertSame('mercadopago_webhook', $emailLog['trigger']);

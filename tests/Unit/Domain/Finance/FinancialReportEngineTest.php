@@ -235,6 +235,85 @@ final class FinancialReportEngineTest extends TestCase
     }
 
     #[DataProvider('adapterModeProvider')]
+    public function testVoidedCancelledReservationContributesZeroAndIsExcludedFromAttributedLedger(string $mode): void
+    {
+        $harness = $this->createEngineHarness($mode);
+        $resRepo = $harness['resRepo'];
+        $engine = $harness['engine'];
+        $refClock = new DateTimeImmutable('2026-10-17 12:00:00', new DateTimeZone('America/Bogota'));
+
+        // 1. Active confirmed direct stay on 1606 (cleaning surcharge 80,000 COP => taxable base = 2,000,000)
+        $resRepo->save(Reservation::create(
+            reservationUid: 'ovf_active_oct',
+            propertyId: '1606',
+            guestName: 'Active Direct Guest',
+            guestEmail: 'active@example.com',
+            guestPhone: '+573001112233',
+            checkIn: '2026-10-05',
+            checkOut: '2026-10-09',
+            totalPrice: 2080000.0,
+            status: ReservationStatus::CONFIRMED,
+            paymentStatus: 'approved',
+            source: 'web',
+            refundedAmount: 0.0
+        ));
+
+        // 2. Voided cancelled External Reservation (Airbnb) -> $0 revenue, $0 retention, $0 refunded, $0 parafiscal
+        $resRepo->save(Reservation::create(
+            reservationUid: 'res-abnb-voided-oct',
+            propertyId: '1606',
+            guestName: 'Voided Airbnb Guest',
+            guestEmail: 'airbnb-void@guest.oceanviewflats.com',
+            guestPhone: '+573004445566',
+            checkIn: '2026-10-10',
+            checkOut: '2026-10-14',
+            totalPrice: 1800000.0,
+            status: ReservationStatus::CANCELLED,
+            paymentStatus: 'voided',
+            source: 'airbnb',
+            refundedAmount: 0.0
+        ));
+
+        // 3. Voided cancelled Manual Reservation -> $0 revenue, $0 retention, $0 refunded, $0 parafiscal
+        $resRepo->save(Reservation::create(
+            reservationUid: 'res-man-voided-oct',
+            propertyId: '1707',
+            guestName: 'Voided Manual Guest',
+            guestEmail: 'manual-void@example.com',
+            guestPhone: '+573007778899',
+            checkIn: '2026-10-15',
+            checkOut: '2026-10-19',
+            totalPrice: 1500000.0,
+            status: ReservationStatus::CANCELLED,
+            paymentStatus: 'voided',
+            source: 'manual_override',
+            refundedAmount: 0.0
+        ));
+
+        $report = $engine->generate(new FinancialReportFilter(propertyId: 'all', period: 'this_month'), $refClock);
+        $slice = $report->current;
+
+        $this->assertSame(2080000.0, $slice->activeStayRevenue);
+        $this->assertSame(0.0, $slice->policyRetention);
+        $this->assertSame(2080000.0, $slice->grossRevenue);
+        $this->assertSame(0.0, $slice->refundedAmount);
+        $this->assertSame(2080000.0, $slice->grossCharged);
+        $this->assertSame(0, $slice->cancelledWithRetentionCount);
+        $this->assertSame(2000000.0, $slice->parafiscalTaxableBase);
+        $this->assertSame(5000.0, $slice->parafiscalContribution);
+        $this->assertSame(0.0, $report->property1707Slice->grossRevenue);
+        $this->assertSame(0.0, $report->property1707Slice->policyRetention);
+        $this->assertSame(0.0, $report->property1707Slice->refundedAmount);
+        $this->assertSame(0.0, $report->property1707Slice->parafiscalTaxableBase);
+
+        $attributedUids = array_map(
+            static fn ($row): string => $row->reservationUid,
+            $slice->attributedReservations
+        );
+        $this->assertSame(['ovf_active_oct'], $attributedUids);
+    }
+
+    #[DataProvider('adapterModeProvider')]
     public function testPerNightCapacityDeduplicationCommercialPrecedenceAndZeroAvailableNightsSafety(string $mode): void
     {
         $harness = $this->createEngineHarness($mode);

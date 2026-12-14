@@ -4,12 +4,16 @@
  *
  * @var \OceanViewFlats\Domain\Finance\FinancialReportSlice $slice
  * @var array<string, string> $filters
+ * @var array<string, string>|null $activeQueryParams
+ * @var bool|null $canAdjustSettlement
  * @var string $unpricedAirbnbBannerHtml
  * @var string $channelNoticeBannerHtml
  */
 
 use OceanViewFlats\Admin\Views\FinancialCurrencyFormatter;
 
+$activeQueryParams = $activeQueryParams ?? [];
+$canAdjustSettlement = (bool) ($canAdjustSettlement ?? false);
 $sourceFilter = (string) ($filters['source'] ?? 'all');
 $searchFilter = trim((string) ($filters['search'] ?? ''));
 $hasActiveLedgerFilter = ($sourceFilter !== 'all' || $searchFilter !== '');
@@ -157,6 +161,28 @@ $matchedRefundedAmount = round($matchedRefundedAmount, 2);
                                        class="inline-flex items-center px-2.5 py-1 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-[11px] cursor-pointer">
                                         $0 COP &middot; Set Payout
                                     </a>
+                                <?php elseif ($attrRow->isRetention):
+                                    $adjustModalParams = array_merge(
+                                        ['return_context' => 'financial_report'],
+                                        $activeQueryParams
+                                    );
+                                    $adjustModalUrl = '/reservations/' . urlencode($attrRow->reservationUid)
+                                        . '/adjust-settlement?' . http_build_query($adjustModalParams);
+                                ?>
+                                    <div class="inline-flex items-center justify-end gap-2">
+                                        <span class="font-bold text-amber-700"><?= FinancialCurrencyFormatter::formatCop($attrRow->attributedRevenue) ?></span>
+                                        <?php if ($canAdjustSettlement): ?>
+                                            <button type="button"
+                                                    hx-get="<?= htmlspecialchars($adjustModalUrl, ENT_QUOTES, 'UTF-8') ?>"
+                                                    hx-target="#modal-container"
+                                                    hx-swap="innerHTML"
+                                                    title="Adjust cancellation settlement"
+                                                    aria-label="Adjust settlement for <?= htmlspecialchars($attrRow->reservationUid, ENT_QUOTES, 'UTF-8') ?>"
+                                                    class="inline-flex items-center px-2 py-1 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-bold text-[11px] transition cursor-pointer">
+                                                Adjust
+                                            </button>
+                                        <?php endif; ?>
+                                    </div>
                                 <?php else: ?>
                                     <span class="font-bold text-emerald-700"><?= FinancialCurrencyFormatter::formatCop($attrRow->attributedRevenue) ?></span>
                                 <?php endif; ?>

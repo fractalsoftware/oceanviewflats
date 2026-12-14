@@ -12,12 +12,16 @@ use OceanViewFlats\Domain\Fulfillment\DirectHoldEmailRendererInterface;
 use OceanViewFlats\Domain\Fulfillment\EmailSenderInterface;
 use OceanViewFlats\Domain\Payment\PendingPaymentEmailRenderer;
 use OceanViewFlats\Domain\Payment\PendingPaymentEmailRendererInterface;
+use OceanViewFlats\Domain\Reservation\ActorContext;
+use OceanViewFlats\Domain\Reservation\Event\CancellationSettlementAdjustedEvent;
 use OceanViewFlats\Domain\Reservation\Event\DirectHoldCreatedEvent;
 use OceanViewFlats\Domain\Reservation\Event\PendingPaymentCreatedEvent;
 use OceanViewFlats\Domain\Reservation\Event\ReservationCancelledEvent;
 use OceanViewFlats\Domain\Reservation\Event\ReservationConfirmedEvent;
 use OceanViewFlats\Domain\Reservation\Port\AuditPort;
 use OceanViewFlats\Domain\Reservation\Port\LifecycleEventPublisherPort;
+use OceanViewFlats\Domain\Reservation\Reservation;
+use OceanViewFlats\Domain\Security\PiiMasker;
 use OceanViewFlats\Domain\Support\PathResolver;
 
 /**
@@ -99,69 +103,107 @@ final class TransactionalLifecycleEventPublisherAdapter implements LifecycleEven
      */
     public function publishCancelled(ReservationCancelledEvent $event): void
     {
+        if (!$event->cancellationResult->emailSent) {
+            return;
+        }
+
+        $trigger = match ($event->actorContext->source) {
+            'webhook' => 'mercadopago_webhook',
+            'admin' => 'admin_cancellation',
+            default => $event->actorContext->source,
+        };
+
+        $this->dispatchGuestCancellationNotice(
+            reservation: $event->reservation,
+            refundAmount: $event->cancellationResult->refundAmountCop,
+            policyRetention: $event->cancellationResult->policyRetentionCop,
+            trigger: $trigger,
+            actorContext: $event->actorContext
+        );
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function publishCancellationSettlementAdjusted(CancellationSettlementAdjustedEvent $event): void
+    {
+        if (!$event->adjustmentResult->emailSent) {
+            return;
+        }
+
+        $this->dispatchGuestCancellationNotice(
+            reservation: $event->reservation,
+            refundAmount: $event->adjustmentResult->newRefundedAmountCop,
+            policyRetention: $event->adjustmentResult->newPolicyRetentionCop,
+            trigger: 'cancellation_settlement_adjustment',
+            actorContext: $event->actorContext
+        );
+    }
+
+    private function dispatchGuestCancellationNotice(
+        Reservation $reservation,
+        float $refundAmount,
+        float $policyRetention,
+        string $trigger,
+        ActorContext $actorContext
+    ): void {
         try {
-            if ($event->cancellationResult->emailSent && $this->cancellationRenderer !== null && $this->emailSender !== null) {
-                $reservation = $event->reservation;
-                $refundAmount = $event->cancellationResult->refundAmountCop;
-                $policyRetention = $event->cancellationResult->policyRetentionCop;
+            if ($this->cancellationRenderer === null || $this->emailSender === null) {
+                return;
+            }
 
-                $trigger = match ($event->actorContext->source) {
-                    'webhook' => 'mercadopago_webhook',
-                    'admin' => 'admin_cancellation',
-                    default => $event->actorContext->source,
-                };
+            $maskedRecipient = PiiMasker::maskEmail($reservation->guestEmail);
 
-                try {
-                    $subject = $this->cancellationRenderer->renderGuestSubject($reservation);
-                    $htmlBody = $this->cancellationRenderer->renderGuestCancellationHtml(
-                        $reservation,
-                        $refundAmount,
-                        $policyRetention
+            try {
+                $subject = $this->cancellationRenderer->renderGuestSubject($reservation);
+                $htmlBody = $this->cancellationRenderer->renderGuestCancellationHtml(
+                    $reservation,
+                    $refundAmount,
+                    $policyRetention
+                );
+
+                $sent = $this->emailSender->send($reservation->guestEmail, $subject, $htmlBody);
+                if ($sent) {
+                    $this->auditPort?->record(
+                        action: 'cancellation_email_sent',
+                        entityType: 'reservation',
+                        entityId: $reservation->reservationUid,
+                        payloadBefore: null,
+                        payloadAfter: [
+                            'recipient' => $maskedRecipient,
+                            'refund_amount' => $refundAmount,
+                            'policy_retention' => $policyRetention,
+                            'trigger' => $trigger,
+                        ],
+                        actor: $actorContext
                     );
-
-                    $sent = $this->emailSender->send($reservation->guestEmail, $subject, $htmlBody);
-                    if ($sent) {
-                        $this->auditPort?->record(
-                            action: 'cancellation_email_sent',
-                            entityType: 'reservation',
-                            entityId: $reservation->reservationUid,
-                            payloadBefore: null,
-                            payloadAfter: [
-                                'recipient' => $reservation->guestEmail,
-                                'refund_amount' => $refundAmount,
-                                'policy_retention' => $policyRetention,
-                                'trigger' => $trigger,
-                            ],
-                            actor: $event->actorContext
-                        );
-                    } else {
-                        $this->auditPort?->record(
-                            action: 'email_delivery_failed',
-                            entityType: 'reservation',
-                            entityId: $reservation->reservationUid,
-                            payloadBefore: null,
-                            payloadAfter: [
-                                'recipient' => $reservation->guestEmail,
-                                'error' => 'Email sender returned false',
-                                'trigger' => $trigger,
-                            ],
-                            actor: $event->actorContext
-                        );
-                    }
-                } catch (Throwable $e) {
+                } else {
                     $this->auditPort?->record(
                         action: 'email_delivery_failed',
                         entityType: 'reservation',
                         entityId: $reservation->reservationUid,
                         payloadBefore: null,
                         payloadAfter: [
-                            'recipient' => $reservation->guestEmail,
-                            'error' => $e->getMessage(),
+                            'recipient' => $maskedRecipient,
+                            'error' => 'Email sender returned false',
                             'trigger' => $trigger,
                         ],
-                        actor: $event->actorContext
+                        actor: $actorContext
                     );
                 }
+            } catch (Throwable $e) {
+                $this->auditPort?->record(
+                    action: 'email_delivery_failed',
+                    entityType: 'reservation',
+                    entityId: $reservation->reservationUid,
+                    payloadBefore: null,
+                    payloadAfter: [
+                        'recipient' => $maskedRecipient,
+                        'error' => $e->getMessage(),
+                        'trigger' => $trigger,
+                    ],
+                    actor: $actorContext
+                );
             }
         } catch (Throwable) {
             // Best effort post-commit notification resilience

@@ -6,14 +6,16 @@
  * @var \OceanViewFlats\Domain\Fulfillment\CondominiumClearance|null $condominiumClearance
  * @var bool|null $clearanceAlertDismissed
  * @var string $csrfToken
- * @var string|null $currentUserRole
+ * @var bool|null $isPrivileged
+ * @var bool|null $canAdjustSettlement
  * @var string $publicSiteUrl
  * @var \OceanViewFlats\Admin\Service\PublicUrlBuilder|null $urlBuilder
  */
 
 $condominiumClearance = $condominiumClearance ?? null;
 $clearanceAlertDismissed = (bool) ($clearanceAlertDismissed ?? false);
-$currentUserRole = (string) ($currentUserRole ?? \OceanViewFlats\Admin\Auth\AdminRole::VIEWER->value);
+$isPrivileged = (bool) ($isPrivileged ?? false);
+$canAdjustSettlementRole = (bool) ($canAdjustSettlement ?? $isPrivileged);
 $urlBuilder = $urlBuilder ?? new \OceanViewFlats\Admin\Service\PublicUrlBuilder($publicSiteUrl);
 
 $refunds = $refunds ?? [];
@@ -46,7 +48,7 @@ $isConcluded = \OceanViewFlats\Domain\Reservation\Reservation::isStayConcluded($
 $isEditable = ($status === 'confirmed' && !$isConcluded && !$isPiiRedacted);
 $canRedactPii = !$isPiiRedacted
     && ($isConcluded || $status === 'cancelled')
-    && in_array($currentUserRole, ['admin', 'superadmin'], true);
+    && $isPrivileged;
 $todayCot = (new \DateTimeImmutable('today', new \DateTimeZone('America/Bogota')))->format('Y-m-d');
 $isFutureOrActiveClearance = $status !== 'cancelled' && $checkOut !== '' && $checkOut > $todayCot;
 $canSyncClearance = $registryCompleted
@@ -55,6 +57,17 @@ $canDismissClearanceAlert = $condominiumClearance !== null
     && $condominiumClearance->isFailed()
     && !$clearanceAlertDismissed
     && $isFutureOrActiveClearance;
+
+$paymentStatusNorm = strtolower(trim($paymentStatus));
+$isVoidedCancellation = $status === 'cancelled' && $paymentStatusNorm === 'voided';
+$isSettledCancellation = $status === 'cancelled'
+    && \OceanViewFlats\Domain\Reservation\Reservation::isPaymentStatusSettled($paymentStatus, $refundedAmount);
+$cancelledPolicyRetention = $status === 'cancelled'
+    ? \OceanViewFlats\Domain\Reservation\Reservation::calculatePolicyRetention($totalPrice, $refundedAmount, $paymentStatus)
+    : 0.0;
+$canAdjustSettlement = $status === 'cancelled'
+    && strtolower(trim($source)) !== 'owner_stay'
+    && $canAdjustSettlementRole;
 ?>
 
 <div class="fixed inset-0 z-40 overflow-hidden" aria-labelledby="slide-over-title" role="dialog" aria-modal="true">
@@ -221,6 +234,24 @@ $canDismissClearanceAlert = $condominiumClearance !== null
                                 <span>-$<?= number_format($refundedAmount, 0, '.', ',') ?> COP</span>
                             </div>
                         <?php endif; ?>
+                        <?php if ($isVoidedCancellation): ?>
+                            <div class="flex justify-between items-center text-xs">
+                                <span class="text-gray-600">Settlement Disposition</span>
+                                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                                    Voided &middot; No Payment Collected ($0 Retained)
+                                </span>
+                            </div>
+                        <?php elseif ($isSettledCancellation): ?>
+                            <div class="flex justify-between items-center text-xs <?= $cancelledPolicyRetention > 0 ? 'text-amber-700 font-semibold' : 'text-gray-600 font-medium' ?>">
+                                <span>Policy Retention</span>
+                                <span>$<?= number_format($cancelledPolicyRetention, 0, '.', ',') ?> COP</span>
+                            </div>
+                        <?php elseif ($status === 'cancelled'): ?>
+                            <div class="flex justify-between items-center text-xs text-gray-500">
+                                <span>Policy Retention</span>
+                                <span>$0 COP (Unsettled)</span>
+                            </div>
+                        <?php endif; ?>
                         <div class="pt-2 border-t border-indigo-100/60 flex justify-between text-xs text-gray-500">
                             <span>Payment Status</span>
                             <span class="font-medium text-gray-800"><?= htmlspecialchars($paymentStatus !== '' ? $paymentStatus : 'None', ENT_QUOTES, 'UTF-8') ?></span>
@@ -235,13 +266,26 @@ $canDismissClearanceAlert = $condominiumClearance !== null
                             <div class="pt-2 border-t border-indigo-100/60 space-y-1.5">
                                 <span class="block text-[11px] font-semibold text-gray-600 uppercase tracking-wider">Refund History</span>
                                 <?php foreach ($refunds as $ref): ?>
-                                    <div class="p-2 bg-white rounded-lg border border-indigo-100/60 text-[11px] space-y-0.5">
-                                        <div class="flex justify-between font-semibold text-rose-700">
-                                            <span>-$<?= number_format((float) ($ref['amount'] ?? 0), 0, '.', ',') ?> COP</span>
+                                    <?php
+                                    $refAmount = (float) ($ref['amount'] ?? 0.0);
+                                    $refStatusNorm = strtolower(trim((string) ($ref['status'] ?? 'approved')));
+                                    $isReversal = $refAmount < 0.0 || $refStatusNorm === 'reversed';
+                                    $formattedRefAmount = number_format(abs($refAmount), 0, '.', ',');
+                                    ?>
+                                    <div class="p-2 rounded-lg border <?= $isReversal ? 'border-amber-200 bg-amber-50/40' : 'border-indigo-100/60 bg-white' ?> text-[11px] space-y-0.5">
+                                        <div class="flex justify-between items-center font-semibold <?= $isReversal ? 'text-amber-700' : 'text-rose-700' ?>">
+                                            <span class="flex items-center gap-1.5">
+                                                <span><?= $isReversal ? '+' : '-' ?>$<?= $formattedRefAmount ?> COP</span>
+                                                <?php if ($isReversal): ?>
+                                                    <span class="inline-flex items-center px-1.5 py-0.5 rounded-sm text-[10px] font-semibold bg-amber-100 text-amber-800 uppercase tracking-wide">
+                                                        Reversal
+                                                    </span>
+                                                <?php endif; ?>
+                                            </span>
                                             <span class="text-gray-400 font-normal"><?= htmlspecialchars((string) ($ref['created_at'] ?? ''), ENT_QUOTES, 'UTF-8') ?></span>
                                         </div>
                                         <div class="text-gray-600 flex justify-between">
-                                            <span><?= htmlspecialchars((string) ($ref['reason'] ?? 'Refund'), ENT_QUOTES, 'UTF-8') ?></span>
+                                            <span><?= htmlspecialchars((string) ($ref['reason'] ?? ($isReversal ? 'Refund Reversal' : 'Refund')), ENT_QUOTES, 'UTF-8') ?></span>
                                             <span class="text-gray-400 text-[10px] font-mono uppercase"><?= htmlspecialchars((string) ($ref['source'] ?? ''), ENT_QUOTES, 'UTF-8') ?></span>
                                         </div>
                                         <?php if (!empty($ref['mercadopago_refund_id'])): ?>
@@ -704,6 +748,18 @@ $canDismissClearanceAlert = $condominiumClearance !== null
                         <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-100 text-rose-800">
                             Reservation Cancelled
                         </span>
+                        <?php if ($canAdjustSettlement): ?>
+                            <button type="button"
+                                    hx-get="/reservations/<?= urlencode($uid) ?>/adjust-settlement"
+                                    hx-target="#modal-container"
+                                    hx-swap="innerHTML"
+                                    class="px-3.5 py-2 border border-amber-300 rounded-lg shadow-2xs text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 hover:border-amber-400 transition cursor-pointer flex items-center">
+                                <svg class="w-3.5 h-3.5 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                </svg>
+                                Adjust Settlement...
+                            </button>
+                        <?php endif; ?>
                     <?php endif; ?>
                 </div>
                 <button type="button"

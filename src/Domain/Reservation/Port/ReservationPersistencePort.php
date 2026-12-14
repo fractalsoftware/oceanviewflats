@@ -53,6 +53,13 @@ interface ReservationPersistencePort
     ): bool;
 
     /**
+     * Returns the verified Mercado Pago Gateway Refund sum for a reservation UID:
+     * strictly the sum of approved refund ledger rows with a non-null, non-empty
+     * external Mercado Pago refund identifier (ADR 0011).
+     */
+    public function getVerifiedGatewayRefundedAmount(string $reservationUid): float;
+
+    /**
      * Looks up a previously processed gateway payment ID by Idempotency Key.
      */
     public function findPaymentIdByIdempotencyKey(string $key): ?string;
