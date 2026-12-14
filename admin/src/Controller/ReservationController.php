@@ -1095,6 +1095,8 @@ final class ReservationController
                 return $failWithCancelError('Partial refund amount must be greater than 0 and cannot exceed the refundable balance ($' . number_format($preview->refundableBalanceCop, 0, '.', ',') . ' COP).');
             }
             $refundInstruction = RefundInstruction::partial($refundAmountInput);
+        } elseif ($refundType === 'void') {
+            $refundInstruction = RefundInstruction::void();
         } else {
             $refundType = 'none';
             $refundInstruction = RefundInstruction::none();
@@ -1117,7 +1119,7 @@ final class ReservationController
             $result = $this->lifecycleEngine->cancel($uid, $cancellationRequest);
         } catch (GatewayRefundException $e) {
             return $failWithCancelError($e->getUserFriendlyMessage());
-        } catch (ExcessiveRefundException $e) {
+        } catch (ExcessiveRefundException | ReservationValidationException $e) {
             return $failWithCancelError($e->getMessage());
         } catch (InvalidReservationStateException $e) {
             return Response::html('<div class="p-4 text-xs text-rose-600 font-semibold">' . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') . '</div>', 422);

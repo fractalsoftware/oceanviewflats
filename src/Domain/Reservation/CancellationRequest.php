@@ -46,6 +46,20 @@ final class CancellationRequest
         );
     }
 
+    public static function asVoid(
+        string $reason,
+        ?ActorContext $actor = null,
+        bool $sendCancellationEmail = false
+    ): self {
+        return new self(
+            reason: $reason,
+            refundInstruction: RefundInstruction::void(),
+            sendCancellationEmail: $sendCancellationEmail,
+            actor: $actor,
+            dispatchGatewayRefund: false
+        );
+    }
+
     public static function withFullRefund(
         string $reason,
         ?ActorContext $actor = null,

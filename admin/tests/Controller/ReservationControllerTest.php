@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Admin\Tests\Controller;
 
+use OceanViewFlats\Admin\AdminApp;
 use OceanViewFlats\Admin\Audit\AuditLogger;
 use OceanViewFlats\Admin\Controller\ReservationController;
 use OceanViewFlats\Admin\Http\Request;
@@ -1458,6 +1459,145 @@ final class ReservationControllerTest extends TestCase
         $actions = $stmt->fetchAll(PDO::FETCH_COLUMN);
         $this->assertContains('reservation_cancelled', $actions);
         $this->assertNotContains('refund_issued', $actions);
+    }
+
+    public function testCancelModalThroughAdminAppShowsVoidOptionOnlyForNonGatewayStaysWithRetentionPreviewAndDelegatedHandlers(): void
+    {
+        $app = AdminApp::createDefault($this->pdo, [
+            'payment_gateway' => $this->paymentGateway,
+            'email_sender' => $this->emailSender,
+        ]);
+
+        // 1. Live Mercado Pago reservation (res-1): omits Void option, displays exact COP Gross Revenue on Policy Retention, and includes live partial preview with delegated data-action hooks
+        $mpResponse = $app->handle(
+            new Request('GET', '/reservations/res-1/cancel-modal', server: ['HTTP_HX_REQUEST' => 'true']),
+            $this->session
+        );
+        $this->assertSame(200, $mpResponse->getStatusCode());
+        $mpBody = $mpResponse->getBody();
+        $this->assertStringNotContainsString('value="void"', $mpBody);
+        $this->assertStringNotContainsString('No Payment Collected / Void', $mpBody);
+        $this->assertStringContainsString('No Refund (Policy Retention)', $mpBody);
+        $this->assertStringContainsString('$1,200,000 COP Gross Revenue', $mpBody);
+        $this->assertStringContainsString('data-action="cancel-partial-amount"', $mpBody);
+        $this->assertStringContainsString('id="cancel-preview-refunded"', $mpBody);
+        $this->assertStringContainsString('id="cancel-preview-retention"', $mpBody);
+        $this->assertStringNotContainsString('oninput=', $mpBody);
+        $this->assertStringNotContainsString('onchange=', $mpBody);
+
+        // 2. Non-gateway reservation (res-3): renders Void option ($0 Retained) alongside Full, Partial, and Policy Retention
+        $offlineResponse = $app->handle(
+            new Request('GET', '/reservations/res-3/cancel-modal', server: ['HTTP_HX_REQUEST' => 'true']),
+            $this->session
+        );
+        $this->assertSame(200, $offlineResponse->getStatusCode());
+        $offlineBody = $offlineResponse->getBody();
+        $this->assertStringContainsString('value="void"', $offlineBody);
+        $this->assertStringContainsString('No Payment Collected / Void ($0 Retained)', $offlineBody);
+        $this->assertStringContainsString('$1,800,000 COP Gross Revenue', $offlineBody);
+        $this->assertSame(4, substr_count($offlineBody, 'data-action="cancel-refund-type"'));
+        $this->assertStringContainsString('data-action="cancel-partial-amount"', $offlineBody);
+
+        // Verify delegated partial preview handler in admin.js
+        $adminJs = (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/admin.js');
+        $this->assertStringContainsString('action === "cancel-partial-amount"', $adminJs);
+        $this->assertStringContainsString('cancel-preview-retention', $adminJs);
+    }
+
+    public function testCancelWithVoidThroughAdminAppVoidsNonGatewayStayAndExcludesItFromFinancialReport(): void
+    {
+        $reportClock = new \DateTimeImmutable($this->res3CheckIn . ' 12:00:00', new \DateTimeZone('America/Bogota'));
+        $app = AdminApp::createDefault($this->pdo, [
+            'payment_gateway' => $this->paymentGateway,
+            'email_sender' => $this->emailSender,
+            'financial_report_now' => $reportClock,
+        ]);
+
+        // Set res-3 payment_status to approved (as recorded on Manual/External reservations)
+        $this->pdo->exec("UPDATE reservations SET payment_status = 'approved', source = 'airbnb' WHERE reservation_uid = 'res-3'");
+
+        $post = [
+            'csrf_token' => 'test-csrf-token-xyz',
+            'reason' => 'Airbnb cancelled with $0 host payout',
+            'refund_type' => 'void',
+            'send_cancellation_email' => '1',
+        ];
+        $response = $app->handle(
+            new Request('POST', '/reservations/res-3/cancel', post: $post, server: ['HTTP_HX_REQUEST' => 'true']),
+            $this->session
+        );
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame('reservationUpdated', $response->getHeader('HX-Trigger'));
+        $this->assertCount(0, $this->paymentGateway->getRefundCalls());
+        $this->assertCount(0, $this->emailSender->getSentMessages());
+
+        $res = $this->repository->findByUid('res-3');
+        $this->assertNotNull($res);
+        $this->assertSame('cancelled', $res->status->value);
+        $this->assertSame('voided', $res->paymentStatus);
+        $this->assertSame(0.0, $res->refundedAmount);
+        $this->assertSame(1800000.0, $res->totalPrice);
+        $this->assertStringContainsString('Voided: No payment collected, $0 retained', (string) $res->notes);
+
+        // Zero refund ledger rows
+        $this->assertCount(0, $this->search->findRefunds('res-3'));
+
+        // Audit log captures voided status and $0 policy retention
+        $stmt = $this->pdo->prepare('SELECT action, payload_after FROM admin_audit_logs WHERE entity_id = :uid ORDER BY id ASC');
+        $stmt->execute(['uid' => 'res-3']);
+        $logs = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $this->assertCount(1, $logs);
+        $this->assertSame('reservation_cancelled', $logs[0]['action']);
+        $payloadAfter = json_decode((string) $logs[0]['payload_after'], true);
+        $this->assertIsArray($payloadAfter);
+        $this->assertSame('voided', $payloadAfter['payment_status']);
+        $this->assertSame('void', $payloadAfter['refund_type']);
+        $this->assertEquals(0.0, (float) $payloadAfter['policy_retention']);
+
+        // Financial Report for Property 1707 over res-3's window shows $0 revenue, $0 retention, and excludes res-3 from Attributed Reservations
+        $reportResponse = $app->handle(
+            new Request('GET', '/financial-report', query: [
+                'property_id' => '1707',
+                'period' => 'custom',
+                'date_from' => $this->res3CheckIn,
+                'date_to' => $this->res3CheckOut,
+                'tab' => 'reservations',
+            ]),
+            $this->session
+        );
+        $this->assertSame(200, $reportResponse->getStatusCode());
+        $reportBody = $reportResponse->getBody();
+        $this->assertStringNotContainsString('res-3', $reportBody);
+        $this->assertStringNotContainsString('1,800,000', $reportBody);
+    }
+
+    public function testCancelWithVoidThroughAdminAppRejectsLiveMercadoPagoReservation(): void
+    {
+        $app = AdminApp::createDefault($this->pdo, [
+            'payment_gateway' => $this->paymentGateway,
+            'email_sender' => $this->emailSender,
+        ]);
+
+        $post = [
+            'csrf_token' => 'test-csrf-token-xyz',
+            'reason' => 'Forged void request on Mercado Pago stay',
+            'refund_type' => 'void',
+        ];
+        $response = $app->handle(
+            new Request('POST', '/reservations/res-1/cancel', post: $post, server: ['HTTP_HX_REQUEST' => 'true']),
+            $this->session
+        );
+
+        $this->assertSame(422, $response->getStatusCode());
+        $this->assertStringContainsString('Mercado Pago', $response->getBody());
+        $this->assertCount(0, $this->paymentGateway->getRefundCalls());
+
+        $res = $this->repository->findByUid('res-1');
+        $this->assertNotNull($res);
+        $this->assertSame('confirmed', $res->status->value);
+        $this->assertSame('approved', $res->paymentStatus);
+        $this->assertSame(0.0, $res->refundedAmount);
     }
 
     public function testNewReservationWithPreFillParametersRendersModalWithPrePopulatedFields(): void

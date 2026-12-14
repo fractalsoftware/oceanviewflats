@@ -22,6 +22,11 @@ final class RefundInstruction
         return new self(type: 'none', amountCop: 0.0);
     }
 
+    public static function void(): self
+    {
+        return new self(type: 'void', amountCop: 0.0);
+    }
+
     public static function full(): self
     {
         return new self(type: 'full', amountCop: null);
@@ -41,6 +46,11 @@ final class RefundInstruction
     public function isNone(): bool
     {
         return $this->type === 'none';
+    }
+
+    public function isVoid(): bool
+    {
+        return $this->type === 'void';
     }
 
     public function isFull(): bool
