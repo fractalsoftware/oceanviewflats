@@ -64,10 +64,15 @@ final class AdminNavigationPresenter
     ];
 
     /**
+     * Shared SVG path for the desktop and mobile Sign Out button icon.
+     */
+    public const SIGN_OUT_ICON_PATH = 'M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1';
+
+    /**
      * Single shared source of truth for desktop Admin User dropdown and mobile
      * drawer account menu links.
      *
-     * @var list<array{label: string, href: string, prefixes: list<string>, privileged: bool}>
+     * @var list<array{label: string, href: string, prefixes: list<string>, privileged: bool, iconPath: string}>
      */
     private const USER_MENU_ITEMS = [
         [
@@ -75,12 +80,13 @@ final class AdminNavigationPresenter
             'href' => '/notifications',
             'prefixes' => ['/notifications'],
             'privileged' => false,
+            'iconPath' => 'M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9',
         ],
     ];
 
     /**
      * @param list<array{label: string, href: string, privileged: bool, active: bool}> $navigationItems
-     * @param list<array{label: string, href: string, privileged: bool, active: bool}> $userMenuItems
+     * @param list<array{label: string, href: string, privileged: bool, active: bool, iconPath: string}> $userMenuItems
      */
     private function __construct(
         public readonly string $userName,
@@ -112,8 +118,8 @@ final class AdminNavigationPresenter
         $normalizedRoute = $currentRoute !== '' ? Router::normalizePath($currentRoute) : '';
         $isPrivileged = $userRole->isPrivileged();
 
-        $navigationItems = self::buildVisibleItems(self::NAVIGATION_ITEMS, $isPrivileged, $normalizedRoute);
-        $userMenuItems = self::buildVisibleItems(self::USER_MENU_ITEMS, $isPrivileged, $normalizedRoute);
+        $navigationItems = self::buildVisibleNavigationItems(self::NAVIGATION_ITEMS, $isPrivileged, $normalizedRoute);
+        $userMenuItems = self::buildVisibleUserMenuItems(self::USER_MENU_ITEMS, $isPrivileged, $normalizedRoute);
         $hasActiveUserMenuItem = false;
         foreach ($userMenuItems as $menuItem) {
             if ($menuItem['active']) {
@@ -149,7 +155,25 @@ final class AdminNavigationPresenter
      * @param list<array{label: string, href: string, prefixes: list<string>, privileged: bool}> $items
      * @return list<array{label: string, href: string, privileged: bool, active: bool}>
      */
-    private static function buildVisibleItems(array $items, bool $isPrivileged, string $normalizedRoute): array
+    private static function buildVisibleNavigationItems(array $items, bool $isPrivileged, string $normalizedRoute): array
+    {
+        $visible = [];
+        foreach ($items as $item) {
+            if ($item['privileged'] && !$isPrivileged) {
+                continue;
+            }
+
+            $visible[] = self::buildVisibleItem($item, $normalizedRoute);
+        }
+
+        return $visible;
+    }
+
+    /**
+     * @param list<array{label: string, href: string, prefixes: list<string>, privileged: bool, iconPath: string}> $items
+     * @return list<array{label: string, href: string, privileged: bool, active: bool, iconPath: string}>
+     */
+    private static function buildVisibleUserMenuItems(array $items, bool $isPrivileged, string $normalizedRoute): array
     {
         $visible = [];
         foreach ($items as $item) {
@@ -158,14 +182,26 @@ final class AdminNavigationPresenter
             }
 
             $visible[] = [
-                'label' => $item['label'],
-                'href' => $item['href'],
-                'privileged' => $item['privileged'],
-                'active' => self::matchesRoute($item['prefixes'], $normalizedRoute),
+                ...self::buildVisibleItem($item, $normalizedRoute),
+                'iconPath' => $item['iconPath'],
             ];
         }
 
         return $visible;
+    }
+
+    /**
+     * @param array{label: string, href: string, prefixes: list<string>, privileged: bool} $item
+     * @return array{label: string, href: string, privileged: bool, active: bool}
+     */
+    private static function buildVisibleItem(array $item, string $normalizedRoute): array
+    {
+        return [
+            'label' => $item['label'],
+            'href' => $item['href'],
+            'privileged' => $item['privileged'],
+            'active' => self::matchesRoute($item['prefixes'], $normalizedRoute),
+        ];
     }
 
     /**

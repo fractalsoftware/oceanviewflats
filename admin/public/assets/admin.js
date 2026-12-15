@@ -706,6 +706,7 @@
 	// 3. Header Navigation: Mobile Drawer & Admin User Dropdown
 	// =========================================================================
 	(() => {
+		const MENU_ITEM_SELECTOR = '[role="menuitem"]';
 		const menuBtn = document.getElementById("mobile-menu-button");
 		const mobileMenu = document.getElementById("mobile-menu");
 		const iconOpen = document.getElementById("mobile-menu-icon-open");
@@ -737,7 +738,7 @@
 			if (!userMenu || typeof userMenu.querySelectorAll !== "function") {
 				return [];
 			}
-			return Array.from(userMenu.querySelectorAll('[role="menuitem"]')).filter(
+			return Array.from(userMenu.querySelectorAll(MENU_ITEM_SELECTOR)).filter(
 				(item) =>
 					!item.disabled && item.getAttribute("aria-disabled") !== "true",
 			);
@@ -747,6 +748,11 @@
 			if (item && typeof item.focus === "function") {
 				item.focus();
 			}
+		}
+
+		function focusBoundaryMenuItem(items, fromEnd) {
+			if (!items || items.length === 0) return;
+			focusUserMenuItem(fromEnd ? items[items.length - 1] : items[0]);
 		}
 
 		function isNodeInsideUserMenu(node) {
@@ -815,11 +821,7 @@
 				if (!isUserMenuOpen()) {
 					setUserMenuOpen(true);
 				}
-				const items = getUserMenuItems();
-				if (items.length === 0) return;
-				const targetItem =
-					evt.key === "ArrowUp" ? items[items.length - 1] : items[0];
-				focusUserMenuItem(targetItem);
+				focusBoundaryMenuItem(getUserMenuItems(), evt.key === "ArrowUp");
 			});
 
 			userMenu.addEventListener("keydown", (evt) => {
@@ -837,24 +839,18 @@
 
 				evt.preventDefault();
 
-				if (evt.key === "Home") {
-					focusUserMenuItem(items[0]);
-					return;
-				}
-				if (evt.key === "End") {
-					focusUserMenuItem(items[items.length - 1]);
+				if (evt.key === "Home" || evt.key === "End") {
+					focusBoundaryMenuItem(items, evt.key === "End");
 					return;
 				}
 
 				const activeItem =
-					document.activeElement?.closest?.('[role="menuitem"]') ??
-					evt.target?.closest?.('[role="menuitem"]') ??
+					document.activeElement?.closest?.(MENU_ITEM_SELECTOR) ??
+					evt.target?.closest?.(MENU_ITEM_SELECTOR) ??
 					null;
 				const currentIndex = activeItem ? items.indexOf(activeItem) : -1;
 				if (currentIndex === -1) {
-					focusUserMenuItem(
-						evt.key === "ArrowUp" ? items[items.length - 1] : items[0],
-					);
+					focusBoundaryMenuItem(items, evt.key === "ArrowUp");
 					return;
 				}
 
