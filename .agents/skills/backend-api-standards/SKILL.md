@@ -23,7 +23,7 @@ $all_translations = require __DIR__ . '/translations.php';
 
 1. **CORS & Security Headers**: Call `enforce_security_headers_and_cors(['POST', 'OPTIONS']);` before processing requests.
 2. **Referer Validation**: Call `enforce_referer_check();` on form processors (`contact-processor.php`, `registry-processor.php`, `book-request.php`).
-3. **Input Sanitization**: Sanitize scalar strings via `clean_input()` and validate locales via `$lang = get_validated_lang();`.
+3. **Input Sanitization**: Normalize structured UTF-8 payload strings via `normalize_utf8_input()` (trimming and stripping ASCII control characters without corrupting apostrophes or international characters before validation/encryption; apply `htmlspecialchars(..., ENT_QUOTES, 'UTF-8')` strictly at HTML/email rendering boundaries) or `clean_input()` for plain ASCII tokens, and validate locales via `$lang = get_validated_lang();`.
 4. **Stateless HMAC Math CAPTCHA**: Verify signed challenges via `verify_captcha_challenge(...)` before database writes or email dispatches.
 5. **File-Backed Rate Limiting**: Throttle public endpoints via `enforce_rate_limit(RATE_LIMIT_FILE, MAX_SUBMISSIONS, RATE_LIMIT_WINDOW, $t['err_rate_limit']);`.
 6. **Prepared Statements & Transactions**: Use `get_db_connection($dbConfig)` with prepared statements (`PDO::ATTR_EMULATE_PREPARES => false`). Never execute external HTTP gateway calls while holding a database transaction lock ([ADR 0011](../../../docs/adr/0011-reservation-lifecycle-engine.md)).

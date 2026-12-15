@@ -498,4 +498,62 @@ final class GuestRegistrySubmissionTest extends TestCase
         $this->assertTrue($minorSub->minorGuardianConsent);
         $this->assertSame('2026-10', $minorSub->privacyPolicyVersion);
     }
+
+    public function testOccupantDetailsCountsMultibyteUtf8CharactersForLengthBounds(): void
+    {
+        // 80 accented characters = 160 UTF-8 bytes, but <= 100 characters (must succeed)
+        $accentedName = str_repeat('é', 80);
+        $accentedOccupant = new OccupantDetails(1, $accentedName, 30, 'Passport', 'PA123456');
+        $this->assertSame($accentedName, $accentedOccupant->name);
+
+        // 40 Japanese characters = 120 UTF-8 bytes, but <= 100 characters (must succeed)
+        $japaneseName = str_repeat('山', 40);
+        $japaneseOccupant = new OccupantDetails(1, $japaneseName, 30, 'Passport', str_repeat('番', 30));
+        $this->assertSame($japaneseName, $japaneseOccupant->name);
+
+        // 1 Japanese character = 3 UTF-8 bytes, but < 2 characters (must fail)
+        try {
+            new OccupantDetails(1, '山', 30, 'Passport', 'PA123456');
+            $this->fail('Expected single-character multibyte name to be rejected.');
+        } catch (InvalidArgumentException $e) {
+            $this->assertStringContainsString('between 2 and 100 characters', $e->getMessage());
+        }
+
+        // 1 Japanese character document number = 3 UTF-8 bytes, but < 2 characters (must fail)
+        try {
+            new OccupantDetails(1, '山田 太郎', 30, 'Passport', '番');
+            $this->fail('Expected single-character multibyte document number to be rejected.');
+        } catch (InvalidArgumentException $e) {
+            $this->assertStringContainsString('between 2 and 50 characters', $e->getMessage());
+        }
+
+        // 25 multibyte phone chars = > 30 UTF-8 bytes, but <= 30 characters (must succeed)
+        $multibytePhone = str_repeat('３', 25);
+        $phoneOcc = new OccupantDetails(1, '山田 太郎', 30, 'Passport', 'PA123456', null, null, null, $multibytePhone);
+        $this->assertSame($multibytePhone, $phoneOcc->phone);
+
+        // 5 multibyte phone chars = 15 UTF-8 bytes, but < 6 characters (must fail)
+        try {
+            new OccupantDetails(1, '山田 太郎', 30, 'Passport', 'PA123456', null, null, null, str_repeat('３', 5));
+            $this->fail('Expected 5-character multibyte phone to be rejected.');
+        } catch (InvalidArgumentException $e) {
+            $this->assertStringContainsString('between 6 and 30 characters', $e->getMessage());
+        }
+
+        // Raw apostrophe/ampersand names remain uncorrupted in DTO and escape cleanly at HTML render boundary
+        $specialOcc = new OccupantDetails(1, "José O'Connor & Sons", 34, 'Passport', 'PA998877', "d'angelo@example.com");
+        $this->assertSame("José O'Connor & Sons", $specialOcc->name);
+        $specialSub = new GuestRegistrySubmission(
+            reservationCode: 'res_escape_1',
+            propertyId: '1707',
+            checkIn: '2026-10-01',
+            checkOut: '2026-10-05',
+            occupants: [$specialOcc],
+            primaryGuestEmail: "d'angelo@example.com"
+        );
+        $renderer = new \OceanViewFlats\Domain\Fulfillment\HostRegistryEmailRenderer();
+        $renderedHtml = $renderer->renderHtml($specialSub, '0123456#');
+        $this->assertStringContainsString('José O&#039;Connor &amp; Sons', $renderedHtml);
+        $this->assertStringNotContainsString('&amp;#039;', $renderedHtml);
+    }
 }

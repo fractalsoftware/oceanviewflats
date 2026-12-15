@@ -13,6 +13,7 @@ use OceanViewFlats\Domain\Fulfillment\CurlHttpTransport;
 use OceanViewFlats\Domain\Fulfillment\EmailSenderInterface;
 use OceanViewFlats\Domain\Fulfillment\GuestLifecycleFulfillmentService;
 use OceanViewFlats\Domain\Fulfillment\GuestLifecycleFulfillmentServiceInterface;
+use OceanViewFlats\Domain\Fulfillment\GuestRegistryInputValidator;
 use OceanViewFlats\Domain\Fulfillment\GuestRegistrySubmission;
 use OceanViewFlats\Domain\Fulfillment\HttpTransportInterface;
 use OceanViewFlats\Domain\Fulfillment\HuespedManagerClearanceSync;
@@ -55,17 +56,18 @@ $data['ip_address'] = (isset($_SERVER['REMOTE_ADDR']) && is_string($_SERVER['REM
     ? trim($_SERVER['REMOTE_ADDR'])
     : '127.0.0.1';
 
-// Sanitize input array
+// Normalize input strings (trim and strip ASCII control chars without HTML-entity corruption;
+// output escaping is applied strictly at HTML/email rendering boundaries).
 $sanitizedData = [];
 foreach ($data as $key => $val) {
     if (is_string($val)) {
-        $sanitizedData[$key] = clean_input($val);
+        $sanitizedData[$key] = normalize_utf8_input($val);
     } elseif (is_array($val)) {
-        $sanitizedData[$key] = array_map(function ($item) {
+        $sanitizedData[$key] = array_map(static function ($item) {
             if (is_array($item)) {
-                return array_map(fn ($v) => is_string($v) ? clean_input($v) : $v, $item);
+                return array_map(static fn ($v) => is_string($v) ? normalize_utf8_input($v) : $v, $item);
             }
-            return is_string($item) ? clean_input($item) : $item;
+            return is_string($item) ? normalize_utf8_input($item) : $item;
         }, $val);
     } else {
         $sanitizedData[$key] = $val;
@@ -116,10 +118,10 @@ $primaryEmail = trim((string) (
     ?? $data['guest_email']
     ?? $data['primary_email']
     ?? $data['primary_guest_email']
-    ?? ($data['occupants'][0]['email'] ?? '')
+    ?? ($data['occupants'][0]['email'] ?? $data['guests'][0]['email'] ?? '')
 ));
 
-if ($primaryEmail === '' || !filter_var($primaryEmail, FILTER_VALIDATE_EMAIL) || strlen($primaryEmail) > 100) {
+if ($primaryEmail === '' || !filter_var($primaryEmail, FILTER_VALIDATE_EMAIL) || mb_strlen($primaryEmail, 'UTF-8') > GuestRegistryInputValidator::MAX_EMAIL_CHARS) {
     http_response_code(400);
     $emailError = $t['err_guest_email'] ?? '';
     send_json_response(false, $emailError, [
@@ -135,11 +137,15 @@ $primaryPhone = trim((string) (
     $data['guest_phone_1']
     ?? $data['guest_phone']
     ?? $data['phone']
-    ?? ($data['occupants'][0]['phone'] ?? '')
+    ?? ($data['occupants'][0]['phone'] ?? $data['guests'][0]['phone'] ?? '')
 ));
 
 if ($isStructuredSubmission) {
-    if ($primaryPhone === '' || strlen($primaryPhone) < 6 || strlen($primaryPhone) > 30) {
+    if (
+        $primaryPhone === ''
+        || mb_strlen($primaryPhone, 'UTF-8') < GuestRegistryInputValidator::MIN_PHONE_CHARS
+        || mb_strlen($primaryPhone, 'UTF-8') > GuestRegistryInputValidator::MAX_PHONE_CHARS
+    ) {
         http_response_code(400);
         $phoneError = $t['err_guest_phone_primary'] ?? 'Please provide a valid phone number for the primary guest.';
         send_json_response(false, $phoneError, [
@@ -147,9 +153,12 @@ if ($isStructuredSubmission) {
         ]);
     }
 } elseif ($primaryPhone !== '') {
-    if (strlen($primaryPhone) < 6 || strlen($primaryPhone) > 30) {
+    if (
+        mb_strlen($primaryPhone, 'UTF-8') < GuestRegistryInputValidator::MIN_PHONE_CHARS
+        || mb_strlen($primaryPhone, 'UTF-8') > GuestRegistryInputValidator::MAX_PHONE_CHARS
+    ) {
         http_response_code(400);
-        $phoneError = sprintf($t['err_guest_phone'] ?? 'Please enter a valid phone number for Guest %d.', 1);
+        $phoneError = sprintf($t['err_guest_phone'] ?? 'Please enter a valid phone number for Guest %d (6-30 characters).', 1);
         send_json_response(false, $phoneError, [
             'errors' => [$phoneError],
         ]);
@@ -161,18 +170,26 @@ if ($primaryPhone !== '') {
     $data['phone'] = $primaryPhone;
 }
 
-// Validate companion phone numbers if provided
-$guestCountRaw = $data['guest_count'] ?? 1;
-$guestCount = min(12, max(1, (int)$guestCountRaw));
-for ($i = 2; $i <= $guestCount; $i++) {
-    $compPhone = trim((string)($data["guest_phone_{$i}"] ?? ''));
-    if ($compPhone !== '' && (strlen($compPhone) < 6 || strlen($compPhone) > 30)) {
-        http_response_code(400);
-        $phoneError = sprintf($t['err_guest_phone'] ?? 'Please enter a valid phone number for Guest %d.', $i);
-        send_json_response(false, $phoneError, [
-            'errors' => [$phoneError],
-        ]);
-    }
+// Validate per-Guest fields (multibyte character bounds & localized per-Guest errors)
+$guestValidationFailure = GuestRegistryInputValidator::validateGuests($data, $primaryEmail);
+if ($guestValidationFailure !== null) {
+    $errorKey = $guestValidationFailure['key'];
+    $guestIdx = $guestValidationFailure['guest_index'];
+    $fallbackTemplates = [
+        'err_guest_name' => 'Please enter a valid name for Guest %d (2-100 characters).',
+        'err_guest_age' => 'Please enter a valid age (0-120) for Guest %d.',
+        'err_guest_doc_type' => 'Invalid document type for Guest %d.',
+        'err_guest_doc' => 'Please enter a valid document number for Guest %d.',
+        'err_guest_email' => 'Please provide a valid email address for the primary guest.',
+        'err_guest_phone_primary' => 'Please provide a valid phone number for the primary guest.',
+        'err_guest_phone' => 'Please enter a valid phone number for Guest %d (6-30 characters).',
+    ];
+    $template = $t[$errorKey] ?? ($fallbackTemplates[$errorKey] ?? 'Validation failed.');
+    $localizedError = str_contains($template, '%d') ? sprintf($template, $guestIdx) : $template;
+    http_response_code(400);
+    send_json_response(false, $localizedError, [
+        'errors' => [$localizedError],
+    ]);
 }
 
 // Database & Service Resolution

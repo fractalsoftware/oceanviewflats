@@ -26,6 +26,14 @@ import {
 	resolveAuthoritativeTotalCop,
 } from "../../src/client/quote";
 import {
+	countCharacters,
+	extractApiErrorMessage,
+	isValidGuestAge,
+	isValidGuestDocNumLength,
+	isValidGuestNameLength,
+	isValidGuestPhoneLength,
+} from "../../src/client/registry-validation";
+import {
 	resolveBookingResultUrl,
 	resolveGuideUrl,
 	resolveRegistryUrl,
@@ -576,4 +584,54 @@ test("ADR 0010 contraction: CalendarWidget.tsx and BookingSection.tsx emit zero 
 		"js/main.js",
 		"js/booking-result.js",
 	]);
+});
+
+test("src/client/registry-validation: extracts API error messages and validates Unicode Guest bounds directly", () => {
+	assert.equal(
+		extractApiErrorMessage({ error: "  Backend error  " }, "fallback"),
+		"Backend error",
+	);
+	assert.equal(
+		extractApiErrorMessage({ errors: ["", "First array error"] }, "fallback"),
+		"First array error",
+	);
+	assert.equal(
+		extractApiErrorMessage({ message: "Legacy message" }, "fallback"),
+		"Legacy message",
+	);
+	assert.equal(
+		extractApiErrorMessage({ error: "   " }, "fallback"),
+		"fallback",
+	);
+	assert.equal(extractApiErrorMessage(null, "fallback"), "fallback");
+
+	assert.equal(countCharacters("José"), 4);
+	assert.equal(countCharacters("山田太郎"), 4);
+	assert.equal(countCharacters("🎉a"), 2);
+
+	assert.equal(isValidGuestNameLength("A", ""), false);
+	assert.equal(isValidGuestNameLength("山", ""), false);
+	assert.equal(isValidGuestNameLength("Ana", "Li"), true);
+	assert.equal(isValidGuestNameLength("é".repeat(50), "é".repeat(49)), true);
+	assert.equal(isValidGuestNameLength("é".repeat(51), "é".repeat(50)), false);
+
+	assert.equal(isValidGuestAge("0"), true);
+	assert.equal(isValidGuestAge("17"), true);
+	assert.equal(isValidGuestAge("120"), true);
+	assert.equal(isValidGuestAge("121"), false);
+	assert.equal(isValidGuestAge("1990"), false);
+	assert.equal(isValidGuestAge("-1"), false);
+	assert.equal(isValidGuestAge("35.5"), false);
+	assert.equal(isValidGuestAge("abc"), false);
+
+	assert.equal(isValidGuestDocNumLength("5"), false);
+	assert.equal(isValidGuestDocNumLength("番"), false);
+	assert.equal(isValidGuestDocNumLength("12"), true);
+	assert.equal(isValidGuestDocNumLength("番".repeat(50)), true);
+	assert.equal(isValidGuestDocNumLength("番".repeat(51)), false);
+
+	assert.equal(isValidGuestPhoneLength("12345"), false);
+	assert.equal(isValidGuestPhoneLength("123456"), true);
+	assert.equal(isValidGuestPhoneLength("1".repeat(30)), true);
+	assert.equal(isValidGuestPhoneLength("1".repeat(31)), false);
 });

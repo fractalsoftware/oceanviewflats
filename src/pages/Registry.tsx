@@ -155,6 +155,7 @@ export default function Registry({ lang, assetPrefix = "../" }: AppProps) {
 						{/* Status Message Box */}
 						<div
 							id="form-message"
+							aria-live="polite"
 							className="hidden p-5 rounded-2xl text-sm font-medium mb-6 transition-all duration-300"
 						></div>
 

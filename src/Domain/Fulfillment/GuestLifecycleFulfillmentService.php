@@ -189,14 +189,14 @@ final class GuestLifecycleFulfillmentService implements GuestLifecycleFulfillmen
         $validationErrors = [];
         foreach ($submission->occupants as $occupant) {
             $trimmedName = trim($occupant->name);
-            if (strlen($trimmedName) < 2 || strlen($occupant->name) > 100) {
+            if (mb_strlen($trimmedName, 'UTF-8') < 2 || mb_strlen($trimmedName, 'UTF-8') > 100) {
                 $validationErrors[] = sprintf('Guest %d name must be between 2 and 100 characters.', $occupant->index);
             }
             if ($occupant->age < 0 || $occupant->age > 120) {
                 $validationErrors[] = sprintf('Guest %d age must be between 0 and 120.', $occupant->index);
             }
             $trimmedDoc = trim($occupant->docNum);
-            if (strlen($trimmedDoc) < 2 || strlen($occupant->docNum) > 50) {
+            if (mb_strlen($trimmedDoc, 'UTF-8') < 2 || mb_strlen($trimmedDoc, 'UTF-8') > 50) {
                 $validationErrors[] = sprintf('Guest %d document number must be between 2 and 50 characters.', $occupant->index);
             }
         }
