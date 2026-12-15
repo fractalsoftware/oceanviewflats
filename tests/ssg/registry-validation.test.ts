@@ -7,6 +7,7 @@ import { getClientDictionaryForPage, LANGUAGES } from "../../src/config/pages";
 import { dict } from "../../src/i18n/dict";
 
 const PUBLIC_DIR = path.join(process.cwd(), "public");
+const DIST_DIR = path.join(process.cwd(), "dist");
 
 type Listener = (event?: Record<string, unknown>) => unknown;
 
@@ -23,6 +24,7 @@ interface MockElement {
 	href: string;
 	className: string;
 	focused: boolean;
+	validity: { badInput: boolean };
 	attributes: Map<string, string>;
 	listeners: Map<string, Listener[]>;
 	children: MockElement[];
@@ -64,6 +66,7 @@ function createMockElement(
 		textContent: "",
 		href: "",
 		focused: false,
+		validity: { badInput: false },
 		attributes,
 		listeners,
 		children: [],
@@ -157,9 +160,55 @@ type FetchResponseMock = {
 	json: () => Promise<unknown>;
 };
 
+function createMockFetchHandler(overrides: {
+	lookupResponse?: FetchResponseMock;
+	submitResponse?: FetchResponseMock;
+}) {
+	return async (url: string): Promise<FetchResponseMock> => {
+		if (url.includes("action=captcha")) {
+			return {
+				ok: true,
+				status: 200,
+				json: async () => ({ challenge: "2 + 3", signature: "sig_test" }),
+			};
+		}
+		if (url.includes("registry-lookup.php")) {
+			return (
+				overrides.lookupResponse ?? {
+					ok: true,
+					status: 200,
+					json: async () => ({
+						success: true,
+						status: "success",
+						reservation: {
+							property_id: "1707",
+							check_in: "2027-02-10",
+							check_out: "2027-02-15",
+							guest_name: "Maria Gomez",
+							max_guests: 6,
+							registry_completed: false,
+						},
+					}),
+				}
+			);
+		}
+		return (
+			overrides.submitResponse ?? {
+				ok: true,
+				status: 200,
+				json: async () => ({
+					success: true,
+					reservation_code: "ovf_test_421",
+					guide_url: "https://www.oceanviewflats.com/guide/?code=ovf_test_421",
+				}),
+			}
+		);
+	};
+}
+
 async function createRegistryTestHarness(options: {
 	href?: string;
-	lang?: string;
+	lang?: (typeof LANGUAGES)[number];
 	i18nOverrides?: Record<string, string>;
 	fetchHandler?: (
 		url: string,
@@ -186,29 +235,7 @@ async function createRegistryTestHarness(options: {
 		minorDocTypes: ["Tarjeta de Identidad", "Registro Civil"],
 		routes: { guide: lang === "en" ? "guide/" : `guide/${lang}.html` },
 		i18n: {
-			registryLookupLoading: "Looking up reservation details...",
-			registryLookupNotFound: "Default not found.",
-			registryAlreadyCompleted: "Already completed.",
-			registryConcluded: "Default concluded.",
-			registryErrEmail:
-				"Please provide a valid email address for the primary guest.",
-			registryErrPhoneRequired:
-				"Please provide a valid phone number for the primary guest.",
-			registryErrGuestName:
-				"Please enter a valid name for Guest #{num} (2–100 characters).",
-			registryErrGuestAge: "Please enter a valid age (0–120) for Guest #{num}.",
-			registryErrGuestDoc:
-				"Please enter a valid document number for Guest #{num} (2–50 characters).",
-			registryErrGuestPhone:
-				"Please enter a valid phone number for Guest #{num} (6–30 characters).",
-			registryErrPrivacyConsent: "Please accept the privacy policy.",
-			registryErrMinorConsent: "Minor guardian attestation required.",
-			registryGenericError:
-				"Something went wrong. Please check the fields and try again.",
-			registrySubmitting: "Registering...",
-			registrySubmit: "Complete Guest Registration",
-			registryNotSpecified: "Not Specified",
-			registryDefaultProperty: "OceanViewFlats (Not Specified)",
+			...getClientDictionaryForPage("registry", dict[lang]),
 			...options.i18nOverrides,
 		},
 	};
@@ -259,6 +286,12 @@ async function createRegistryTestHarness(options: {
 	captchaResponse.setAttribute("required", "required");
 	captchaResponse.value = "9";
 
+	register(
+		createMockElement("privacy-consent-container", "DIV", [
+			"border",
+			"border-slate-100",
+		]),
+	);
 	const privacyConsent = register(
 		createMockElement("privacy-consent", "INPUT", [
 			"rounded",
@@ -270,7 +303,13 @@ async function createRegistryTestHarness(options: {
 	privacyConsent.setAttribute("required", "required");
 	privacyConsent.checked = true;
 
-	register(createMockElement("minor-attestation-container", "DIV", ["hidden"]));
+	register(
+		createMockElement("minor-attestation-container", "DIV", [
+			"hidden",
+			"border",
+			"border-amber-200",
+		]),
+	);
 	const minorConsent = register(
 		createMockElement("minor-guardian-consent", "INPUT", [
 			"rounded",
@@ -523,40 +562,16 @@ async function createRegistryTestHarness(options: {
 
 test("#421 surfaces backend `error` and `errors[0]` payloads on submission failure instead of hiding them behind generic fallback", async () => {
 	const harnessWithError = await createRegistryTestHarness({
-		fetchHandler: async (url) => {
-			if (url.includes("action=captcha")) {
-				return {
-					ok: true,
-					status: 200,
-					json: async () => ({ challenge: "2 + 3", signature: "sig1" }),
-				};
-			}
-			if (url.includes("registry-lookup.php")) {
-				return {
-					ok: true,
-					status: 200,
-					json: async () => ({
-						success: true,
-						reservation: {
-							property_id: "1707",
-							check_in: "2027-02-10",
-							check_out: "2027-02-15",
-							guest_name: "Maria Gomez",
-							max_guests: 6,
-							registry_completed: false,
-						},
-					}),
-				};
-			}
-			return {
+		fetchHandler: createMockFetchHandler({
+			submitResponse: {
 				ok: false,
 				status: 400,
 				json: async () => ({
 					success: false,
 					error: "Incorrect answer to the security verification question.",
 				}),
-			};
-		},
+			},
+		}),
 	});
 
 	await harnessWithError.submitForm();
@@ -566,40 +581,16 @@ test("#421 surfaces backend `error` and `errors[0]` payloads on submission failu
 	);
 
 	const harnessWithErrorsArray = await createRegistryTestHarness({
-		fetchHandler: async (url) => {
-			if (url.includes("action=captcha")) {
-				return {
-					ok: true,
-					status: 200,
-					json: async () => ({ challenge: "2 + 3", signature: "sig2" }),
-				};
-			}
-			if (url.includes("registry-lookup.php")) {
-				return {
-					ok: true,
-					status: 200,
-					json: async () => ({
-						success: true,
-						reservation: {
-							property_id: "1707",
-							check_in: "2027-02-10",
-							check_out: "2027-02-15",
-							guest_name: "Maria Gomez",
-							max_guests: 6,
-							registry_completed: false,
-						},
-					}),
-				};
-			}
-			return {
+		fetchHandler: createMockFetchHandler({
+			submitResponse: {
 				ok: false,
 				status: 400,
 				json: async () => ({
 					success: false,
 					errors: ["Please enter a valid age (0-120) for Guest 1."],
 				}),
-			};
-		},
+			},
+		}),
 	});
 
 	await harnessWithErrorsArray.submitForm();
@@ -609,17 +600,10 @@ test("#421 surfaces backend `error` and `errors[0]` payloads on submission failu
 	);
 });
 
-test("#421 surfaces backend `error` text on Reservation UID lookup failure (not_found and concluded)", async () => {
+test("#421 surfaces backend `error` text on Reservation UID lookup failure (not_found, concluded, and 429/503)", async () => {
 	const notFoundHarness = await createRegistryTestHarness({
-		fetchHandler: async (url) => {
-			if (url.includes("action=captcha")) {
-				return {
-					ok: true,
-					status: 200,
-					json: async () => ({ challenge: "1 + 1", signature: "sig" }),
-				};
-			}
-			return {
+		fetchHandler: createMockFetchHandler({
+			lookupResponse: {
 				ok: false,
 				status: 404,
 				json: async () => ({
@@ -627,8 +611,8 @@ test("#421 surfaces backend `error` text on Reservation UID lookup failure (not_
 					status: "not_found",
 					error: "No reservation found matching this code.",
 				}),
-			};
-		},
+			},
+		}),
 	});
 
 	assert.equal(
@@ -637,15 +621,8 @@ test("#421 surfaces backend `error` text on Reservation UID lookup failure (not_
 	);
 
 	const concludedHarness = await createRegistryTestHarness({
-		fetchHandler: async (url) => {
-			if (url.includes("action=captcha")) {
-				return {
-					ok: true,
-					status: 200,
-					json: async () => ({ challenge: "1 + 1", signature: "sig" }),
-				};
-			}
-			return {
+		fetchHandler: createMockFetchHandler({
+			lookupResponse: {
 				ok: false,
 				status: 403,
 				json: async () => ({
@@ -653,24 +630,46 @@ test("#421 surfaces backend `error` text on Reservation UID lookup failure (not_
 					status: "concluded",
 					error: "This reservation has concluded and registration is closed.",
 				}),
-			};
-		},
+			},
+		}),
 	});
 
 	assert.equal(
 		concludedHarness.msgBox.textContent,
 		"This reservation has concluded and registration is closed.",
 	);
+
+	const rateLimitHarness = await createRegistryTestHarness({
+		fetchHandler: createMockFetchHandler({
+			lookupResponse: {
+				ok: false,
+				status: 429,
+				json: async () => ({
+					success: false,
+					error: "Too many requests. Please wait a few moments and try again.",
+				}),
+			},
+		}),
+	});
+
+	assert.equal(
+		rateLimitHarness.msgBox.textContent,
+		"Too many requests. Please wait a few moments and try again.",
+	);
 });
 
-test("#421 swaps out neutral border classes when marking fields invalid, sets aria-invalid, focuses first invalid field, and restores neutral border on edit", async () => {
+test("#421 swaps out neutral border classes for inputs/selects/checkboxes+containers, sets aria-invalid, focuses first invalid field, and restores on edit", async () => {
 	const harness = await createRegistryTestHarness({});
 	const lastNameInput = harness.elements.get("guest-last-name-1");
+	const countrySelect = harness.elements.get("guest-country-1");
 	const privacyCheckbox = harness.elements.get("privacy-consent");
-	assert.ok(lastNameInput);
-	assert.ok(privacyCheckbox);
+	const privacyContainer = harness.elements.get("privacy-consent-container");
+	assert.ok(
+		lastNameInput && countrySelect && privacyCheckbox && privacyContainer,
+	);
 
 	lastNameInput.value = "";
+	countrySelect.value = "";
 	privacyCheckbox.checked = false;
 
 	await harness.submitForm();
@@ -687,22 +686,78 @@ test("#421 swaps out neutral border classes when marking fields invalid, sets ar
 	assert.equal(lastNameInput.getAttribute("aria-invalid"), "true");
 	assert.equal(lastNameInput.focused, true);
 
+	assert.equal(countrySelect.classList.contains("border-red-400"), true);
+	assert.equal(countrySelect.classList.contains("border-slate-200"), false);
+
 	assert.equal(privacyCheckbox.classList.contains("border-red-400"), true);
+	assert.equal(privacyCheckbox.classList.contains("ring-2"), true);
+	assert.equal(privacyCheckbox.classList.contains("ring-red-400"), true);
 	assert.equal(privacyCheckbox.classList.contains("border-slate-300"), false);
+	assert.equal(privacyContainer.classList.contains("border-red-400"), true);
+	assert.equal(privacyContainer.classList.contains("border-slate-100"), false);
 	assert.equal(privacyCheckbox.getAttribute("aria-invalid"), "true");
 
-	// Editing the field restores the original border class and clears aria-invalid
+	// Editing each control restores original border classes and clears aria-invalid
 	lastNameInput.value = "Gomez";
 	lastNameInput.dispatchEvent({ type: "input" });
 	assert.equal(lastNameInput.classList.contains("border-red-400"), false);
 	assert.equal(lastNameInput.classList.contains("border-slate-200"), true);
 	assert.equal(lastNameInput.getAttribute("aria-invalid"), "false");
 
+	countrySelect.value = "COLOMBIA";
+	countrySelect.dispatchEvent({ type: "change" });
+	assert.equal(countrySelect.classList.contains("border-red-400"), false);
+	assert.equal(countrySelect.classList.contains("border-slate-200"), true);
+	assert.equal(countrySelect.getAttribute("aria-invalid"), "false");
+
 	privacyCheckbox.checked = true;
 	privacyCheckbox.dispatchEvent({ type: "change" });
 	assert.equal(privacyCheckbox.classList.contains("border-red-400"), false);
+	assert.equal(privacyCheckbox.classList.contains("ring-2"), false);
+	assert.equal(privacyCheckbox.classList.contains("ring-red-400"), false);
 	assert.equal(privacyCheckbox.classList.contains("border-slate-300"), true);
+	assert.equal(privacyContainer.classList.contains("border-red-400"), false);
+	assert.equal(privacyContainer.classList.contains("border-slate-100"), true);
 	assert.equal(privacyCheckbox.getAttribute("aria-invalid"), "false");
+});
+
+test("#421 compiled dist/css/style.css and dist/registry/index.html emit required red error border and ring utilities", () => {
+	const css = fs.readFileSync(path.join(DIST_DIR, "css", "style.css"), "utf-8");
+	assert.ok(
+		css.includes(".border-red-400"),
+		"style.css must include .border-red-400",
+	);
+	assert.ok(css.includes(".ring-2"), "style.css must include .ring-2");
+	assert.ok(
+		css.includes(".ring-red-400"),
+		"style.css must include .ring-red-400",
+	);
+
+	const html = fs.readFileSync(
+		path.join(DIST_DIR, "registry", "index.html"),
+		"utf-8",
+	);
+	assert.ok(html.includes('id="privacy-consent-container"'));
+	assert.ok(html.includes('id="minor-attestation-container"'));
+});
+
+test("#423 handles browser non-numeric Age badInput with per-Guest age error instead of generic missing-required error", async () => {
+	const harness = await createRegistryTestHarness({});
+	const callsBefore = harness.fetchCalls.length;
+	const ageInput = harness.elements.get("guest-age-1");
+	assert.ok(ageInput);
+
+	ageInput.value = "";
+	ageInput.validity = { badInput: true };
+	await harness.submitForm();
+
+	assert.equal(harness.fetchCalls.length, callsBefore);
+	assert.equal(
+		harness.msgBox.textContent,
+		"Please enter a valid age (0–120) for Guest #1.",
+	);
+	assert.equal(ageInput.classList.contains("border-red-400"), true);
+	assert.equal(ageInput.focused, true);
 });
 
 test("#423 blocks invalid Age (1990, -1, 35.5) client-side without resetting CAPTCHA and highlights field", async () => {
@@ -867,10 +922,7 @@ test("#423 allows age 0 (infant) while preserving reactive Minor Guardian Attest
 	minorBox.checked = false;
 
 	await harness.submitForm();
-	assert.equal(
-		harness.msgBox.textContent,
-		"Minor guardian attestation required.",
-	);
+	assert.equal(harness.msgBox.textContent, dict.en.registryErrMinorConsent);
 });
 
 test("#423 maintains strict 6-locale dictionary parity and #ovf-page-config exposure for new Guest validation keys", () => {

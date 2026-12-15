@@ -2320,13 +2320,13 @@ export const dict = {
 		registryErrMinorConsent:
 			"L'attestation d'autorité parentale ou de tutelle légale est requise lors de l'enregistrement de mineurs de moins de 18 ans.",
 		registryErrGuestName:
-			"Veuillez entrer un nom valide pour le client #{num} (2–100 caractères).",
+			"Veuillez entrer un nom valide pour le voyageur #{num} (2–100 caractères).",
 		registryErrGuestAge:
-			"Veuillez entrer un âge valide (0–120) pour le client #{num}.",
+			"Veuillez entrer un âge valide (0–120) pour le voyageur #{num}.",
 		registryErrGuestDoc:
-			"Veuillez entrer un numéro de document valide pour le client #{num} (2–50 caractères).",
+			"Veuillez entrer un numéro de document valide pour le voyageur #{num} (2–50 caractères).",
 		registryErrGuestPhone:
-			"Veuillez saisir un numéro de téléphone valide pour le client #{num} (6–30 caractères).",
+			"Veuillez saisir un numéro de téléphone valide pour le voyageur #{num} (6–30 caractères).",
 		privacySeoTitle: "Confidentialité (Loi 1581) | OceanViewFlats Santa Marta",
 		privacySeoDescription:
 			"Politique officielle de Traitement des Données Personnelles (PTDP) d'OceanViewFlats à Santa Marta selon la Loi 1581 de 2012 et le Décret 1377 de 2013.",

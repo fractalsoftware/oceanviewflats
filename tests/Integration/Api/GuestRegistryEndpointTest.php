@@ -1308,6 +1308,39 @@ PHP;
             'ゲスト 2 の有効な年齢を入力してください（0〜120）。',
             $resJaAge['json']['error'] ?? null
         );
+
+        // English invalid document type on Guest 1
+        $resEnDocType = $this->callRegistryEndpoint($this->createValidRegistryData([
+            'guest_doc_type_1' => 'AlienID',
+            'lang' => 'en',
+        ]));
+        $this->assertSame(400, $resEnDocType['statusCode']);
+        $this->assertSame(
+            'Invalid document type for Guest 1.',
+            $resEnDocType['json']['error'] ?? null
+        );
+
+        // Italian invalid document type on Guest 2
+        $resItDocType = $this->callRegistryEndpoint($this->createValidRegistryData([
+            'guest_doc_type_2' => 'UnknownDoc',
+            'lang' => 'it',
+        ]));
+        $this->assertSame(400, $resItDocType['statusCode']);
+        $this->assertSame(
+            "Tipo di documento non valido per l'Ospite 2.",
+            $resItDocType['json']['error'] ?? null
+        );
+
+        // German invalid companion phone on Guest 2
+        $resDePhone = $this->callRegistryEndpoint($this->createValidRegistryData([
+            'guest_phone_2' => '123',
+            'lang' => 'de',
+        ]));
+        $this->assertSame(400, $resDePhone['statusCode']);
+        $this->assertSame(
+            'Bitte geben Sie eine gültige Telefonnummer für Gast 2 ein (6-30 Zeichen).',
+            $resDePhone['json']['error'] ?? null
+        );
     }
 
     /**
