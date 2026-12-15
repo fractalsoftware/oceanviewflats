@@ -37,9 +37,8 @@ final class PaymentDetails implements JsonSerializable
     public function isRefunded(): bool
     {
         return $this->status === 'refunded' || (
-            $this->totalRefundedAmount >= $this->transactionAmount &&
             $this->transactionAmount > 0.0 &&
-            $this->totalRefundedAmount > 0.0
+            $this->totalRefundedAmount >= $this->transactionAmount
         );
     }
 
