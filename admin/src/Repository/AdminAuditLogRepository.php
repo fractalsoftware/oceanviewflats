@@ -57,6 +57,9 @@ class AdminAuditLogRepository
             'webhook_settlement',
             'webhook_refund',
             'refund_issued',
+            'resurrection_defense_blocked',
+            'external_partial_refund',
+            'external_post_stay_refund',
         ],
         'cat:expenses' => [
             'operational_expense_created',
@@ -65,6 +68,10 @@ class AdminAuditLogRepository
             'parafiscal_settled',
             'parafiscal_updated',
             'parafiscal_reverted',
+        ],
+        'cat:notifications' => [
+            'notification_preferences_updated',
+            'notification_test_dispatched',
         ],
     ];
 

@@ -418,5 +418,58 @@ ICAL;
         $this->assertFalse($resArray['was_skipped_due_to_cooldown']);
         $this->assertSame(2, $resArray['blocked_nights_count']);
         $this->assertSame('Success', $resArray['message']);
+        $this->assertSame(0, $status->getConsecutiveFailures());
+        $this->assertSame(ChannelSyncStatus::ALERT_STATE_HEALTHY, $status->getAlertState());
+        $this->assertFalse($status->isAlerted());
+    }
+
+    public function testChannelSyncStatusIsBackwardCompatibleWithLegacyCacheFiles(): void
+    {
+        // Simulate legacy channel_sync_status.json written prior to Ticket #417 (lacking consecutive_failures and alert_state)
+        $legacyPayload = [
+            '1606' => [
+                'property' => '1606',
+                'status' => 'degraded',
+                'last_synced_at' => '2026-10-01T10:00:00+00:00',
+                'last_attempted_at' => '2026-10-01T11:00:00+00:00',
+                'http_code' => 503,
+                'blocked_nights_count' => 2,
+                'error_message' => 'Upstream HTTP 503',
+                'initiated_by' => 'cron',
+                'feed_url' => 'https://example.com/1606.ics',
+            ],
+        ];
+        file_put_contents(
+            $this->tempCacheDir . '/' . InboundChannelSyncService::STATUS_FILENAME,
+            json_encode($legacyPayload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)
+        );
+        file_put_contents(
+            $this->tempCacheDir . '/avail_1606.json',
+            json_encode(['2026-11-10', '2026-11-11'])
+        );
+
+        $service = new InboundChannelSyncService(
+            feedUrls: ['1606' => 'https://example.com/1606.ics?t=secret'],
+            cacheDir: $this->tempCacheDir,
+            httpTransport: static fn (): array => ['statusCode' => 503, 'body' => 'Unavailable', 'error' => null]
+        );
+
+        $legacyStatus = $service->getStatus('1606');
+        $this->assertNotNull($legacyStatus);
+        $this->assertSame(0, $legacyStatus->getConsecutiveFailures());
+        $this->assertSame(ChannelSyncStatus::ALERT_STATE_HEALTHY, $legacyStatus->getAlertState());
+
+        // Subsequent failure without notification port remains PDO-free and increments consecutive_failures atomically
+        $afterFailure = $service->sync('1606', force: true, initiatedBy: 'cron');
+        $this->assertSame(1, $afterFailure->getStatus()->getConsecutiveFailures());
+        $this->assertSame(ChannelSyncStatus::ALERT_STATE_HEALTHY, $afterFailure->getStatus()->getAlertState());
+
+        $decoded = json_decode(
+            (string) file_get_contents($this->tempCacheDir . '/' . InboundChannelSyncService::STATUS_FILENAME),
+            true
+        );
+        $this->assertIsArray($decoded);
+        $this->assertSame(1, $decoded['1606']['consecutive_failures']);
+        $this->assertSame('healthy', $decoded['1606']['alert_state']);
     }
 }

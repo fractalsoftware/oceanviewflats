@@ -1756,4 +1756,189 @@ final class AdminReservationRoutesTest extends TestCase
         $this->assertSame(200, $resetRes->getStatusCode());
         $this->assertFalse($dismissalRepo->isDismissed('registry_res-drawer-dismiss'));
     }
+
+    public function testAdminAppClearanceRetryFailureAndGuestCancellationEmailFailureDispatchMaskedImmediateAlertsWithoutRecursion(): void
+    {
+        [$checkIn, $checkOut] = RelativeStayDates::future(24, 4);
+        $fixedNow = new \DateTimeImmutable('2026-10-25 14:00:00', new \DateTimeZone('America/Bogota'));
+
+        // Seed active operational team members (superadmin/admin/manager + excluded viewer)
+        $this->pdo->exec("
+            INSERT INTO admin_users (id, email, password_hash, name, role, is_active)
+            VALUES
+                (1, 'admin@oceanviewflats.com', 'hash', 'Primary Admin', 'admin', 1),
+                (2, 'ops-manager@oceanviewflats.com', 'hash', 'Ops Manager', 'manager', 1),
+                (3, 'readonly-viewer@oceanviewflats.com', 'hash', 'Readonly Viewer', 'viewer', 1);
+
+            INSERT INTO reservations (
+                reservation_uid, property_id, guest_name, guest_email, guest_phone,
+                check_in, check_out, total_price, status, payment_method_id,
+                mercadopago_payment_id, payment_status, lang, registry_completed, door_code
+            ) VALUES (
+                'res-alert-418', '1606', 'Camila Torres', 'camila.torres@example.co', '+57 314 555 6789',
+                '{$checkIn}', '{$checkOut}', 1600000.00, 'confirmed', 'card',
+                'mp_pay_418', 'approved', 'es', 1, '0998877#'
+            );
+
+            INSERT INTO guest_registries (
+                reservation_uid, property_id, check_in, check_out, guest_count, guests_payload
+            ) VALUES (
+                'res-alert-418', '1606', '{$checkIn}', '{$checkOut}', 1,
+                '[{\"index\":1,\"name\":\"Camila Torres\",\"first_name\":\"Camila\",\"last_name\":\"Torres\",\"doc_type\":\"Passport\",\"doc_num\":\"CO77665544\",\"age\":29,\"country\":\"COLOMBIA\",\"email\":\"camila.torres@example.co\",\"phone\":\"+57 314 555 6789\"}]'
+            );
+        ");
+
+        $_ENV['HUESPED_MANAGER_1606_CHECK'] = 'test-check-1606';
+        try {
+            $failingTransport = new class implements HttpTransportInterface {
+                public function post(string $url, array|string $data = [], array $headers = [], array $options = []): array
+                {
+                    return [
+                        'statusCode' => 503,
+                        'body' => 'Condominium portal temporarily unavailable',
+                        'headers' => [],
+                        'cookies' => [],
+                        'error' => null,
+                    ];
+                }
+            };
+
+            // Recipient-selective failing EmailSenderInterface: fail guest email, succeed for admins
+            $selectiveSender = new class implements \OceanViewFlats\Domain\Fulfillment\EmailSenderInterface {
+                /** @var list<array{to: string, subject: string, htmlBody: string}> */
+                public array $sent = [];
+                /** @var list<string> */
+                public array $attempted = [];
+                public bool $failAllRecipients = false;
+
+                public function send(string $to, string $subject, string $htmlBody, array $headers = []): bool
+                {
+                    $this->attempted[] = $to;
+                    if ($this->failAllRecipients || $to === 'camila.torres@example.co') {
+                        return false;
+                    }
+                    $this->sent[] = ['to' => $to, 'subject' => $subject, 'htmlBody' => $htmlBody];
+                    return true;
+                }
+            };
+
+            $reservationRepo = new PdoReservationRepository($this->pdo);
+            $calendarBlockRepo = new PdoMaintenanceBlockRepository($this->pdo);
+            $ledger = new ReservationLedger(
+                repository: $reservationRepo,
+                channelBlockSource: new InMemoryChannelBlockSource(),
+                maintenanceBlockSource: $calendarBlockRepo
+            );
+
+            $app = AdminApp::createDefault($this->pdo, [
+                'payment_gateway' => $this->paymentGateway,
+                'email_sender' => $selectiveSender,
+                'condominium_clearance_transport' => $failingTransport,
+                'reservation_repository' => $reservationRepo,
+                'maintenance_block_repository' => $calendarBlockRepo,
+                'ledger' => $ledger,
+                'rate_source' => new PdoRateSource($this->pdo),
+                'public_site_url' => 'https://oceanviewflats.com',
+                'notifications_now' => $fixedNow,
+            ]);
+
+            $session = [
+                'admin_user_id' => 1,
+                'admin_user_name' => 'Admin User',
+                'admin_user_email' => 'admin@oceanviewflats.com',
+                'admin_user_role' => 'admin',
+                'csrf_token' => 'test-csrf-token',
+            ];
+
+            // 1. POST /reservations/res-alert-418/clearance-retry (fails attempt #1 -> alerts admin & manager, NOT viewer)
+            $retry1 = $app->handle(new Request(
+                'POST',
+                '/reservations/res-alert-418/clearance-retry',
+                post: ['csrf_token' => 'test-csrf-token'],
+                server: ['HTTP_X_CSRF_TOKEN' => 'test-csrf-token']
+            ), $session);
+            $this->assertSame(200, $retry1->getStatusCode());
+
+            $clearanceAlerts1 = array_values(array_filter(
+                $selectiveSender->sent,
+                static fn (array $m): bool => str_contains($m['subject'], 'Condominium Clearance')
+            ));
+            $this->assertCount(2, $clearanceAlerts1);
+            foreach ($clearanceAlerts1 as $msg) {
+                $this->assertNotSame('readonly-viewer@oceanviewflats.com', $msg['to']);
+                $this->assertStringContainsString('https://admin.oceanviewflats.com/reservations/res-alert-418', $msg['htmlBody']);
+                $this->assertStringContainsString('c****@example.co', $msg['htmlBody']);
+                $this->assertStringContainsString('****6789', $msg['htmlBody']);
+                $this->assertStringNotContainsString('camila.torres@example.co', $msg['htmlBody']);
+                $this->assertStringNotContainsString('CO77665544', $msg['htmlBody']);
+                $this->assertStringNotContainsString('0998877#', $msg['htmlBody']);
+            }
+
+            // 2. Second manual retry fails (attempt #2 -> dispatches fresh retry alert)
+            $retry2 = $app->handle(new Request(
+                'POST',
+                '/reservations/res-alert-418/clearance-retry',
+                post: ['csrf_token' => 'test-csrf-token'],
+                server: ['HTTP_X_CSRF_TOKEN' => 'test-csrf-token']
+            ), $session);
+            $this->assertSame(200, $retry2->getStatusCode());
+
+            $clearanceAlertsAll = array_values(array_filter(
+                $selectiveSender->sent,
+                static fn (array $m): bool => str_contains($m['subject'], 'Condominium Clearance')
+            ));
+            $this->assertCount(4, $clearanceAlertsAll);
+
+            // 3. POST /reservations/res-alert-418/cancel where guest cancellation email fails -> immediate alert dispatched
+            $cancelRes = $app->handle(new Request(
+                'POST',
+                '/reservations/res-alert-418/cancel',
+                post: [
+                    'csrf_token' => 'test-csrf-token',
+                    'reason' => 'Guest plan change',
+                    'refund_type' => 'none',
+                    'send_cancellation_email' => '1',
+                ],
+                server: [
+                    'HTTP_HX_REQUEST' => 'true',
+                    'HTTP_HX_CSRF_TOKEN' => 'test-csrf-token',
+                ]
+            ), $session);
+            $this->assertSame(200, $cancelRes->getStatusCode());
+
+            $emailFailAlerts = array_values(array_filter(
+                $selectiveSender->sent,
+                static fn (array $m): bool => str_contains($m['subject'], 'Guest Email Delivery Failed')
+            ));
+            $this->assertCount(2, $emailFailAlerts);
+            foreach ($emailFailAlerts as $alert) {
+                $this->assertStringContainsString('Cancellation Notice', $alert['subject']);
+                $this->assertStringContainsString('email_delivery_failed', $alert['htmlBody']);
+                $this->assertStringContainsString('https://admin.oceanviewflats.com/reservations/res-alert-418', $alert['htmlBody']);
+                $this->assertStringContainsString('c****@example.co', $alert['htmlBody']);
+                $this->assertStringNotContainsString('camila.torres@example.co', $alert['htmlBody']);
+                $this->assertStringNotContainsString('0998877#', $alert['htmlBody']);
+            }
+
+            // 4. Verify non-recursion when admin alert transport also fails on another retry (attempt #3)
+            $selectiveSender->failAllRecipients = true;
+            $attemptsBefore = count($selectiveSender->attempted);
+            $retry3 = $app->handle(new Request(
+                'POST',
+                '/reservations/res-alert-418/clearance-retry',
+                post: ['csrf_token' => 'test-csrf-token'],
+                server: ['HTTP_X_CSRF_TOKEN' => 'test-csrf-token']
+            ), $session);
+            $this->assertSame(200, $retry3->getStatusCode());
+
+            // Strictly 2 attempts (1 per eligible admin) — zero recursive alerts!
+            $this->assertSame(2, count($selectiveSender->attempted) - $attemptsBefore);
+
+            $stmtFailed = $this->pdo->query("SELECT COUNT(*) FROM admin_notification_deliveries WHERE status = 'failed' AND dedupe_key = 'clearance_sync_failed:res-alert-418:attempt_3'");
+            $this->assertNotFalse($stmtFailed);
+            $this->assertSame(2, (int) $stmtFailed->fetchColumn());
+        } finally {
+            unset($_ENV['HUESPED_MANAGER_1606_CHECK']);
+        }
+    }
 }

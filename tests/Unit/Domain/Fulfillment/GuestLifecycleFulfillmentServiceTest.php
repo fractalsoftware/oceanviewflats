@@ -5,21 +5,30 @@ declare(strict_types=1);
 namespace OceanViewFlats\Tests\Unit\Domain\Fulfillment;
 
 use DateTimeImmutable;
+use DateTimeZone;
+use OceanViewFlats\Domain\Database\MigrationRunner;
 use OceanViewFlats\Domain\Fulfillment\AdminContext;
 use OceanViewFlats\Domain\Fulfillment\CondominiumClearance;
 use OceanViewFlats\Domain\Fulfillment\CondominiumClearanceSyncInterface;
+use OceanViewFlats\Domain\Fulfillment\EmailSenderInterface;
 use OceanViewFlats\Domain\Fulfillment\GuestLifecycleFulfillmentService;
 use OceanViewFlats\Domain\Fulfillment\GuestRegistrySubmission;
 use OceanViewFlats\Domain\Fulfillment\HostRegistryEmailRenderer;
+use OceanViewFlats\Domain\Fulfillment\HttpTransportInterface;
 use OceanViewFlats\Domain\Fulfillment\InMemoryEmailSender;
 use OceanViewFlats\Domain\Fulfillment\OccupantDetails;
+use OceanViewFlats\Domain\Notifications\AdminNotificationDeliveryRepositoryInterface;
+use OceanViewFlats\Domain\Notifications\NotificationCategory;
+use OceanViewFlats\Domain\Notifications\PdoAdminNotificationDeliveryRepository;
 use OceanViewFlats\Domain\Reservation\PdoReservationRepository;
 use OceanViewFlats\Domain\Reservation\Reservation;
 use OceanViewFlats\Domain\Reservation\ReservationStatus;
 use OceanViewFlats\Domain\Security\PayloadEncryptor;
 use OceanViewFlats\Tests\Support\RelativeStayDates;
+use OceanViewFlats\Tests\Support\StrictMysqlPdo;
 use PDO;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 final class GuestLifecycleFulfillmentServiceTest extends TestCase
 {
@@ -1417,5 +1426,277 @@ final class GuestLifecycleFulfillmentServiceTest extends TestCase
         $result = $this->service->completeRegistryManually('ovf_admin_manual_exempt', $admin, $unconsentedMinorSub);
         $this->assertTrue($result->success);
         $this->assertTrue($result->reservation?->registryCompleted);
+    }
+
+    public function testSubmitRegistryDispatchesImmediateAlertWhenGuestAccessDispatchFailsWithoutLeakingPinOrPii(): void
+    {
+        $pdo = StrictMysqlPdo::sqliteMemory();
+        MigrationRunner::run($pdo, 'test_db');
+        $fixedNow = new DateTimeImmutable('2026-10-25 09:45:00', new DateTimeZone('America/Bogota'));
+
+        $pdo->exec("
+            INSERT INTO admin_users (id, email, password_hash, name, role, is_active)
+            VALUES
+                (1, 'super@oceanviewflats.com', 'hash', 'Super Admin', 'superadmin', 1),
+                (2, 'manager@oceanviewflats.com', 'hash', 'Ops Manager', 'manager', 1),
+                (3, 'viewer@oceanviewflats.com', 'hash', 'Viewer User', 'viewer', 1);
+        ");
+
+        $resRepo = new PdoReservationRepository($pdo);
+        $resRepo->save(new Reservation(
+            reservationUid: 'ovf_access_fail_418',
+            propertyId: '1606',
+            guestName: 'Elena Vargas',
+            guestEmail: 'elena.vargas@example.com',
+            guestPhone: '+57 320 555 4321',
+            checkIn: $this->activeCheckIn,
+            checkOut: $this->activeCheckOut,
+            totalPrice: 1800000.0,
+            status: ReservationStatus::CONFIRMED,
+            paymentMethodId: 'card',
+            mercadopagoPaymentId: 'mp_418',
+            paymentStatus: 'approved',
+            lang: 'en',
+            createdAt: $fixedNow,
+            updatedAt: $fixedNow
+        ));
+
+        // Recipient-selective failing EmailSenderInterface: fail ONLY the guest email, succeed for all admins
+        $selectiveSender = new class implements EmailSenderInterface {
+            /** @var list<array{to: string, subject: string, htmlBody: string}> */
+            public array $sent = [];
+            /** @var list<string> */
+            public array $attempted = [];
+
+            public function send(string $to, string $subject, string $htmlBody, array $headers = []): bool
+            {
+                $this->attempted[] = $to;
+                if ($to === 'elena.vargas@example.com') {
+                    throw new RuntimeException('Recipient mailbox rejected message for elena.vargas@example.com');
+                }
+                $this->sent[] = ['to' => $to, 'subject' => $subject, 'htmlBody' => $htmlBody];
+                return true;
+            }
+        };
+
+        $service = GuestLifecycleFulfillmentService::createDefault($pdo, [
+            'email_sender' => $selectiveSender,
+            'clearance_sync' => null,
+            'notifications_now' => $fixedNow,
+        ]);
+
+        $submission = new GuestRegistrySubmission(
+            reservationCode: 'ovf_access_fail_418',
+            propertyId: '1606',
+            checkIn: $this->activeCheckIn,
+            checkOut: $this->activeCheckOut,
+            occupants: [
+                new OccupantDetails(1, 'Elena Vargas', 34, 'Passport', 'CO88776655', 'elena.vargas@example.com'),
+            ],
+            primaryGuestEmail: 'elena.vargas@example.com',
+            ipAddress: '190.10.20.30',
+            lang: 'en',
+            privacyConsent: true,
+            privacyPolicyVersion: '2026-10'
+        );
+
+        $result = $service->submitRegistry($submission);
+
+        $this->assertTrue($result->success);
+        $this->assertTrue($result->hostReportDispatched);
+        $this->assertFalse($result->accessDispatchDispatched);
+        $this->assertNotNull($result->doorCode);
+
+        // 2 Host Registry Reports + 2 Immediate Operational Alerts (Access Dispatch failure)
+        $this->assertCount(4, $selectiveSender->sent);
+        $failureAlerts = array_values(array_filter(
+            $selectiveSender->sent,
+            static fn (array $m): bool => str_contains($m['subject'], 'Guest Email Delivery Failed')
+        ));
+        $this->assertCount(2, $failureAlerts);
+        $this->assertSame(
+            ['super@oceanviewflats.com', 'manager@oceanviewflats.com'],
+            array_column($failureAlerts, 'to')
+        );
+
+        foreach ($failureAlerts as $alert) {
+            $this->assertStringContainsString('Access Dispatch', $alert['subject']);
+            $this->assertStringContainsString('ovf_access_fail_418', $alert['htmlBody']);
+            $this->assertStringContainsString('email_delivery_failed', $alert['htmlBody']);
+            $this->assertStringContainsString('https://admin.oceanviewflats.com/reservations/ovf_access_fail_418', $alert['htmlBody']);
+
+            // Strict ADR 0012 masking & ZERO smart-lock PIN exposure in failure alerts!
+            $this->assertStringContainsString('e****@example.com', $alert['htmlBody']);
+            $this->assertStringContainsString('****4321', $alert['htmlBody']);
+            $this->assertStringNotContainsString('elena.vargas@example.com', $alert['htmlBody']);
+            $this->assertStringNotContainsString('320 555 4321', $alert['htmlBody']);
+            $this->assertStringNotContainsString('CO88776655', $alert['htmlBody']);
+            $this->assertStringNotContainsString((string) $result->doorCode, $alert['htmlBody']);
+        }
+
+        // Verify audit log recorded email_delivery_failed with masked recipient
+        $stmtAudit = $pdo->prepare("SELECT * FROM admin_audit_logs WHERE action = 'email_delivery_failed' AND entity_id = :uid");
+        $stmtAudit->execute([':uid' => 'ovf_access_fail_418']);
+        $auditRow = $stmtAudit->fetch();
+        $this->assertIsArray($auditRow);
+        $this->assertStringContainsString('e****@example.com', (string) $auditRow['payload_after']);
+        $this->assertStringNotContainsString('elena.vargas@example.com', (string) $auditRow['payload_after']);
+
+        // Verify delivery ledger recorded expected dedupe key
+        $deliveryRepo = new PdoAdminNotificationDeliveryRepository($pdo);
+        $alertRows = $deliveryRepo->listRecent(20, NotificationCategory::IMMEDIATE_OPERATIONAL_ALERTS->value);
+        $this->assertCount(2, $alertRows);
+        foreach ($alertRows as $row) {
+            $this->assertSame('email_fulfillment_failed:ovf_access_fail_418:access_dispatch:2026-10-25', $row->dedupeKey);
+            $this->assertSame('email_delivery_failed', $row->eventType);
+            $this->assertSame(AdminNotificationDeliveryRepositoryInterface::STATUS_SENT, $row->status);
+        }
+    }
+
+    public function testSubmitRegistryDoesNotRecurseWhenBothGuestAccessDispatchAndAdminAlertFail(): void
+    {
+        $pdo = StrictMysqlPdo::sqliteMemory();
+        MigrationRunner::run($pdo, 'test_db');
+        $fixedNow = new DateTimeImmutable('2026-10-25 10:00:00', new DateTimeZone('America/Bogota'));
+
+        $pdo->exec("
+            INSERT INTO admin_users (id, email, password_hash, name, role, is_active)
+            VALUES (1, 'admin@oceanviewflats.com', 'hash', 'Primary Admin', 'admin', 1);
+        ");
+
+        $resRepo = new PdoReservationRepository($pdo);
+        $resRepo->save(new Reservation(
+            reservationUid: 'ovf_all_mail_fail_418',
+            propertyId: '1606',
+            guestName: 'Elena Vargas',
+            guestEmail: 'elena.vargas@example.com',
+            guestPhone: '+57 320 555 4321',
+            checkIn: $this->activeCheckIn,
+            checkOut: $this->activeCheckOut,
+            totalPrice: 1800000.0,
+            status: ReservationStatus::CONFIRMED,
+            lang: 'en'
+        ));
+
+        // Failing EmailSenderInterface for ALL recipients
+        $allFailSender = new class implements EmailSenderInterface {
+            /** @var list<array{to: string, subject: string}> */
+            public array $attempts = [];
+
+            public function send(string $to, string $subject, string $htmlBody, array $headers = []): bool
+            {
+                $this->attempts[] = ['to' => $to, 'subject' => $subject];
+                return false;
+            }
+        };
+
+        $service = GuestLifecycleFulfillmentService::createDefault($pdo, [
+            'email_sender' => $allFailSender,
+            'clearance_sync' => null,
+            'notifications_now' => $fixedNow,
+        ]);
+
+        $submission = new GuestRegistrySubmission(
+            reservationCode: 'ovf_all_mail_fail_418',
+            propertyId: '1606',
+            checkIn: $this->activeCheckIn,
+            checkOut: $this->activeCheckOut,
+            occupants: [
+                new OccupantDetails(1, 'Elena Vargas', 34, 'Passport', 'CO88776655', 'elena.vargas@example.com'),
+            ],
+            primaryGuestEmail: 'elena.vargas@example.com',
+            lang: 'en',
+            privacyConsent: true,
+            privacyPolicyVersion: '2026-10'
+        );
+
+        $result = $service->submitRegistry($submission);
+        $this->assertTrue($result->success);
+        $this->assertFalse($result->hostReportDispatched);
+        $this->assertFalse($result->accessDispatchDispatched);
+
+        // Exactly 3 sends: 1 host registry report (failed) + 1 guest access dispatch (failed) + 1 admin alert (failed) -> ZERO recursion!
+        $this->assertCount(3, $allFailSender->attempts);
+
+        $deliveryRepo = new PdoAdminNotificationDeliveryRepository($pdo);
+        $failedDeliveries = $deliveryRepo->listRecent(20, null, AdminNotificationDeliveryRepositoryInterface::STATUS_FAILED);
+        $this->assertCount(2, $failedDeliveries);
+        $eventTypes = array_map(static fn ($r): string => $r->eventType, $failedDeliveries);
+        $this->assertContains('guest_registry_submitted', $eventTypes);
+        $this->assertContains('email_delivery_failed', $eventTypes);
+    }
+
+    public function testCreateDefaultWiresNotificationServiceIntoDefaultClearanceSyncForImmediateFailureAlerts(): void
+    {
+        $_ENV['HUESPED_MANAGER_1606_CHECK'] = 'test-check-1606';
+        try {
+            $pdo = StrictMysqlPdo::sqliteMemory();
+            MigrationRunner::run($pdo, 'test_db');
+            $fixedNow = new DateTimeImmutable('2026-10-25 11:00:00', new DateTimeZone('America/Bogota'));
+
+            $pdo->exec("
+                INSERT INTO admin_users (id, email, password_hash, name, role, is_active)
+                VALUES (1, 'ops@oceanviewflats.com', 'hash', 'Ops Admin', 'admin', 1);
+            ");
+
+            $resRepo = new PdoReservationRepository($pdo);
+            $resRepo->save(new Reservation(
+                reservationUid: 'ovf_default_clearance_alert',
+                propertyId: '1606',
+                guestName: 'Sofia Rios',
+                guestEmail: 'sofia.rios@example.com',
+                guestPhone: '+57 311 555 2468',
+                checkIn: $this->activeCheckIn,
+                checkOut: $this->activeCheckOut,
+                totalPrice: 1200000.0,
+                status: ReservationStatus::CONFIRMED,
+                lang: 'en'
+            ));
+
+            $failingTransport = new class implements HttpTransportInterface {
+                public function post(string $url, array|string $data = [], array $headers = [], array $options = []): array
+                {
+                    return ['statusCode' => 500, 'body' => 'HOA Portal Down', 'headers' => [], 'cookies' => [], 'error' => null];
+                }
+            };
+
+            $emailSender = new InMemoryEmailSender();
+            $service = GuestLifecycleFulfillmentService::createDefault($pdo, [
+                'email_sender' => $emailSender,
+                'condominium_clearance_transport' => $failingTransport,
+                'notifications_now' => $fixedNow,
+            ]);
+
+            $submission = new GuestRegistrySubmission(
+                reservationCode: 'ovf_default_clearance_alert',
+                propertyId: '1606',
+                checkIn: $this->activeCheckIn,
+                checkOut: $this->activeCheckOut,
+                occupants: [
+                    new OccupantDetails(1, 'Sofia Rios', 31, 'Passport', 'PA44332211', 'sofia.rios@example.com'),
+                ],
+                primaryGuestEmail: 'sofia.rios@example.com',
+                lang: 'en',
+                privacyConsent: true,
+                privacyPolicyVersion: '2026-10'
+            );
+
+            $result = $service->submitRegistry($submission);
+            $this->assertTrue($result->success);
+
+            // Expect: 1 host Registry Report + 1 Clearance Sync Failure Alert + 1 guest Access Dispatch
+            $clearanceAlerts = array_values(array_filter(
+                $emailSender->getSentMessages(),
+                static fn (array $m): bool => str_contains($m['subject'], 'Condominium Clearance Sync Failed')
+            ));
+            $this->assertCount(1, $clearanceAlerts);
+            $this->assertSame('ops@oceanviewflats.com', $clearanceAlerts[0]['to']);
+            $this->assertStringContainsString('https://admin.oceanviewflats.com/reservations/ovf_default_clearance_alert', $clearanceAlerts[0]['htmlBody']);
+            $this->assertStringNotContainsString((string) $result->doorCode, $clearanceAlerts[0]['htmlBody']);
+            $this->assertStringNotContainsString('sofia.rios@example.com', $clearanceAlerts[0]['htmlBody']);
+            $this->assertStringNotContainsString('PA44332211', $clearanceAlerts[0]['htmlBody']);
+        } finally {
+            unset($_ENV['HUESPED_MANAGER_1606_CHECK']);
+        }
     }
 }

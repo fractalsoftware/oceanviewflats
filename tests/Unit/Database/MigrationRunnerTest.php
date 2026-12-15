@@ -28,6 +28,8 @@ final class MigrationRunnerTest extends TestCase
         $this->assertContains('Table `operational_alert_dismissals` verified/created.', $logs);
         $this->assertContains('Table `operational_expenses` verified/created.', $logs);
         $this->assertContains('Table `parafiscal_settlements` verified/created.', $logs);
+        $this->assertContains('Table `admin_notification_preferences` verified/created.', $logs);
+        $this->assertContains('Table `admin_notification_deliveries` verified/created.', $logs);
 
         // Verify tables exist in SQLite master
         $stmt = $pdo->query("SELECT name FROM sqlite_master WHERE type='table'");
@@ -45,6 +47,47 @@ final class MigrationRunnerTest extends TestCase
         $this->assertContains('operational_alert_dismissals', $tables);
         $this->assertContains('operational_expenses', $tables);
         $this->assertContains('parafiscal_settlements', $tables);
+        $this->assertContains('admin_notification_preferences', $tables);
+        $this->assertContains('admin_notification_deliveries', $tables);
+
+        // Verify columns and indexes in admin_notification_preferences table
+        $anpColsStmt = $pdo->query("PRAGMA table_info(admin_notification_preferences)");
+        $anpCols = $anpColsStmt !== false ? array_column($anpColsStmt->fetchAll(PDO::FETCH_ASSOC), 'name') : [];
+        $this->assertContains('id', $anpCols);
+        $this->assertContains('admin_user_id', $anpCols);
+        $this->assertContains('category', $anpCols);
+        $this->assertContains('is_enabled', $anpCols);
+        $this->assertContains('updated_by', $anpCols);
+        $this->assertContains('updated_at', $anpCols);
+
+        $anpIdxStmt = $pdo->query("PRAGMA index_list(admin_notification_preferences)");
+        $anpIndexes = $anpIdxStmt !== false ? array_column($anpIdxStmt->fetchAll(PDO::FETCH_ASSOC), 'name') : [];
+        $this->assertContains('uniq_anp_user_category', $anpIndexes);
+        $this->assertContains('idx_anp_category', $anpIndexes);
+        $this->assertContains('idx_anp_updated_by', $anpIndexes);
+
+        // Verify columns and indexes in admin_notification_deliveries table
+        $andColsStmt = $pdo->query("PRAGMA table_info(admin_notification_deliveries)");
+        $andCols = $andColsStmt !== false ? array_column($andColsStmt->fetchAll(PDO::FETCH_ASSOC), 'name') : [];
+        $this->assertContains('id', $andCols);
+        $this->assertContains('dedupe_key', $andCols);
+        $this->assertContains('recipient_scope', $andCols);
+        $this->assertContains('category', $andCols);
+        $this->assertContains('event_type', $andCols);
+        $this->assertContains('recipient_user_id', $andCols);
+        $this->assertContains('recipient_email_masked', $andCols);
+        $this->assertContains('subject', $andCols);
+        $this->assertContains('status', $andCols);
+        $this->assertContains('error_message', $andCols);
+        $this->assertContains('created_at', $andCols);
+
+        $andIdxStmt = $pdo->query("PRAGMA index_list(admin_notification_deliveries)");
+        $andIndexes = $andIdxStmt !== false ? array_column($andIdxStmt->fetchAll(PDO::FETCH_ASSOC), 'name') : [];
+        $this->assertContains('uniq_and_dedupe_recipient', $andIndexes);
+        $this->assertContains('idx_and_category_created', $andIndexes);
+        $this->assertContains('idx_and_event_created', $andIndexes);
+        $this->assertContains('idx_and_recipient_user', $andIndexes);
+        $this->assertContains('idx_and_status_created', $andIndexes);
 
         // Verify columns and indexes in parafiscal_settlements table
         $pfsColsStmt = $pdo->query("PRAGMA table_info(parafiscal_settlements)");

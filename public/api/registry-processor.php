@@ -10,12 +10,18 @@ require_once dirname(__DIR__, 2) . '/vendor/autoload.php';
 require_once __DIR__ . '/utils.php';
 
 use OceanViewFlats\Domain\Fulfillment\CurlHttpTransport;
+use OceanViewFlats\Domain\Fulfillment\EmailSenderInterface;
 use OceanViewFlats\Domain\Fulfillment\GuestLifecycleFulfillmentService;
 use OceanViewFlats\Domain\Fulfillment\GuestLifecycleFulfillmentServiceInterface;
 use OceanViewFlats\Domain\Fulfillment\GuestRegistrySubmission;
 use OceanViewFlats\Domain\Fulfillment\HttpTransportInterface;
 use OceanViewFlats\Domain\Fulfillment\HuespedManagerClearanceSync;
+use OceanViewFlats\Domain\Fulfillment\MaskedLogEmailSender;
 use OceanViewFlats\Domain\Fulfillment\PdoCondominiumClearanceRepository;
+use OceanViewFlats\Domain\Fulfillment\PhpMailSender;
+use OceanViewFlats\Domain\Notifications\AdminNotificationDispatcher;
+use OceanViewFlats\Domain\Notifications\AdminNotificationServiceInterface;
+use OceanViewFlats\Domain\Support\AppEnvironment;
 
 // Enforce security headers & CORS policy dynamically
 enforce_security_headers_and_cors(['POST', 'OPTIONS']);
@@ -181,6 +187,22 @@ try {
             $pdo = get_db_connection($config['db']);
         }
 
+        $mailSender = null;
+        if (isset($GLOBALS['TEST_EMAIL_SENDER']) && $GLOBALS['TEST_EMAIL_SENDER'] instanceof EmailSenderInterface) {
+            $mailSender = $GLOBALS['TEST_EMAIL_SENDER'];
+        } elseif (AppEnvironment::isNonProduction(allowPhpUnit: false)) {
+            $mailSender = new MaskedLogEmailSender();
+        } else {
+            $mailSender = new PhpMailSender();
+        }
+
+        $notificationService = (isset($GLOBALS['TEST_ADMIN_NOTIFICATION_SERVICE']) && $GLOBALS['TEST_ADMIN_NOTIFICATION_SERVICE'] instanceof AdminNotificationServiceInterface)
+            ? $GLOBALS['TEST_ADMIN_NOTIFICATION_SERVICE']
+            : AdminNotificationDispatcher::createDefault(
+                pdo: $pdo,
+                emailSender: $mailSender
+            );
+
         $clearanceRepo = new PdoCondominiumClearanceRepository($pdo);
         /** @var HttpTransportInterface $clearanceTransport */
         $clearanceTransport = (isset($GLOBALS['TEST_CLEARANCE_TRANSPORT']) && $GLOBALS['TEST_CLEARANCE_TRANSPORT'] instanceof HttpTransportInterface)
@@ -188,11 +210,14 @@ try {
             : new CurlHttpTransport();
         $clearanceSync = new HuespedManagerClearanceSync(
             repository: $clearanceRepo,
-            transport: $clearanceTransport
+            transport: $clearanceTransport,
+            notificationService: $notificationService
         );
 
         $service = GuestLifecycleFulfillmentService::createDefault($pdo, [
+            'email_sender' => $mailSender,
             'condominium_clearance_sync' => $clearanceSync,
+            'admin_notification_service' => $notificationService,
         ]);
     }
 

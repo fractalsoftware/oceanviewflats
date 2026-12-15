@@ -8,8 +8,11 @@ use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
 use OceanViewFlats\Domain\Access\DoorCodeGenerator;
+use OceanViewFlats\Domain\Notifications\AdminNotificationServiceInterface;
+use OceanViewFlats\Domain\Notifications\PaymentSecurityAnomalyAlertService;
 use OceanViewFlats\Domain\Payment\BookingPaymentRequest;
 use OceanViewFlats\Domain\Payment\BookingPaymentResult;
+use OceanViewFlats\Domain\Payment\PaymentDetails;
 use OceanViewFlats\Domain\Payment\PaymentGatewayException;
 use OceanViewFlats\Domain\Payment\PaymentGatewayInterface;
 use OceanViewFlats\Domain\Payment\PaymentIntent;
@@ -42,6 +45,7 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
 {
     private readonly ReservationLedgerInterface $ledger;
     private readonly QuoteEngineInterface $quoteEngine;
+    private readonly ?PaymentSecurityAnomalyAlertService $anomalyAlertService;
     /**
      * @var array<string, array<string, mixed>>
      */
@@ -58,11 +62,16 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
         ?ReservationLedgerInterface $ledger = null,
         ?QuoteEngineInterface $quoteEngine = null,
         private readonly string $publicSiteUrl = PublicUrlBuilder::DEFAULT_PUBLIC_SITE_URL,
-        ?array $translations = null
+        ?array $translations = null,
+        ?AdminNotificationServiceInterface $notificationService = null,
+        private readonly ?DateTimeImmutable $now = null
     ) {
         $this->ledger = $ledger ?? ReservationLedger::createDefault();
         $this->quoteEngine = $quoteEngine ?? QuoteEngine::createDefault();
         $this->translations = $translations ?? PathResolver::loadTranslations();
+        $this->anomalyAlertService = $notificationService !== null
+            ? new PaymentSecurityAnomalyAlertService($notificationService, now: $this->now)
+            : null;
     }
 
     /**
@@ -94,7 +103,7 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
 
         // 3. Compute hold duration and expiration (ADR 0003)
         $tz = new DateTimeZone('America/Bogota');
-        $now = new DateTimeImmutable('now', $tz);
+        $now = ($this->now ?? new DateTimeImmutable('now', $tz))->setTimezone($tz);
         $payment = $request->payment;
         $paymentMethodId = $payment !== null ? $payment->paymentMethodId : $request->paymentMethodId;
         $mercadopagoPreferenceId = $payment?->mercadopagoPreferenceId;
@@ -314,7 +323,7 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
         $registryCompletedAt = $registryCompleted ? ($existing->registryCompletedAt ?? new DateTimeImmutable()) : null;
 
         $tz = new DateTimeZone('America/Bogota');
-        $now = new DateTimeImmutable('now', $tz);
+        $now = ($this->now ?? new DateTimeImmutable('now', $tz))->setTimezone($tz);
         $payment = $draft->payment ?? DraftPaymentDetails::empty();
 
         $maxGuests = $draft->maxGuests !== Reservation::DEFAULT_MAX_GUESTS
@@ -666,7 +675,7 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
         }
 
         $tz = new DateTimeZone('America/Bogota');
-        $now = new DateTimeImmutable('now', $tz);
+        $now = ($this->now ?? new DateTimeImmutable('now', $tz))->setTimezone($tz);
         $consentPolicyVersion = ($request->privacyPolicyVersion !== null && trim($request->privacyPolicyVersion) !== '')
             ? trim($request->privacyPolicyVersion)
             : Reservation::DEFAULT_PRIVACY_POLICY_VERSION;
@@ -910,7 +919,7 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
         $resTotalPrice = $reservation->totalPrice;
         $totalRefundedAmount = $details->totalRefundedAmount;
         $tz = new DateTimeZone('America/Bogota');
-        $now = new DateTimeImmutable('now', $tz);
+        $now = ($this->now ?? new DateTimeImmutable('now', $tz))->setTimezone($tz);
 
         // 3. Branch 1: Full Refund Synchronization
         $isFullRefund = $details->isRefunded() || ($resTotalPrice > 0.0 && $totalRefundedAmount >= $resTotalPrice);
@@ -1013,6 +1022,17 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
                 );
             }
 
+            if ($reservation->isConcluded() && $this->anomalyAlertService !== null) {
+                $this->anomalyAlertService->notifyExternalRefund(
+                    refundType: PaymentSecurityAnomalyAlertService::EVENT_EXTERNAL_POST_STAY_REFUND,
+                    reservation: $reservation,
+                    paymentDetails: $details,
+                    refundedAmount: $actualRefundAmount,
+                    previousRefundedAmount: $reservation->refundedAmount,
+                    now: $now
+                );
+            }
+
             return WebhookSettlementResult::refundCancelled(
                 reservationUid: $externalRef,
                 data: [
@@ -1072,6 +1092,17 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
                 );
             }
 
+            if ($this->anomalyAlertService !== null) {
+                $this->anomalyAlertService->notifyExternalRefund(
+                    refundType: PaymentSecurityAnomalyAlertService::EVENT_EXTERNAL_PARTIAL_REFUND,
+                    reservation: $reservation,
+                    paymentDetails: $details,
+                    refundedAmount: $totalRefundedAmount,
+                    previousRefundedAmount: $reservation->refundedAmount,
+                    now: $now
+                );
+            }
+
             return WebhookSettlementResult::partialRefundSynced(
                 reservationUid: $externalRef,
                 data: [
@@ -1086,6 +1117,14 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
         if ($details->isApproved()) {
             // Resurrection Defense: cancelled and concluded reservations are strictly terminal
             if ($reservation->status === ReservationStatus::CANCELLED || $reservation->isConcluded()) {
+                $this->recordResurrectionDefenseHit(
+                    reservation: $reservation,
+                    paymentId: $cleanPaymentId,
+                    details: $details,
+                    actor: $webhookActor,
+                    occurredAt: $now
+                );
+
                 return WebhookSettlementResult::ignoredCancelled(
                     reservationUid: $externalRef,
                     data: [
@@ -1115,6 +1154,21 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
                     $cleanPaymentId,
                     $currencyId !== '' ? $currencyId : '(empty)'
                 ));
+                if ($this->anomalyAlertService !== null) {
+                    $this->anomalyAlertService->notifyWebhookAnomaly(
+                        anomalyType: PaymentSecurityAnomalyAlertService::ANOMALY_CURRENCY_MISMATCH,
+                        context: [
+                            'payment_id' => $cleanPaymentId,
+                            'reservation_uid' => $externalRef,
+                            'property_id' => $reservation->propertyId,
+                            'expected_currency' => 'COP',
+                            'observed_currency' => $currencyId !== '' ? $currencyId : '(empty)',
+                            'client_ip' => $webhookActor->ipAddress,
+                            'reason' => 'Payment currency does not match settlement currency (COP).',
+                        ],
+                        now: $now
+                    );
+                }
                 return WebhookSettlementResult::gatewayError(
                     message: 'Payment currency does not match settlement currency (COP).',
                     httpStatusCode: 422,
@@ -1130,6 +1184,21 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
                     $resTotalPrice,
                     $details->transactionAmount
                 ));
+                if ($this->anomalyAlertService !== null) {
+                    $this->anomalyAlertService->notifyWebhookAnomaly(
+                        anomalyType: PaymentSecurityAnomalyAlertService::ANOMALY_UNDERPAYMENT,
+                        context: [
+                            'payment_id' => $cleanPaymentId,
+                            'reservation_uid' => $externalRef,
+                            'property_id' => $reservation->propertyId,
+                            'expected_amount_cop' => $resTotalPrice,
+                            'observed_amount_cop' => $details->transactionAmount,
+                            'client_ip' => $webhookActor->ipAddress,
+                            'reason' => 'Settled payment amount does not cover reservation quote.',
+                        ],
+                        now: $now
+                    );
+                }
                 return WebhookSettlementResult::gatewayError(
                     message: 'Settled payment amount does not cover reservation quote.',
                     httpStatusCode: 422,
@@ -1174,11 +1243,20 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
                     ]
                 );
             } catch (InvalidReservationStateException $e) {
+                $latestReservation = $this->persistencePort->getReservation($externalRef) ?? $reservation;
+                $this->recordResurrectionDefenseHit(
+                    reservation: $latestReservation,
+                    paymentId: $cleanPaymentId,
+                    details: $details,
+                    actor: $webhookActor,
+                    occurredAt: $now
+                );
+
                 return WebhookSettlementResult::ignoredCancelled(
                     reservationUid: $externalRef,
                     data: [
                         'payment_id' => $cleanPaymentId,
-                        'current_status' => $resStatus,
+                        'current_status' => $latestReservation->status->value,
                         'reason' => $e->getMessage(),
                     ]
                 );
@@ -1337,7 +1415,7 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
 
         // 4. Database Transaction for Local State Mutation
         $tz = new DateTimeZone('America/Bogota');
-        $now = new DateTimeImmutable('now', $tz);
+        $now = ($this->now ?? new DateTimeImmutable('now', $tz))->setTimezone($tz);
         $newRefundedAmount = round($alreadyRefunded + $refundAmount, 2);
 
         if ($isVoid) {
@@ -1486,7 +1564,8 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
             new ReservationCancelledEvent(
                 reservation: $savedReservation,
                 actorContext: $request->actor ?? ActorContext::system(),
-                cancellationResult: $cancellationResult
+                cancellationResult: $cancellationResult,
+                reason: $reason
             )
         );
 
@@ -1734,7 +1813,7 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
 
         // 8. Atomic Local Persistence, Append-Only Refund Ledger, Note, and Audit Log
         $tz = new DateTimeZone('America/Bogota');
-        $now = new DateTimeImmutable('now', $tz);
+        $now = ($this->now ?? new DateTimeImmutable('now', $tz))->setTimezone($tz);
 
         /** @var array{0: Reservation, 1: int|null} $transactionResult */
         $transactionResult = $this->persistencePort->executeInTransaction(function () use (
@@ -1849,16 +1928,15 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
             auditLogId: $auditLogId
         );
 
-        // 9. Post-Commit Opt-In Guest Cancellation Notice Event Dispatch (no host notification email)
-        if ($effectiveSendEmail) {
-            $this->eventPublisherPort->publishCancellationSettlementAdjusted(
-                new CancellationSettlementAdjustedEvent(
-                    reservation: $savedReservation,
-                    actorContext: $request->actor ?? ActorContext::system(),
-                    adjustmentResult: $adjustmentResult
-                )
-            );
-        }
+        // 9. Post-Commit Domain Event Dispatch (guest email governed by $adjustmentResult->emailSent; host notice per ADR 0017)
+        $this->eventPublisherPort->publishCancellationSettlementAdjusted(
+            new CancellationSettlementAdjustedEvent(
+                reservation: $savedReservation,
+                actorContext: $request->actor ?? ActorContext::system(),
+                adjustmentResult: $adjustmentResult,
+                reason: $reason
+            )
+        );
 
         return $adjustmentResult;
     }
@@ -1937,6 +2015,45 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
                 'source' => 'mercadopago_webhook',
                 'admin_user_id' => null,
             ]);
+        }
+    }
+
+    private function recordResurrectionDefenseHit(
+        Reservation $reservation,
+        string $paymentId,
+        PaymentDetails $details,
+        ActorContext $actor,
+        DateTimeImmutable $occurredAt
+    ): void {
+        try {
+            $this->auditPort->record(
+                action: PaymentSecurityAnomalyAlertService::EVENT_RESURRECTION_DEFENSE,
+                entityType: 'reservation',
+                entityId: $reservation->reservationUid,
+                payloadBefore: [
+                    'status' => $reservation->status->value,
+                    'is_concluded' => $reservation->isConcluded(),
+                    'payment_status' => $reservation->paymentStatus,
+                ],
+                payloadAfter: [
+                    'payment_id' => $paymentId,
+                    'payment_status' => $details->status,
+                    'transaction_amount' => $details->transactionAmount,
+                    'currency_id' => $details->currencyId,
+                    'payment_method_id' => $details->paymentMethodId,
+                ],
+                actor: $actor
+            );
+        } catch (Throwable $e) {
+            error_log('[Resurrection Defense Audit Error] ' . $e->getMessage());
+        }
+
+        if ($this->anomalyAlertService !== null) {
+            $this->anomalyAlertService->notifyResurrectionDefense(
+                reservation: $reservation,
+                paymentDetails: $details,
+                now: $occurredAt
+            );
         }
     }
 

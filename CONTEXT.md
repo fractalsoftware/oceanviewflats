@@ -354,8 +354,24 @@ The central administrative landing view (`/`) aggregating critical real-time ope
 _Avoid_: Admin Home, Overview Page, Control Center, Portal, Landing Page
 
 **Operational Alert**:
-A high-priority actionable indicator surfaced on the Dashboard Hub for active or upcoming stays or statutory obligations (when not administratively dismissed), specifically highlighting un-onboarded Channel Blocks requiring External Reservation creation, Confirmed Reservations with upcoming arrival dates whose Guest Registry has not yet been submitted, Confirmed Reservations whose Condominium Clearance Sync has failed, or closed Parafiscal Periods whose Parafiscal Settlement remains unsettled.
+A high-priority actionable indicator surfaced on the **Dashboard Hub** and via **Admin Notifications** for active or upcoming stays or statutory obligations (when not administratively dismissed), specifically highlighting un-onboarded **Channel Blocks** requiring **External Reservation** creation, **Confirmed Reservations** with upcoming arrival dates whose **Guest Registry** has not yet been submitted, **Confirmed Reservations** whose **Condominium Clearance Sync** has failed, or closed **Parafiscal Periods** whose **Parafiscal Settlement** remains unsettled.
 _Avoid_: Warning, System Notification, Todo, Action Item
+
+**Admin Notification**:
+An automated email communication dispatched to eligible **Admin Users** regarding upcoming stays, **Operational Alerts**, transactional reservation events, system or payment anomalies, or periodic **Financial Reports**, strictly bounded by each user's role ceiling and **Notification Preferences**.
+_Avoid_: Staff Email, Host Alert, System Mail, Backoffice Notification
+
+**Operational Digest**:
+A scheduled daily **Admin Notification** summarizing imminent **Check-in Dates**, **Check-out Dates**, **Turnover Indicators**, and active **Operational Alerts**, suppressed automatically when no actionable items exist.
+_Avoid_: Daily Summary, Morning Email, Schedule Digest
+
+**Monthly Financial Digest**:
+A scheduled start-of-month **Admin Notification** dispatched exclusively to privileged **Admin Users** summarizing the closed calendar month's **Financial Report**, unpriced **External Reservations**, and **Parafiscal Settlement** compliance status.
+_Avoid_: End-Month Report, Earnings Email, Monthly Statement
+
+**Notification Preference**:
+A per-**Admin User** subscription setting governing which role-permitted **Admin Notification** categories the operator receives.
+_Avoid_: Alert Settings, Email Subscription, Mail Opt-in
 
 **Occupancy Heatmap**:
 The high-density, multi-month calendar matrix on the Dashboard Hub rendering daily occupancy levels, turnarounds, and reservation statuses across managed properties over a seven-month horizon.

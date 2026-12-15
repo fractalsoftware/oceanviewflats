@@ -168,6 +168,7 @@ final class AdminNavigationBarIntegrationTest extends TestCase
                 ['href' => '/reservations', 'label' => 'Reservations'],
                 ['href' => '/rates', 'label' => 'Rates'],
                 ['href' => '/calendar-blocks', 'label' => 'Calendar Blocks'],
+                ['href' => '/notifications', 'label' => 'Notifications'],
                 ['href' => '/financial-report', 'label' => 'Financial Report'],
                 ['href' => '/audit-logs', 'label' => 'Audit Logs'],
             ]
@@ -176,6 +177,7 @@ final class AdminNavigationBarIntegrationTest extends TestCase
                 ['href' => '/reservations', 'label' => 'Reservations'],
                 ['href' => '/rates', 'label' => 'Rates'],
                 ['href' => '/calendar-blocks', 'label' => 'Calendar Blocks'],
+                ['href' => '/notifications', 'label' => 'Notifications'],
             ];
 
         $desktopLinks = $this->extractNavLinks($xpath, '//header//nav[@aria-label="Primary navigation"]//a');
@@ -200,18 +202,18 @@ final class AdminNavigationBarIntegrationTest extends TestCase
             $this->assertInstanceOf(DOMElement::class, $dividerNode);
             $this->assertSame('true', $dividerNode->getAttribute('aria-hidden'));
 
-            // Verify divider sits directly between Calendar Blocks (4th) and Financial Report (5th)
+            // Verify divider sits directly between Notifications (5th) and Financial Report (6th)
             $navChildren = $xpath->query('//header//nav[@aria-label="Primary navigation"]/*');
             $this->assertNotFalse($navChildren);
-            $this->assertSame(7, $navChildren->length);
+            $this->assertSame(8, $navChildren->length);
 
-            $beforeDivider = $navChildren->item(3);
-            $dividerAtSlot = $navChildren->item(4);
-            $afterDivider = $navChildren->item(5);
+            $beforeDivider = $navChildren->item(4);
+            $dividerAtSlot = $navChildren->item(5);
+            $afterDivider = $navChildren->item(6);
             $this->assertInstanceOf(DOMElement::class, $beforeDivider);
             $this->assertInstanceOf(DOMElement::class, $dividerAtSlot);
             $this->assertInstanceOf(DOMElement::class, $afterDivider);
-            $this->assertSame('/calendar-blocks', $beforeDivider->getAttribute('href'));
+            $this->assertSame('/notifications', $beforeDivider->getAttribute('href'));
             $this->assertSame('true', $dividerAtSlot->getAttribute('data-nav-privileged-divider'));
             $this->assertSame('/financial-report', $afterDivider->getAttribute('href'));
         } else {
@@ -531,6 +533,13 @@ final class AdminNavigationBarIntegrationTest extends TestCase
                 'expectedActiveHref' => '/calendar-blocks',
                 'expectedActiveLabel' => 'Calendar Blocks',
             ],
+            'Notifications Index (/notifications)' => [
+                'uri' => '/notifications',
+                'role' => 'manager',
+                'expectedStatus' => 200,
+                'expectedActiveHref' => '/notifications',
+                'expectedActiveLabel' => 'Notifications',
+            ],
             'Financial Report Index (/financial-report)' => [
                 'uri' => '/financial-report',
                 'role' => 'admin',
@@ -652,6 +661,7 @@ final class AdminNavigationBarIntegrationTest extends TestCase
             'RateController (/rates)' => ['uri' => '/rates', 'role' => 'admin', 'expectedStatus' => 200],
             'CalendarBlockController (/calendar-blocks)' => ['uri' => '/calendar-blocks', 'role' => 'admin', 'expectedStatus' => 200],
             'CalendarBlockController alias (/calendar/blocks)' => ['uri' => '/calendar/blocks', 'role' => 'admin', 'expectedStatus' => 200],
+            'NotificationController (/notifications)' => ['uri' => '/notifications', 'role' => 'admin', 'expectedStatus' => 200],
             'FinancialReportController (/financial-report)' => ['uri' => '/financial-report', 'role' => 'admin', 'expectedStatus' => 200],
             'AuditLogController (/audit-logs)' => ['uri' => '/audit-logs', 'role' => 'admin', 'expectedStatus' => 200],
             'RbacMiddleware 403 (/audit-logs as viewer)' => ['uri' => '/audit-logs', 'role' => 'viewer', 'expectedStatus' => 403],

@@ -700,12 +700,25 @@ final class CancellationSettlementAdjustmentTest extends TestCase
         $this->assertSame('admin_pms', $refundRows[3]['source']);
         $this->assertNotEmpty($refundRows[3]['mercadopago_refund_id']);
 
-        // Verify localized Spanish guest Cancellation Notice dispatched (1 guest email, 0 host emails!)
+        // Verify localized Spanish guest Cancellation Notice + individual host notices to eligible active Admin Users (excluding viewer)
         $sentEmails = $this->emailSender->getSentMessages();
-        $this->assertCount(1, $sentEmails);
+        $this->assertCount(4, $sentEmails);
         $this->assertSame('laura@example.com', $sentEmails[0]['to']);
         $this->assertStringContainsString('1.200.000', $sentEmails[0]['htmlBody']);
         $this->assertStringContainsString('$ 0 COP', $sentEmails[0]['htmlBody']);
+
+        $hostRecipients = array_map(static fn (array $m): string => $m['to'], array_slice($sentEmails, 1));
+        $this->assertSame(
+            ['admin@oceanviewflats.com', 'superadmin@oceanviewflats.com', 'manager@oceanviewflats.com'],
+            $hostRecipients
+        );
+        foreach (array_slice($sentEmails, 1) as $hostEmail) {
+            $this->assertStringContainsString('Cancellation Settlement Adjusted:', $hostEmail['subject']);
+            $this->assertStringContainsString('l****@example.com', $hostEmail['htmlBody']);
+            $this->assertStringNotContainsString('laura@example.com', $hostEmail['htmlBody']);
+            $this->assertStringContainsString('https://admin.oceanviewflats.com/reservations/res-mp-canc-1', $hostEmail['htmlBody']);
+            $this->assertStringNotContainsString('099887#', $hostEmail['htmlBody']);
+        }
 
         // Verify audit logs contain both settlement adjustment and cancellation_email_sent with masked recipient & trigger
         $emailAudit = $this->queryOne("SELECT payload_after FROM admin_audit_logs WHERE entity_id = 'res-mp-canc-1' AND action = 'cancellation_email_sent'");
@@ -776,7 +789,13 @@ final class CancellationSettlementAdjustmentTest extends TestCase
 
         $this->assertSame(200, $resp->getStatusCode());
         $this->assertEmpty($this->paymentGateway->getRefundCalls());
-        $this->assertSame(0, $this->emailSender->count());
+        // Zero guest emails dispatched (guest notice unchecked), while eligible active admins receive host settlement notice
+        $sentRecipients = array_map(static fn (array $m): string => $m['to'], $this->emailSender->getSentMessages());
+        $this->assertNotContains('laura@example.com', $sentRecipients);
+        $this->assertSame(
+            ['admin@oceanviewflats.com', 'superadmin@oceanviewflats.com', 'manager@oceanviewflats.com'],
+            $sentRecipients
+        );
 
         $refundRows = $this->queryAll("SELECT amount, status, source, mercadopago_refund_id, mercadopago_payment_id FROM reservation_refunds WHERE reservation_uid = 'res-mp-canc-1'");
         $this->assertCount(1, $refundRows);
@@ -875,8 +894,14 @@ final class CancellationSettlementAdjustmentTest extends TestCase
         );
         $this->assertSame(200, $r3->getStatusCode());
 
-        // Zero emails must have been dispatched across all three suppressed cases
-        $this->assertSame(0, $this->emailSender->count());
+        // Zero guest emails must have been dispatched across all three suppressed cases (host notices only to eligible admins)
+        $sentRecipients = array_map(static fn (array $m): string => $m['to'], $this->emailSender->getSentMessages());
+        $this->assertNotContains('redacted@oceanviewflats.local', $sentRecipients);
+        $this->assertNotContains('airbnb-elena@guest.oceanviewflats.com', $sentRecipients);
+        $this->assertNotContains('laura@example.com', $sentRecipients);
+        $this->assertNotContains('viewer@oceanviewflats.com', $sentRecipients);
+        $this->assertCount(9, $sentRecipients);
+        $this->assertEmpty($this->queryAll("SELECT * FROM admin_audit_logs WHERE action = 'cancellation_email_sent'"));
     }
 
     public function testFullyGatewayRefundedStayRendersCleanReadOnlyModalWithoutInvalidPartialRange(): void

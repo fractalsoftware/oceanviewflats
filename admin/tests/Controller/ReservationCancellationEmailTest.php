@@ -161,14 +161,21 @@ final class ReservationCancellationEmailTest extends TestCase
 
         $this->assertSame(200, $response->getStatusCode());
 
-        // Verify email dispatched
+        // Verify emails dispatched: 1 guest cancellation notice + 1 ADR 0017 host notice to active subscribed admin
         $sentMessages = $this->emailSender->getSentMessages();
-        $this->assertCount(1, $sentMessages);
+        $this->assertCount(2, $sentMessages);
         $this->assertSame('sofia@example.com', $sentMessages[0]['to']);
         $this->assertStringContainsString('Reserva Cancelada', $sentMessages[0]['subject']);
         $this->assertStringContainsString('ocean-view-penthouse', $sentMessages[0]['subject']);
         $this->assertStringContainsString('Sofia Vergara', $sentMessages[0]['htmlBody']);
         $this->assertStringContainsString('1.500.000', $sentMessages[0]['htmlBody']);
+
+        $this->assertSame('operator@oceanviewflats.com', $sentMessages[1]['to']);
+        $this->assertStringContainsString('[ADMIN] Reservation Cancelled:', $sentMessages[1]['subject']);
+        $this->assertStringContainsString('Guest schedule change', $sentMessages[1]['htmlBody']);
+        $this->assertStringContainsString('s****@example.com', $sentMessages[1]['htmlBody']);
+        $this->assertStringNotContainsString('sofia@example.com', $sentMessages[1]['htmlBody']);
+        $this->assertStringContainsString('https://admin.oceanviewflats.com/reservations/res-online-es', $sentMessages[1]['htmlBody']);
 
         // Assert audit logs contain cancellation_email_sent
         $stmt = $this->pdo->prepare('SELECT action, payload_after FROM admin_audit_logs WHERE entity_id = :uid ORDER BY id ASC');
@@ -208,8 +215,12 @@ final class ReservationCancellationEmailTest extends TestCase
 
         $this->assertSame(200, $response->getStatusCode());
 
-        // Verify NO email dispatched
-        $this->assertCount(0, $this->emailSender->getSentMessages());
+        // Verify NO guest email dispatched (only host notification to active subscribed admin)
+        $sentMessages = $this->emailSender->getSentMessages();
+        $this->assertCount(1, $sentMessages);
+        $this->assertSame('operator@oceanviewflats.com', $sentMessages[0]['to']);
+        $this->assertStringContainsString('Guest opted out of email notification', $sentMessages[0]['htmlBody']);
+        $this->assertStringNotContainsString('john@example.com', $sentMessages[0]['htmlBody']);
 
         // Verify audit logs do NOT contain cancellation_email_sent
         $stmt = $this->pdo->prepare('SELECT action FROM admin_audit_logs WHERE entity_id = :uid ORDER BY id ASC');

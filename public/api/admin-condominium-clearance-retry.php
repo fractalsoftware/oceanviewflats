@@ -16,13 +16,19 @@ use OceanViewFlats\Domain\Fulfillment\AdminContext;
 use OceanViewFlats\Domain\Fulfillment\CondominiumClearanceRepositoryInterface;
 use OceanViewFlats\Domain\Fulfillment\CondominiumClearanceSyncInterface;
 use OceanViewFlats\Domain\Fulfillment\CurlHttpTransport;
+use OceanViewFlats\Domain\Fulfillment\EmailSenderInterface;
 use OceanViewFlats\Domain\Fulfillment\GuestRegistryRequiredException;
 use OceanViewFlats\Domain\Fulfillment\HttpTransportInterface;
 use OceanViewFlats\Domain\Fulfillment\HuespedManagerClearanceSync;
+use OceanViewFlats\Domain\Fulfillment\MaskedLogEmailSender;
 use OceanViewFlats\Domain\Fulfillment\PdoCondominiumClearanceRepository;
+use OceanViewFlats\Domain\Fulfillment\PhpMailSender;
+use OceanViewFlats\Domain\Notifications\AdminNotificationDispatcher;
+use OceanViewFlats\Domain\Notifications\AdminNotificationServiceInterface;
 use OceanViewFlats\Domain\Reservation\PdoReservationRepository;
 use OceanViewFlats\Domain\Reservation\ReservationNotFoundException;
 use OceanViewFlats\Domain\Reservation\Search\PdoReservationSearchAdapter;
+use OceanViewFlats\Domain\Support\AppEnvironment;
 
 // 1. Enforce Security Headers, CORS, Rate Limiting, and Allowed Methods
 enforce_security_headers_and_cors(['POST', 'OPTIONS']);
@@ -107,12 +113,29 @@ try {
         $clearanceTransport = (isset($GLOBALS['TEST_CLEARANCE_TRANSPORT']) && $GLOBALS['TEST_CLEARANCE_TRANSPORT'] instanceof HttpTransportInterface)
             ? $GLOBALS['TEST_CLEARANCE_TRANSPORT']
             : new CurlHttpTransport();
+
+        if (isset($GLOBALS['TEST_EMAIL_SENDER']) && $GLOBALS['TEST_EMAIL_SENDER'] instanceof EmailSenderInterface) {
+            $mailSender = $GLOBALS['TEST_EMAIL_SENDER'];
+        } elseif (AppEnvironment::isNonProduction(allowPhpUnit: false)) {
+            $mailSender = new MaskedLogEmailSender();
+        } else {
+            $mailSender = new PhpMailSender();
+        }
+
+        $notificationService = (isset($GLOBALS['TEST_ADMIN_NOTIFICATION_SERVICE']) && $GLOBALS['TEST_ADMIN_NOTIFICATION_SERVICE'] instanceof AdminNotificationServiceInterface)
+            ? $GLOBALS['TEST_ADMIN_NOTIFICATION_SERVICE']
+            : AdminNotificationDispatcher::createDefault(
+                pdo: $pdo,
+                emailSender: $mailSender
+            );
+
         $clearanceSync = new HuespedManagerClearanceSync(
             repository: $clearanceRepo,
             reservationRepository: new PdoReservationRepository($pdo),
             searchAdapter: new PdoReservationSearchAdapter($pdo),
             transport: $clearanceTransport,
-            auditLogger: new AuditLogger($pdo)
+            auditLogger: new AuditLogger($pdo),
+            notificationService: $notificationService
         );
     }
 

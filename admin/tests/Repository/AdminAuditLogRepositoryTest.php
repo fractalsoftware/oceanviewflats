@@ -144,6 +144,11 @@ final class AdminAuditLogRepositoryTest extends TestCase
         $resSystem = $this->repository->search(['action' => 'cat:system']);
         $this->assertSame(1, $resSystem['total']);
         $this->assertSame('webhook_settlement', $resSystem['items'][0]['action']);
+
+        // Category 'cat:system' also includes Ticket #419 payment anomaly & external refund audit actions
+        $this->assertContains('resurrection_defense_blocked', AdminAuditLogRepository::CATEGORY_MAP['cat:system']);
+        $this->assertContains('external_partial_refund', AdminAuditLogRepository::CATEGORY_MAP['cat:system']);
+        $this->assertContains('external_post_stay_refund', AdminAuditLogRepository::CATEGORY_MAP['cat:system']);
     }
 
     public function testSearchFiltersByEntityType(): void

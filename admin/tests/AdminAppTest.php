@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Admin\Tests;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use OceanViewFlats\Admin\AdminApp;
 use OceanViewFlats\Admin\Audit\AuditLogger;
 use OceanViewFlats\Admin\Auth\AuthService;
@@ -18,6 +20,7 @@ use OceanViewFlats\Admin\Views\ViewRenderer;
 use OceanViewFlats\Domain\Fulfillment\BookingFulfillment;
 use OceanViewFlats\Domain\Fulfillment\BookingFulfillmentInterface;
 use OceanViewFlats\Domain\Fulfillment\CondominiumClearanceSyncInterface;
+use OceanViewFlats\Domain\Fulfillment\InMemoryEmailSender;
 use OceanViewFlats\Domain\Reservation\Search\ReservationSearchInterface;
 use OceanViewFlats\Infrastructure\Reservation\TransactionalLifecycleEventPublisherAdapter;
 use OceanViewFlats\Tests\Support\StrictMysqlPdo;
@@ -185,8 +188,12 @@ final class AdminAppTest extends TestCase
             ['GET', '/financial-report/export/reservations.csv'],
             ['GET', '/financial-report/expenses/new'],
             ['POST', '/financial-report/expenses'],
+            ['GET', '/notifications'],
+            ['POST', '/notifications/preferences'],
+            ['POST', '/notifications/test'],
 
             // Dynamic routes
+            ['POST', '/notifications/team/3/preferences'],
             ['GET', '/reservations/res_test_uid'],
             ['GET', '/reservations/res_test_uid/registry'],
             ['POST', '/reservations/res_test_uid/registry/complete'],
@@ -206,7 +213,7 @@ final class AdminAppTest extends TestCase
             ['POST', '/financial-report/expenses/42/delete'],
         ];
 
-        $this->assertCount(37, $expectedRoutes);
+        $this->assertCount(41, $expectedRoutes);
 
         foreach ($expectedRoutes as [$method, $path]) {
             $session = ['admin_user_id' => 1];
@@ -817,5 +824,97 @@ final class AdminAppTest extends TestCase
         $this->assertSame('Upstream portal timeout: SQL SELECT * FROM clearances', $devPayload['error'] ?? null);
         $this->assertSame($devRef, $devPayload['reference'] ?? null);
         $this->assertStringContainsString($devRef, $devCaptured['log']);
+    }
+
+    public function testPostLoginBruteForceLockoutDispatchesThrottledPrivilegedSecurityAlert(): void
+    {
+        $pdo = AdminDatabaseTestHelper::createDatabase();
+        $emailSender = new InMemoryEmailSender();
+        $rateLimiter = new InMemoryIpRateLimiter(maxAttempts: 25, windowSeconds: 900);
+        $tz = new DateTimeZone('America/Bogota');
+        $t0 = new DateTimeImmutable('2026-10-15 18:00:00', $tz);
+
+        $passwordHash = password_hash('ValidOperatorPass!456', PASSWORD_ARGON2ID, [
+            'memory_cost' => 1024,
+            'time_cost' => 2,
+            'threads' => 1,
+        ]);
+
+        $stmt = $pdo->prepare('
+            INSERT INTO admin_users (id, email, password_hash, name, role, is_active)
+            VALUES (:id, :email, :hash, :name, :role, 1)
+        ');
+        $stmt->execute(['id' => 1, 'email' => 'super@oceanviewflats.com', 'hash' => $passwordHash, 'name' => 'Sofia Super', 'role' => 'superadmin']);
+        $stmt->execute(['id' => 2, 'email' => 'admin@oceanviewflats.com', 'hash' => $passwordHash, 'name' => 'Andres Admin', 'role' => 'admin']);
+        $stmt->execute(['id' => 3, 'email' => 'manager@oceanviewflats.com', 'hash' => $passwordHash, 'name' => 'Mateo Manager', 'role' => 'manager']);
+        $stmt->execute(['id' => 4, 'email' => 'viewer@oceanviewflats.com', 'hash' => $passwordHash, 'name' => 'Valeria Viewer', 'role' => 'viewer']);
+
+        $app = AdminApp::createDefault($pdo, [
+            'email_sender' => $emailSender,
+            'rate_limiter' => $rateLimiter,
+            'notifications_now' => $t0,
+        ]);
+
+        $csrf = 'login-lockout-csrf-token';
+        $badPassword = 'AttackerGuessPassword!777';
+
+        $attemptLogin = static function (AdminApp $kernel, string $ip) use ($csrf, $badPassword): Response {
+            $session = ['csrf_token' => $csrf];
+            $request = new Request(
+                method: 'POST',
+                uri: '/login',
+                post: [
+                    'csrf_token' => $csrf,
+                    'email' => 'manager@oceanviewflats.com',
+                    'password' => $badPassword,
+                ],
+                server: ['REMOTE_ADDR' => $ip]
+            );
+
+            return $kernel->handle($request, $session);
+        };
+
+        // Attempts 1..4: 401 invalid credentials, zero lockout alerts
+        for ($i = 1; $i <= 4; $i++) {
+            $resp = $attemptLogin($app, '203.0.113.55');
+            $this->assertSame(401, $resp->getStatusCode());
+        }
+        $this->assertCount(0, $emailSender->getSentMessages());
+
+        // Attempt 5: locks account & sends privileged alert ONLY to superadmin and admin
+        $resp5 = $attemptLogin($app, '203.0.113.55');
+        $this->assertSame(401, $resp5->getStatusCode());
+
+        $messages = $emailSender->getSentMessages();
+        $this->assertCount(2, $messages);
+        $recipients = array_column($messages, 'to');
+        sort($recipients);
+        $this->assertSame(['admin@oceanviewflats.com', 'super@oceanviewflats.com'], $recipients);
+
+        $this->assertStringContainsString('m****@oceanviewflats.com', $messages[0]['subject']);
+        $this->assertStringNotContainsString('manager@oceanviewflats.com', $messages[0]['subject']);
+        $this->assertStringContainsString('m****@oceanviewflats.com', $messages[0]['htmlBody']);
+        $this->assertStringNotContainsString('manager@oceanviewflats.com', $messages[0]['htmlBody']);
+        $this->assertStringContainsString('203.0.113.55', $messages[0]['htmlBody']);
+        $this->assertStringNotContainsString($badPassword, $messages[0]['htmlBody']);
+        $this->assertStringNotContainsString('ValidOperatorPass!456', $messages[0]['htmlBody']);
+        $this->assertStringContainsString('https://admin.oceanviewflats.com/audit-logs', $messages[0]['htmlBody']);
+
+        // Attempt 6 during active lockout window -> returns 401 Account temporarily locked, zero new emails
+        $resp6 = $attemptLogin($app, '203.0.113.55');
+        $this->assertSame(401, $resp6->getStatusCode());
+        $this->assertStringContainsString('Account temporarily locked', $resp6->getBody());
+        $this->assertCount(2, $emailSender->getSentMessages());
+
+        // After 16 minutes (lockout expired), next failed login triggers a new lockout window & fresh alert
+        $appAfter = AdminApp::createDefault($pdo, [
+            'email_sender' => $emailSender,
+            'rate_limiter' => $rateLimiter,
+            'notifications_now' => $t0->modify('+16 minutes'),
+        ]);
+        $respAfter = $attemptLogin($appAfter, '203.0.113.56');
+        $this->assertSame(401, $respAfter->getStatusCode());
+        $this->assertCount(4, $emailSender->getSentMessages());
+        $this->assertStringContainsString('203.0.113.56', $emailSender->getSentMessages()[2]['htmlBody']);
     }
 }

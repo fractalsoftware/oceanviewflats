@@ -5,9 +5,14 @@ declare(strict_types=1);
 namespace OceanViewFlats\Domain\Fulfillment;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use OceanViewFlats\Domain\Access\ConfigPropertyCredentialsProvider;
 use OceanViewFlats\Domain\Access\DoorCodeGenerator;
 use OceanViewFlats\Domain\Access\PropertyCredentialsProviderInterface;
+use OceanViewFlats\Domain\Notifications\AdminNotificationDispatcher;
+use OceanViewFlats\Domain\Notifications\AdminNotificationServiceInterface;
+use OceanViewFlats\Domain\Notifications\FulfillmentAlertEmailRenderer;
+use OceanViewFlats\Domain\Notifications\NotificationCategory;
 use OceanViewFlats\Domain\Reservation\PdoReservationRepository;
 use OceanViewFlats\Domain\Reservation\Reservation;
 use OceanViewFlats\Domain\Reservation\ReservationRepositoryInterface;
@@ -29,6 +34,7 @@ final class GuestLifecycleFulfillmentService implements GuestLifecycleFulfillmen
     private readonly PropertyCredentialsProviderInterface $credentialsProvider;
     private readonly PublicUrlBuilder $urlBuilder;
     private readonly ?CondominiumClearanceSyncInterface $clearanceSync;
+    private readonly FulfillmentAlertEmailRenderer $alertRenderer;
 
     public function __construct(
         private readonly PDO $pdo,
@@ -40,12 +46,16 @@ final class GuestLifecycleFulfillmentService implements GuestLifecycleFulfillmen
         ?AccessDispatchEmailRendererInterface $accessDispatchRenderer = null,
         ?CondominiumClearanceSyncInterface $clearanceSync = null,
         ?PropertyCredentialsProviderInterface $credentialsProvider = null,
-        ?PublicUrlBuilder $urlBuilder = null
+        ?PublicUrlBuilder $urlBuilder = null,
+        private readonly ?AdminNotificationServiceInterface $notificationService = null,
+        ?FulfillmentAlertEmailRenderer $alertRenderer = null,
+        private readonly ?DateTimeImmutable $now = null
     ) {
         $this->accessDispatchRenderer = $accessDispatchRenderer ?? new AccessDispatchEmailRenderer($this->publicSiteUrl);
         $this->credentialsProvider = $credentialsProvider ?? new ConfigPropertyCredentialsProvider();
         $this->urlBuilder = $urlBuilder ?? new PublicUrlBuilder($this->publicSiteUrl);
         $this->clearanceSync = $clearanceSync;
+        $this->alertRenderer = $alertRenderer ?? new FulfillmentAlertEmailRenderer();
     }
 
     /**
@@ -79,12 +89,49 @@ final class GuestLifecycleFulfillmentService implements GuestLifecycleFulfillmen
         $emailSender = $options['email_sender'] ?? new PhpMailSender();
         /** @var AccessDispatchEmailRendererInterface $accessDispatchRenderer */
         $accessDispatchRenderer = $options['access_dispatch_renderer'] ?? new AccessDispatchEmailRenderer($resolvedPublicSiteUrl);
+
+        $notificationsNow = isset($options['notifications_now']) && $options['notifications_now'] instanceof DateTimeImmutable
+            ? $options['notifications_now']
+            : (isset($options['notificationsNow']) && $options['notificationsNow'] instanceof DateTimeImmutable
+                ? $options['notificationsNow']
+                : null);
+
+        $notificationService = null;
+        if (array_key_exists('admin_notification_service', $options)) {
+            $notificationService = $options['admin_notification_service'] instanceof AdminNotificationServiceInterface
+                ? $options['admin_notification_service']
+                : null;
+        } elseif (array_key_exists('adminNotificationService', $options)) {
+            $notificationService = $options['adminNotificationService'] instanceof AdminNotificationServiceInterface
+                ? $options['adminNotificationService']
+                : null;
+        } else {
+            $notificationService = AdminNotificationDispatcher::createDefault(
+                pdo: $pdo,
+                emailSender: $emailSender,
+                fallbackEmail: $resolvedHost,
+                now: $notificationsNow
+            );
+        }
+
+        $clearanceTransport = null;
+        if (isset($options['condominium_clearance_transport']) && $options['condominium_clearance_transport'] instanceof HttpTransportInterface) {
+            $clearanceTransport = $options['condominium_clearance_transport'];
+        } elseif (isset($options['clearance_transport']) && $options['clearance_transport'] instanceof HttpTransportInterface) {
+            $clearanceTransport = $options['clearance_transport'];
+        }
+
         /** @var ?CondominiumClearanceSyncInterface $clearanceSync */
         $clearanceSync = array_key_exists('clearance_sync', $options)
             ? $options['clearance_sync']
             : (array_key_exists('condominium_clearance_sync', $options)
                 ? $options['condominium_clearance_sync']
-                : HuespedManagerClearanceSync::createDefault($pdo));
+                : HuespedManagerClearanceSync::createDefault(
+                    pdo: $pdo,
+                    transport: $clearanceTransport,
+                    notificationService: $notificationService,
+                    now: $notificationsNow
+                ));
         /** @var PropertyCredentialsProviderInterface $credentialsProvider */
         $credentialsProvider = $options['credentials_provider'] ?? new ConfigPropertyCredentialsProvider();
         /** @var PublicUrlBuilder $urlBuilder */
@@ -100,7 +147,9 @@ final class GuestLifecycleFulfillmentService implements GuestLifecycleFulfillmen
             accessDispatchRenderer: $accessDispatchRenderer,
             clearanceSync: $clearanceSync,
             credentialsProvider: $credentialsProvider,
-            urlBuilder: $urlBuilder
+            urlBuilder: $urlBuilder,
+            notificationService: $notificationService,
+            now: $notificationsNow
         );
     }
 
@@ -287,7 +336,23 @@ final class GuestLifecycleFulfillmentService implements GuestLifecycleFulfillmen
                 $submission,
                 $doorCode
             );
-            $hostReportSent = $this->emailSender->send($this->hostNotificationEmail, $subject, $html);
+            if ($this->notificationService !== null) {
+                $dispatchResult = $this->notificationService->dispatch(
+                    category: NotificationCategory::TRANSACTIONAL_HOST_NOTICES,
+                    eventType: 'guest_registry_submitted',
+                    dedupeKey: 'host_registry:' . $reservation->reservationUid,
+                    subject: $subject,
+                    htmlBody: $html,
+                    ledgerSubject: sprintf(
+                        'Guest Registry Report: Prop %s (%s)',
+                        $reservation->propertyId,
+                        $reservation->reservationUid
+                    )
+                );
+                $hostReportSent = $dispatchResult->sentCount > 0 || $dispatchResult->skippedDuplicateCount > 0;
+            } else {
+                $hostReportSent = $this->emailSender->send($this->hostNotificationEmail, $subject, $html);
+            }
         } catch (Throwable) {
             $hostReportSent = false;
         }
@@ -307,8 +372,9 @@ final class GuestLifecycleFulfillmentService implements GuestLifecycleFulfillmen
         // 9. Dispatch Access Credentials email to Primary Guest (ADR 0001, Ticket #131)
         $accessDispatchSent = false;
         if (trim($submission->primaryGuestEmail) !== '') {
+            $recipientEmail = trim($submission->primaryGuestEmail);
+            $accessDispatchError = null;
             try {
-                $recipientEmail = trim($submission->primaryGuestEmail);
                 $lang = $submission->lang !== '' ? $submission->lang : ($reservation->lang !== '' ? $reservation->lang : 'en');
                 $primaryOccupant = $submission->getPrimaryOccupant();
                 $primaryOccupantName = $primaryOccupant !== null ? $primaryOccupant->name : '';
@@ -331,9 +397,28 @@ final class GuestLifecycleFulfillmentService implements GuestLifecycleFulfillmen
                 );
 
                 $accessDispatchSent = $this->emailSender->send($recipientEmail, $dispatchSubject, $dispatchHtml);
+                if (!$accessDispatchSent) {
+                    $accessDispatchError = 'Email sender returned false';
+                }
             } catch (Throwable $e) {
                 error_log('Access Dispatch email transmission failed for reservation ' . $reservation->reservationUid . ': ' . $e->getMessage());
                 $accessDispatchSent = false;
+                $accessDispatchError = $e->getMessage() !== '' ? $e->getMessage() : $e::class;
+            }
+
+            if (!$accessDispatchSent) {
+                $errorDetail = $accessDispatchError ?? 'Access Dispatch email delivery failed.';
+                $this->recordAccessDispatchFailureAudit(
+                    reservationUid: $reservation->reservationUid,
+                    recipientEmail: $recipientEmail,
+                    errorDetail: $errorDetail,
+                    ipAddress: $submission->ipAddress ?? '127.0.0.1'
+                );
+                $this->dispatchAccessDispatchFailureAlert(
+                    reservation: $reservation,
+                    recipientEmail: $recipientEmail,
+                    failureReason: $errorDetail
+                );
             }
         }
 
@@ -766,5 +851,98 @@ final class GuestLifecycleFulfillmentService implements GuestLifecycleFulfillmen
     private function shouldEnrichReservationEmail(Reservation $reservation): bool
     {
         return $reservation->hasExternalOrPlaceholderEmail();
+    }
+
+    private function recordAccessDispatchFailureAudit(
+        string $reservationUid,
+        string $recipientEmail,
+        string $errorDetail,
+        string $ipAddress
+    ): void {
+        try {
+            $sanitizedError = preg_replace_callback(
+                '/[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/',
+                static fn (array $matches): string => (string) (PiiMasker::maskEmail($matches[0]) ?? '****'),
+                $errorDetail
+            ) ?? $errorDetail;
+
+            $stmtAudit = $this->pdo->prepare("
+                INSERT INTO `admin_audit_logs` (
+                    `action`, `entity_type`, `entity_id`,
+                    `payload_after`, `ip_address`, `created_at`
+                ) VALUES (
+                    'email_delivery_failed', 'reservation', :entity_id,
+                    :payload_after, :ip_address, CURRENT_TIMESTAMP
+                )
+            ");
+            $stmtAudit->execute([
+                ':entity_id' => $reservationUid,
+                ':payload_after' => json_encode([
+                    'recipient' => PiiMasker::maskEmail($recipientEmail),
+                    'error' => $sanitizedError,
+                    'trigger' => FulfillmentAlertEmailRenderer::STAGE_ACCESS_DISPATCH,
+                ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                ':ip_address' => $ipAddress,
+            ]);
+        } catch (Throwable) {
+            // Best-effort audit logging; never fail registry fulfillment
+        }
+    }
+
+    /**
+     * Dispatches a deduplicated immediate operational alert when guest Access Dispatch email fails (ADR 0017).
+     * Never throws and never recurses if alert delivery itself fails.
+     */
+    private function dispatchAccessDispatchFailureAlert(
+        Reservation $reservation,
+        string $recipientEmail,
+        string $failureReason
+    ): void {
+        if ($this->notificationService === null) {
+            return;
+        }
+
+        try {
+            $effectiveNow = ($this->now ?? new DateTimeImmutable('now', new DateTimeZone('America/Bogota')))
+                ->setTimezone(new DateTimeZone('America/Bogota'));
+            $stage = FulfillmentAlertEmailRenderer::STAGE_ACCESS_DISPATCH;
+            $dedupeKey = sprintf(
+                'email_fulfillment_failed:%s:%s:%s',
+                $reservation->reservationUid,
+                $stage,
+                $effectiveNow->format('Y-m-d')
+            );
+
+            $this->notificationService->dispatch(
+                category: NotificationCategory::IMMEDIATE_OPERATIONAL_ALERTS,
+                eventType: 'email_delivery_failed',
+                dedupeKey: $dedupeKey,
+                subject: $this->alertRenderer->renderEmailFailureSubject(
+                    propertyId: $reservation->propertyId,
+                    reservationUid: $reservation->reservationUid,
+                    stage: $stage
+                ),
+                htmlBody: $this->alertRenderer->renderEmailFailureHtml(
+                    reservation: $reservation,
+                    stage: $stage,
+                    eventType: 'email_delivery_failed',
+                    failureReason: $failureReason,
+                    occurredAt: $effectiveNow,
+                    recipientEmailOverride: $recipientEmail
+                ),
+                ledgerSubject: $this->alertRenderer->renderEmailFailureLedgerSubject(
+                    propertyId: $reservation->propertyId,
+                    reservationUid: $reservation->reservationUid,
+                    stage: $stage
+                ),
+                now: $effectiveNow
+            );
+        } catch (Throwable $e) {
+            error_log(sprintf(
+                '[GuestLifecycleFulfillmentService] Failed to dispatch Access Dispatch failure alert for %s: %s',
+                $reservation->reservationUid,
+                preg_replace('/[\r\n]+/', ' ', $e->getMessage()) ?? $e->getMessage()
+            ));
+        }
     }
 }

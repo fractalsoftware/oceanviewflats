@@ -99,19 +99,22 @@ final class HostRegistryEmailRendererTest extends TestCase
         // Stay information
         $this->assertStringContainsString('STAY INFORMATION', $text);
         $this->assertStringContainsString('Property:      OceanViewFlats 1606', $text);
+        $this->assertStringContainsString('Reservation:   res_abc_999', $text);
+        $this->assertStringContainsString('Admin Console: https://admin.oceanviewflats.com/reservations/res_abc_999', $text);
         $this->assertStringContainsString('Check-in:      2026-11-01', $text);
         $this->assertStringContainsString('Check-out:     2026-11-05', $text);
         $this->assertStringContainsString('Total Guests:  2', $text);
-        $this->assertStringContainsString('Primary Email: jane.doe@example.com', $text);
+        $this->assertStringContainsString('Primary Email: j****@example.com', $text);
+        $this->assertStringNotContainsString('jane.doe@example.com', $text);
 
         // Vehicle info
         $this->assertStringContainsString('VEHICLE INFORMATION (OPTIONAL)', $text);
         $this->assertStringContainsString('Plates:        XYZ-123', $text);
         $this->assertStringContainsString('Make & Model:  Toyota RAV4', $text);
 
-        // Registered guests: document numbers and phones must be masked (****5678, ****7766, ****4567, ****9876)
+        // Registered guests: document numbers, phones, and emails must be masked (ADR 0012)
         $this->assertStringContainsString('REGISTERED GUESTS DETAILS', $text);
-        $this->assertStringContainsString("Guest #1:\n  Name:     Jane Doe\n  Email:    jane.doe@example.com\n  Phone:    ****4567\n  ID/Doc:   Passport (****5678)\n  Age:      34", $text);
+        $this->assertStringContainsString("Guest #1:\n  Name:     Jane Doe\n  Email:    j****@example.com\n  Phone:    ****4567\n  ID/Doc:   Passport (****5678)\n  Age:      34", $text);
         $this->assertStringContainsString("Guest #2:\n  Name:     John Doe\n  Phone:    ****9876\n  ID/Doc:   Driver License (****7766)\n  Age:      36", $text);
         $this->assertStringNotContainsString('US12345678', $text);
         $this->assertStringNotContainsString('DL887766', $text);
@@ -159,15 +162,17 @@ final class HostRegistryEmailRendererTest extends TestCase
         $this->assertStringContainsString('Stay Information', $html);
         $this->assertStringContainsString('OceanViewFlats 1606', $html);
         $this->assertStringContainsString('Primary Email', $html);
-        $this->assertStringContainsString('jane.doe@example.com', $html);
+        $this->assertStringContainsString('j****@example.com', $html);
+        $this->assertStringNotContainsString('jane.doe@example.com', $html);
+        $this->assertStringContainsString('https://admin.oceanviewflats.com/reservations/res_abc_999', $html);
         $this->assertStringContainsString('Vehicle Information', $html);
         $this->assertStringContainsString('ABC-999', $html);
         $this->assertStringContainsString('Hyundai Tucson', $html);
 
-        // Occupants with masked document numbers and phone numbers
+        // Occupants with masked document numbers, phone numbers, and emails
         $this->assertStringContainsString('Registered Guests Details', $html);
         $this->assertStringContainsString('Jane Doe', $html);
-        $this->assertStringContainsString('<code>jane.doe@example.com</code>', $html);
+        $this->assertStringContainsString('<code>j****@example.com</code>', $html);
         $this->assertStringContainsString('Passport (****5678)', $html);
         $this->assertStringContainsString('Phone: <code>****4567</code>', $html);
         $this->assertStringContainsString('John Doe', $html);
@@ -249,14 +254,17 @@ final class HostRegistryEmailRendererTest extends TestCase
         $text = $this->renderer->renderPlainText($submission, '0123456#');
         $html = $this->renderer->renderHtml($submission, '0123456#');
 
-        // Plain text checks (short doc numbers <= 4 chars mask to ****)
-        $this->assertStringContainsString("Guest #1:\n  Name:     Primary Person\n  Email:    primary.person@example.com", $text);
+        // Plain text checks (short doc numbers <= 4 chars mask to ****; email masked per ADR 0012)
+        $this->assertStringContainsString("Guest #1:\n  Name:     Primary Person\n  Email:    p****@example.com", $text);
+        $this->assertStringNotContainsString('primary.person@example.com', $text);
         $this->assertStringContainsString("Guest #2:\n  Name:     Companion Person\n  ID/Doc:   Passport (****)", $text);
         $this->assertStringNotContainsString("Guest #2:\n  Name:     Companion Person\n  Email:", $text);
 
         // HTML checks
         $this->assertStringContainsString('Primary Email', $html);
-        $this->assertStringContainsString('<code>primary.person@example.com</code>', $html);
+        $this->assertStringContainsString('<code>p****@example.com</code>', $html);
+        $this->assertStringNotContainsString('primary.person@example.com', $html);
+        $this->assertStringContainsString('https://admin.oceanviewflats.com/reservations/res_companion_email_check', $html);
         $this->assertStringContainsString('Guest #2: <strong>Companion Person</strong>', $html);
         $this->assertSame(1, substr_count($html, 'Email: <code>'));
     }

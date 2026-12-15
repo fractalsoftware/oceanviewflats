@@ -131,10 +131,18 @@ final class CancellationEmailRendererTest extends TestCase
         $this->assertStringContainsString($staffReason, $html);
         $this->assertStringContainsString('OceanViewFlats 1606', $html);
         $this->assertStringContainsString('ovf_cancel_test_45', $html);
-        $this->assertStringContainsString('diego@example.co', $html);
+        // ADR 0012 PII masking & authenticated Admin Console deep link
+        $this->assertStringContainsString('d****@example.co', $html);
+        $this->assertStringContainsString('****4567', $html);
+        $this->assertStringNotContainsString('diego@example.co', $html);
+        $this->assertStringNotContainsString('+57 300 123 4567', $html);
+        $this->assertStringContainsString('https://admin.oceanviewflats.com/reservations/ovf_cancel_test_45', $html);
 
         $subject = $this->renderer->renderHostSubject($reservation);
         $this->assertSame('[ADMIN] Reservation Cancelled: Prop 1606 (Jane Smith) - [ES]', $subject);
+
+        $adjustmentSubject = $this->renderer->renderHostSubject($reservation, isSettlementAdjustment: true);
+        $this->assertSame('[ADMIN] Cancellation Settlement Adjusted: Prop 1606 (Jane Smith) - [ES]', $adjustmentSubject);
     }
 
     public function testDetectsLatamEmailDomainFallback(): void

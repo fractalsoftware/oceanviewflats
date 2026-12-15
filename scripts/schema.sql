@@ -6,14 +6,14 @@
 -- Execute this on your remote MySQL server to complete manual setup or upgrades.
 -- =============================================================================
 
--- 1. Create Database
+-- Create Database
 CREATE DATABASE IF NOT EXISTS `oceanviewflats_db` 
   CHARACTER SET utf8mb4 
   COLLATE utf8mb4_unicode_ci;
 
 USE `oceanviewflats_db`;
 
--- 2. Create Reservations Log Table
+-- 1. Create Reservations Log Table
 -- Declares InnoDB engine to support row-level locking on date ranges
 CREATE TABLE IF NOT EXISTS `reservations` (
   `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS `reservations` (
   INDEX `idx_channel_block_uid` (`channel_block_uid`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 3. Create Payment Idempotency Log Table
+-- 2. Create Payment Idempotency Log Table
 -- Double-charge prevention for API integrations
 CREATE TABLE IF NOT EXISTS `payment_idempotency` (
   `idempotency_key` VARCHAR(100) NOT NULL PRIMARY KEY,
@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS `payment_idempotency` (
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 4. Create Guest Registries Log Table (ADR 0001 Compliance)
+-- 3. Create Guest Registries Log Table (ADR 0001 Compliance)
 CREATE TABLE IF NOT EXISTS `guest_registries` (
   `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   `reservation_uid` VARCHAR(36) NOT NULL,
@@ -89,7 +89,7 @@ CREATE TABLE IF NOT EXISTS `guest_registries` (
   INDEX `idx_reg_property_dates` (`property_id`, `check_in`, `check_out`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 5. Create Admin Users Table (ADR 0005 Compliance)
+-- 4. Create Admin Users Table (ADR 0005 Compliance)
 CREATE TABLE IF NOT EXISTS `admin_users` (
   `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   `email` VARCHAR(120) NOT NULL UNIQUE,
@@ -105,7 +105,7 @@ CREATE TABLE IF NOT EXISTS `admin_users` (
   INDEX `idx_admin_active` (`is_active`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 6. Create Admin Audit Logs Table (ADR 0005 Compliance)
+-- 5. Create Admin Audit Logs Table (ADR 0005 Compliance)
 CREATE TABLE IF NOT EXISTS `admin_audit_logs` (
   `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   `admin_user_id` INT UNSIGNED DEFAULT NULL,
@@ -124,7 +124,7 @@ CREATE TABLE IF NOT EXISTS `admin_audit_logs` (
   CONSTRAINT `fk_audit_admin_user` FOREIGN KEY (`admin_user_id`) REFERENCES `admin_users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 7. Create Calendar Blocks Table (Maintenance & Unavailability Holds)
+-- 6. Create Calendar Blocks Table (Maintenance & Unavailability Holds)
 CREATE TABLE IF NOT EXISTS `calendar_blocks` (
   `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   `property_id` VARCHAR(10) NOT NULL,
@@ -139,7 +139,7 @@ CREATE TABLE IF NOT EXISTS `calendar_blocks` (
   CONSTRAINT `fk_cb_created_by` FOREIGN KEY (`created_by`) REFERENCES `admin_users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 8. Create Property Rates Table (Database-Backed Pricing Engine)
+-- 7. Create Property Rates Table (Database-Backed Pricing Engine)
 CREATE TABLE IF NOT EXISTS `property_rates` (
   `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   `property_id` VARCHAR(10) NOT NULL,
@@ -158,7 +158,7 @@ CREATE TABLE IF NOT EXISTS `property_rates` (
   CONSTRAINT `fk_pr_created_by` FOREIGN KEY (`created_by`) REFERENCES `admin_users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 9. Create Reservation Refunds Table (Mercado Pago Gateway Reconciliation)
+-- 8. Create Reservation Refunds Table (Mercado Pago Gateway Reconciliation)
 CREATE TABLE IF NOT EXISTS `reservation_refunds` (
   `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   `reservation_uid` VARCHAR(36) NOT NULL,
@@ -176,7 +176,7 @@ CREATE TABLE IF NOT EXISTS `reservation_refunds` (
   CONSTRAINT `fk_ref_admin_user` FOREIGN KEY (`admin_user_id`) REFERENCES `admin_users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 10. Create Condominium Clearances Table (ADR 0008 Compliance)
+-- 9. Create Condominium Clearances Table (ADR 0008 Compliance)
 CREATE TABLE IF NOT EXISTS `condominium_clearances` (
   `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   `reservation_uid` VARCHAR(36) NOT NULL UNIQUE,
@@ -195,7 +195,7 @@ CREATE TABLE IF NOT EXISTS `condominium_clearances` (
   INDEX `idx_cc_property_id` (`property_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 11. Create Operational Alert Dismissals Table
+-- 10. Create Operational Alert Dismissals Table
 CREATE TABLE IF NOT EXISTS `operational_alert_dismissals` (
   `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   `alert_id` VARCHAR(160) NOT NULL UNIQUE,
@@ -209,7 +209,7 @@ CREATE TABLE IF NOT EXISTS `operational_alert_dismissals` (
   INDEX `idx_property_id` (`property_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 12. Create Operational Expenses Table (Admin Console Financial Report & Expense Ledger)
+-- 11. Create Operational Expenses Table (Admin Console Financial Report & Expense Ledger)
 CREATE TABLE IF NOT EXISTS `operational_expenses` (
   `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   `expense_uid` VARCHAR(36) NOT NULL UNIQUE,
@@ -233,7 +233,7 @@ CREATE TABLE IF NOT EXISTS `operational_expenses` (
   CONSTRAINT `fk_oe_created_by` FOREIGN KEY (`created_by`) REFERENCES `admin_users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 13. Create Parafiscal Settlements Table (ADR 0013 FONTUR Compliance)
+-- 12. Create Parafiscal Settlements Table (ADR 0013 FONTUR Compliance)
 CREATE TABLE IF NOT EXISTS `parafiscal_settlements` (
   `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   `settlement_uid` VARCHAR(36) NOT NULL UNIQUE,
@@ -262,6 +262,42 @@ CREATE TABLE IF NOT EXISTS `parafiscal_settlements` (
   INDEX `idx_pfs_settled_by` (`settled_by`),
   CONSTRAINT `fk_pfs_expense` FOREIGN KEY (`operational_expense_id`) REFERENCES `operational_expenses` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_pfs_settled_by` FOREIGN KEY (`settled_by`) REFERENCES `admin_users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 13. Create Admin Notification Preferences Table (ADR 0017 Compliance)
+CREATE TABLE IF NOT EXISTS `admin_notification_preferences` (
+  `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  `admin_user_id` INT UNSIGNED NOT NULL,
+  `category` VARCHAR(64) NOT NULL,
+  `is_enabled` TINYINT(1) NOT NULL DEFAULT 1,
+  `updated_by` INT UNSIGNED DEFAULT NULL,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY `uniq_anp_user_category` (`admin_user_id`, `category`),
+  INDEX `idx_anp_category` (`category`),
+  INDEX `idx_anp_updated_by` (`updated_by`),
+  CONSTRAINT `fk_anp_admin_user` FOREIGN KEY (`admin_user_id`) REFERENCES `admin_users` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_anp_updated_by` FOREIGN KEY (`updated_by`) REFERENCES `admin_users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 14. Create Admin Notification Deliveries Table (ADR 0017 PII-Free Delivery Ledger)
+CREATE TABLE IF NOT EXISTS `admin_notification_deliveries` (
+  `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  `dedupe_key` VARCHAR(191) NOT NULL,
+  `recipient_scope` VARCHAR(64) NOT NULL,
+  `category` VARCHAR(64) NOT NULL,
+  `event_type` VARCHAR(64) NOT NULL,
+  `recipient_user_id` INT UNSIGNED DEFAULT NULL,
+  `recipient_email_masked` VARCHAR(120) NOT NULL,
+  `subject` VARCHAR(255) NOT NULL,
+  `status` VARCHAR(16) NOT NULL DEFAULT 'sent',
+  `error_message` TEXT DEFAULT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY `uniq_and_dedupe_recipient` (`dedupe_key`, `recipient_scope`),
+  INDEX `idx_and_category_created` (`category`, `created_at`),
+  INDEX `idx_and_event_created` (`event_type`, `created_at`),
+  INDEX `idx_and_recipient_user` (`recipient_user_id`),
+  INDEX `idx_and_status_created` (`status`, `created_at`),
+  CONSTRAINT `fk_and_recipient_user` FOREIGN KEY (`recipient_user_id`) REFERENCES `admin_users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================================

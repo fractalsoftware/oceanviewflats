@@ -7,6 +7,8 @@ namespace OceanViewFlats\Domain\Reservation;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
+use OceanViewFlats\Domain\Notifications\AdminNotificationServiceInterface;
+use OceanViewFlats\Domain\Notifications\ChannelSyncAlertEvaluator;
 use OceanViewFlats\Domain\Support\PathResolver;
 
 /**
@@ -22,18 +24,28 @@ final class InboundChannelSyncService implements InboundChannelSyncServiceInterf
     public const STATUS_FILENAME = 'channel_sync_status.json';
 
     private readonly HttpTransportInterface $httpTransport;
+    private readonly ?ChannelSyncAlertEvaluator $alertEvaluator;
+
+    /** @var (callable(): DateTimeImmutable)|null */
+    private $clock;
 
     /**
      * @param array<string|int, string> $feedUrls Map of property ID => iCalendar feed URL
      * @param string $cacheDir Directory where avail_{property}.json and channel_sync_status.json are stored
      * @param HttpTransportInterface|callable|null $httpTransport Optional HTTP transport or callable
      * @param int $cooldownSeconds Minimum seconds between upstream requests per feed (default 60)
+     * @param ?AdminNotificationServiceInterface $notificationService Optional Admin Notification port (keeps service PDO-free when unwired)
+     * @param (callable(): DateTimeImmutable)|DateTimeImmutable|null $clock Optional deterministic clock for timestamps & cooldowns
+     * @param ?ChannelSyncAlertEvaluator $alertEvaluator Optional explicit alert evaluator override
      */
     public function __construct(
         private readonly array $feedUrls,
         private readonly string $cacheDir,
         HttpTransportInterface|callable|null $httpTransport = null,
         private readonly int $cooldownSeconds = self::DEFAULT_COOLDOWN_SECONDS,
+        ?AdminNotificationServiceInterface $notificationService = null,
+        DateTimeImmutable|callable|null $clock = null,
+        ?ChannelSyncAlertEvaluator $alertEvaluator = null,
     ) {
         if (!is_dir($this->cacheDir)) {
             @mkdir($this->cacheDir, 0755, true);
@@ -65,6 +77,22 @@ final class InboundChannelSyncService implements InboundChannelSyncServiceInterf
         } else {
             $this->httpTransport = new CurlHttpTransport();
         }
+
+        if ($alertEvaluator !== null) {
+            $this->alertEvaluator = $alertEvaluator;
+        } elseif ($notificationService !== null) {
+            $this->alertEvaluator = new ChannelSyncAlertEvaluator($notificationService);
+        } else {
+            $this->alertEvaluator = null;
+        }
+
+        if ($clock instanceof DateTimeImmutable) {
+            $this->clock = static fn (): DateTimeImmutable => $clock;
+        } elseif (is_callable($clock)) {
+            $this->clock = $clock;
+        } else {
+            $this->clock = null;
+        }
     }
 
     /**
@@ -74,12 +102,18 @@ final class InboundChannelSyncService implements InboundChannelSyncServiceInterf
      * @param array<string|int, string>|null $feedUrls
      * @param HttpTransportInterface|callable|null $httpTransport
      * @param int $cooldownSeconds
+     * @param ?AdminNotificationServiceInterface $notificationService
+     * @param (callable(): DateTimeImmutable)|DateTimeImmutable|null $clock
+     * @param ?ChannelSyncAlertEvaluator $alertEvaluator
      */
     public static function createDefault(
         ?string $cacheDir = null,
         ?array $feedUrls = null,
         HttpTransportInterface|callable|null $httpTransport = null,
         int $cooldownSeconds = self::DEFAULT_COOLDOWN_SECONDS,
+        ?AdminNotificationServiceInterface $notificationService = null,
+        DateTimeImmutable|callable|null $clock = null,
+        ?ChannelSyncAlertEvaluator $alertEvaluator = null,
     ): self {
         $resolvedCacheDir = $cacheDir ?? PathResolver::resolveDirectory('cache');
 
@@ -96,7 +130,42 @@ final class InboundChannelSyncService implements InboundChannelSyncServiceInterf
             }
         }
 
-        return new self($feedUrls, $resolvedCacheDir, $httpTransport, $cooldownSeconds);
+        return new self(
+            feedUrls: $feedUrls,
+            cacheDir: $resolvedCacheDir,
+            httpTransport: $httpTransport,
+            cooldownSeconds: $cooldownSeconds,
+            notificationService: $notificationService,
+            clock: $clock,
+            alertEvaluator: $alertEvaluator,
+        );
+    }
+
+    public function hasAlertEvaluator(): bool
+    {
+        return $this->alertEvaluator !== null;
+    }
+
+    /**
+     * Returns a copy of this service wired with an Admin Notification alert hook
+     * while preserving feed URLs, cache directory, HTTP transport, and cooldown settings.
+     *
+     * @param (callable(): DateTimeImmutable)|DateTimeImmutable|null $clock
+     */
+    public function withAlertHook(
+        AdminNotificationServiceInterface $notificationService,
+        DateTimeImmutable|callable|null $clock = null,
+        ?ChannelSyncAlertEvaluator $alertEvaluator = null,
+    ): self {
+        return new self(
+            feedUrls: $this->feedUrls,
+            cacheDir: $this->cacheDir,
+            httpTransport: $this->httpTransport,
+            cooldownSeconds: $this->cooldownSeconds,
+            notificationService: $notificationService,
+            clock: $clock ?? $this->clock,
+            alertEvaluator: $alertEvaluator,
+        );
     }
 
     /**
@@ -111,11 +180,13 @@ final class InboundChannelSyncService implements InboundChannelSyncServiceInterf
         $feedUrl = $this->feedUrls[$propertyId];
         $sanitizedFeedUrl = self::sanitizeFeedUrlForStorage($feedUrl);
         $existingStatus = $this->getStatus($propertyId);
+        $nowUtc = $this->resolveNow();
+        $nowTimestamp = $nowUtc->getTimestamp();
 
         // Check 60-second cooldown window unless force override is requested
         if (!$force && $existingStatus !== null) {
             $lastAttempted = strtotime($existingStatus->getLastAttemptedAt());
-            $elapsed = time() - $lastAttempted;
+            $elapsed = $nowTimestamp - $lastAttempted;
             if ($lastAttempted > 0 && $elapsed >= 0 && $elapsed < $this->cooldownSeconds) {
                 $cachedNights = $this->getCachedNights($propertyId) ?? [];
                 return new ChannelSyncResult(
@@ -128,7 +199,9 @@ final class InboundChannelSyncService implements InboundChannelSyncServiceInterf
             }
         }
 
-        $attemptTime = (new DateTimeImmutable('now', new DateTimeZone('UTC')))->format(DateTimeImmutable::ATOM);
+        $attemptTime = $nowUtc->format(DateTimeImmutable::ATOM);
+        $previousFailures = $existingStatus?->getConsecutiveFailures() ?? 0;
+        $previousAlertState = $existingStatus?->getAlertState() ?? ChannelSyncStatus::ALERT_STATE_HEALTHY;
 
         // Execute upstream HTTP fetch
         $response = $this->httpTransport->get($feedUrl, ['timeout' => 10]);
@@ -147,7 +220,7 @@ final class InboundChannelSyncService implements InboundChannelSyncServiceInterf
             $availFile = $this->getAvailFilePath($propertyId);
             $this->atomicWrite($availFile, json_encode($blockedNights, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
 
-            // Record healthy status
+            // Record healthy status (resets consecutive_failures; preserves alert_state until notification hook confirms recovery)
             $newStatus = new ChannelSyncStatus(
                 propertyId: $propertyId,
                 status: ChannelSyncStatus::STATUS_HEALTHY,
@@ -158,7 +231,14 @@ final class InboundChannelSyncService implements InboundChannelSyncServiceInterf
                 errorMessage: null,
                 initiatedBy: $initiatedBy,
                 feedUrl: $sanitizedFeedUrl,
+                consecutiveFailures: 0,
+                alertState: $previousAlertState,
             );
+            if ($this->alertEvaluator !== null) {
+                $newStatus = $newStatus->withAlertState(
+                    $this->alertEvaluator->evaluateAndNotify($newStatus, $previousAlertState, $nowUtc)
+                );
+            }
             $this->saveStatus($newStatus);
 
             return new ChannelSyncResult(
@@ -172,6 +252,7 @@ final class InboundChannelSyncService implements InboundChannelSyncServiceInterf
 
         // Upstream failure or invalid response: evaluate error diagnostics
         $diagnosticError = $this->buildDiagnosticErrorMessage($statusCode, $transportError, $body);
+        $nextFailures = $previousFailures + 1;
 
         // Graceful degradation: inspect existing cached blocks
         $existingNights = $this->getCachedNights($propertyId);
@@ -188,7 +269,14 @@ final class InboundChannelSyncService implements InboundChannelSyncServiceInterf
                 errorMessage: $diagnosticError,
                 initiatedBy: $initiatedBy,
                 feedUrl: $sanitizedFeedUrl,
+                consecutiveFailures: $nextFailures,
+                alertState: $previousAlertState,
             );
+            if ($this->alertEvaluator !== null) {
+                $degradedStatus = $degradedStatus->withAlertState(
+                    $this->alertEvaluator->evaluateAndNotify($degradedStatus, $previousAlertState, $nowUtc)
+                );
+            }
             $this->saveStatus($degradedStatus);
 
             return new ChannelSyncResult(
@@ -211,7 +299,14 @@ final class InboundChannelSyncService implements InboundChannelSyncServiceInterf
             errorMessage: $diagnosticError,
             initiatedBy: $initiatedBy,
             feedUrl: $sanitizedFeedUrl,
+            consecutiveFailures: $nextFailures,
+            alertState: $previousAlertState,
         );
+        if ($this->alertEvaluator !== null) {
+            $errorStatus = $errorStatus->withAlertState(
+                $this->alertEvaluator->evaluateAndNotify($errorStatus, $previousAlertState, $nowUtc)
+            );
+        }
         $this->saveStatus($errorStatus);
 
         return new ChannelSyncResult(
@@ -335,11 +430,13 @@ final class InboundChannelSyncService implements InboundChannelSyncServiceInterf
             return true;
         }
 
+        $nowTimestamp = $this->resolveNow()->getTimestamp();
+
         $status = $this->getStatus($propertyId);
         if ($status !== null && $status->getLastSyncedAt() !== null) {
             $syncedAt = strtotime($status->getLastSyncedAt());
             if ($syncedAt > 0) {
-                return (time() - $syncedAt) >= $maxAgeSeconds;
+                return ($nowTimestamp - $syncedAt) >= $maxAgeSeconds;
             }
         }
 
@@ -348,7 +445,7 @@ final class InboundChannelSyncService implements InboundChannelSyncServiceInterf
             return true;
         }
 
-        return (time() - $mtime) >= $maxAgeSeconds;
+        return ($nowTimestamp - $mtime) >= $maxAgeSeconds;
     }
 
     /**
@@ -397,6 +494,15 @@ final class InboundChannelSyncService implements InboundChannelSyncServiceInterf
     public function getCacheDir(): string
     {
         return $this->cacheDir;
+    }
+
+    private function resolveNow(): DateTimeImmutable
+    {
+        if ($this->clock !== null) {
+            return ($this->clock)()->setTimezone(new DateTimeZone('UTC'));
+        }
+
+        return new DateTimeImmutable('now', new DateTimeZone('UTC'));
     }
 
     private function getAvailFilePath(string $propertyId): string

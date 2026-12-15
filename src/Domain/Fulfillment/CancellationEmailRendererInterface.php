@@ -32,5 +32,5 @@ interface CancellationEmailRendererInterface
     /**
      * Renders the host notification subject line.
      */
-    public function renderHostSubject(Reservation $reservation): string;
+    public function renderHostSubject(Reservation $reservation, bool $isSettlementAdjustment = false): string;
 }
