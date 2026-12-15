@@ -102,7 +102,7 @@ final class OccupantDetails
             }
         }
 
-        if (strlen($trimmedName) < 2 || strlen($trimmedName) > 100) {
+        if (mb_strlen($trimmedName, 'UTF-8') < 2 || mb_strlen($trimmedName, 'UTF-8') > 100) {
             throw new InvalidArgumentException('Occupant name must be between 2 and 100 characters.');
         }
 
@@ -115,14 +115,14 @@ final class OccupantDetails
         }
 
         $trimmedDoc = trim($docNum);
-        if (strlen($trimmedDoc) < 2 || strlen($docNum) > 50) {
+        if (mb_strlen($trimmedDoc, 'UTF-8') < 2 || mb_strlen($trimmedDoc, 'UTF-8') > 50) {
             throw new InvalidArgumentException('Occupant document number must be between 2 and 50 characters.');
         }
 
         $cleanEmail = null;
         if ($email !== null) {
             $trimmedEmail = trim($email);
-            if ($trimmedEmail === '' || !filter_var($trimmedEmail, FILTER_VALIDATE_EMAIL) || strlen($email) > 100) {
+            if ($trimmedEmail === '' || !filter_var($trimmedEmail, FILTER_VALIDATE_EMAIL) || mb_strlen($trimmedEmail, 'UTF-8') > 100) {
                 throw new InvalidArgumentException('Occupant email must be a valid email address up to 100 characters.');
             }
             $cleanEmail = $trimmedEmail;
@@ -132,7 +132,7 @@ final class OccupantDetails
         if ($phone !== null) {
             $trimmedPhone = trim($phone);
             if ($trimmedPhone !== '') {
-                if (strlen($trimmedPhone) < 6 || strlen($trimmedPhone) > 30) {
+                if (mb_strlen($trimmedPhone, 'UTF-8') < 6 || mb_strlen($trimmedPhone, 'UTF-8') > 30) {
                     throw new InvalidArgumentException('Occupant phone must be between 6 and 30 characters.');
                 }
                 $cleanPhone = $trimmedPhone;

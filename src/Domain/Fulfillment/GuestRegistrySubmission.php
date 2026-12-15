@@ -37,7 +37,7 @@ final class GuestRegistrySubmission
         public readonly ?\DateTimeImmutable $privacyConsentAt = null
     ) {
         $trimmedEmail = trim($this->primaryGuestEmail);
-        if ($trimmedEmail === '' || !filter_var($trimmedEmail, FILTER_VALIDATE_EMAIL) || strlen($this->primaryGuestEmail) > 100) {
+        if ($trimmedEmail === '' || !filter_var($trimmedEmail, FILTER_VALIDATE_EMAIL) || mb_strlen($trimmedEmail, 'UTF-8') > 100) {
             throw new InvalidArgumentException('Primary guest email must be a valid email address up to 100 characters.');
         }
 

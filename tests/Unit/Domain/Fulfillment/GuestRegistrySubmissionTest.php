@@ -498,4 +498,33 @@ final class GuestRegistrySubmissionTest extends TestCase
         $this->assertTrue($minorSub->minorGuardianConsent);
         $this->assertSame('2026-10', $minorSub->privacyPolicyVersion);
     }
+
+    public function testOccupantDetailsCountsMultibyteUtf8CharactersForLengthBounds(): void
+    {
+        // 80 accented characters = 160 UTF-8 bytes, but <= 100 characters (must succeed)
+        $accentedName = str_repeat('é', 80);
+        $accentedOccupant = new OccupantDetails(1, $accentedName, 30, 'Passport', 'PA123456');
+        $this->assertSame($accentedName, $accentedOccupant->name);
+
+        // 40 Japanese characters = 120 UTF-8 bytes, but <= 100 characters (must succeed)
+        $japaneseName = str_repeat('山', 40);
+        $japaneseOccupant = new OccupantDetails(1, $japaneseName, 30, 'Passport', str_repeat('番', 30));
+        $this->assertSame($japaneseName, $japaneseOccupant->name);
+
+        // 1 Japanese character = 3 UTF-8 bytes, but < 2 characters (must fail)
+        try {
+            new OccupantDetails(1, '山', 30, 'Passport', 'PA123456');
+            $this->fail('Expected single-character multibyte name to be rejected.');
+        } catch (InvalidArgumentException $e) {
+            $this->assertStringContainsString('between 2 and 100 characters', $e->getMessage());
+        }
+
+        // 1 Japanese character document number = 3 UTF-8 bytes, but < 2 characters (must fail)
+        try {
+            new OccupantDetails(1, '山田 太郎', 30, 'Passport', '番');
+            $this->fail('Expected single-character multibyte document number to be rejected.');
+        } catch (InvalidArgumentException $e) {
+            $this->assertStringContainsString('between 2 and 50 characters', $e->getMessage());
+        }
+    }
 }
