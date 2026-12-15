@@ -733,6 +733,22 @@
 			);
 		}
 
+		function getUserMenuItems() {
+			if (!userMenu || typeof userMenu.querySelectorAll !== "function") {
+				return [];
+			}
+			return Array.from(userMenu.querySelectorAll('[role="menuitem"]')).filter(
+				(item) =>
+					!item.disabled && item.getAttribute("aria-disabled") !== "true",
+			);
+		}
+
+		function focusUserMenuItem(item) {
+			if (item && typeof item.focus === "function") {
+				item.focus();
+			}
+		}
+
 		function isNodeInsideUserMenu(node) {
 			if (!node) return false;
 			if (userMenuWrapper && typeof userMenuWrapper.contains === "function") {
@@ -794,16 +810,57 @@
 			});
 
 			userMenuBtn.addEventListener("keydown", (evt) => {
-				if (evt.key === "ArrowDown") {
-					evt.preventDefault();
-					if (!isUserMenuOpen()) {
-						setUserMenuOpen(true);
-					}
-					const firstItem = userMenu.querySelector?.('[role="menuitem"]');
-					if (firstItem && typeof firstItem.focus === "function") {
-						firstItem.focus();
-					}
+				if (evt.key !== "ArrowDown" && evt.key !== "ArrowUp") return;
+				evt.preventDefault();
+				if (!isUserMenuOpen()) {
+					setUserMenuOpen(true);
 				}
+				const items = getUserMenuItems();
+				if (items.length === 0) return;
+				const targetItem =
+					evt.key === "ArrowUp" ? items[items.length - 1] : items[0];
+				focusUserMenuItem(targetItem);
+			});
+
+			userMenu.addEventListener("keydown", (evt) => {
+				if (!isUserMenuOpen()) return;
+				if (
+					evt.key !== "ArrowDown" &&
+					evt.key !== "ArrowUp" &&
+					evt.key !== "Home" &&
+					evt.key !== "End"
+				) {
+					return;
+				}
+				const items = getUserMenuItems();
+				if (items.length === 0) return;
+
+				evt.preventDefault();
+
+				if (evt.key === "Home") {
+					focusUserMenuItem(items[0]);
+					return;
+				}
+				if (evt.key === "End") {
+					focusUserMenuItem(items[items.length - 1]);
+					return;
+				}
+
+				const activeItem =
+					document.activeElement?.closest?.('[role="menuitem"]') ??
+					evt.target?.closest?.('[role="menuitem"]') ??
+					null;
+				const currentIndex = activeItem ? items.indexOf(activeItem) : -1;
+				if (currentIndex === -1) {
+					focusUserMenuItem(
+						evt.key === "ArrowUp" ? items[items.length - 1] : items[0],
+					);
+					return;
+				}
+
+				const step = evt.key === "ArrowDown" ? 1 : -1;
+				const nextIndex = (currentIndex + step + items.length) % items.length;
+				focusUserMenuItem(items[nextIndex]);
 			});
 
 			if (userMenuWrapper) {
