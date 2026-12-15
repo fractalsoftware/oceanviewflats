@@ -12,6 +12,7 @@ use OceanViewFlats\Admin\AdminApp;
 use OceanViewFlats\Admin\Http\Request;
 use OceanViewFlats\Admin\Tests\Support\AdminDatabaseTestHelper;
 use OceanViewFlats\Domain\Finance\FinanceLedgerEngineInterface;
+use OceanViewFlats\Domain\Notifications\AdminNotificationPreferenceRepositoryInterface;
 use OceanViewFlats\Domain\Reservation\Dashboard\DashboardHubViewData;
 use OceanViewFlats\Domain\Reservation\Dashboard\DashboardQueryServiceInterface;
 use OceanViewFlats\Domain\Reservation\Dashboard\DayDetailViewData;
@@ -21,10 +22,12 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
 /**
- * Full-kernel HTTP integration tests for Tickets #395 and #396:
+ * Full-kernel HTTP integration tests for Tickets #395, #396, and #426:
  * - Responsive desktop navigation breakpoint (`lg`) and non-wrapping safeguards
- * - Single shared navigation definition across desktop and mobile menus
+ * - Single shared primary navigation definition across desktop and mobile menus (excluding `/notifications`)
  * - Role-gated privileged links (`Financial Report`, `Audit Logs`) and desktop vertical divider
+ * - Relocated `Notifications` (`/notifications`) account menu item inside desktop Admin User dropdown and
+ *   vertically stacked mobile drawer account section with active-route orientation across 200/403/500 responses
  * - Sub-route and alias active navigation styling + `aria-current="page"` across desktop and mobile
  * - Unified Admin User session email resolution across every controller, RBAC 403, and 500 handler
  * - Compact Admin User desktop dropdown, ARIA menu wiring, role-tinted pill badges, SSR initials slots,
@@ -168,7 +171,6 @@ final class AdminNavigationBarIntegrationTest extends TestCase
                 ['href' => '/reservations', 'label' => 'Reservations'],
                 ['href' => '/rates', 'label' => 'Rates'],
                 ['href' => '/calendar-blocks', 'label' => 'Calendar Blocks'],
-                ['href' => '/notifications', 'label' => 'Notifications'],
                 ['href' => '/financial-report', 'label' => 'Financial Report'],
                 ['href' => '/audit-logs', 'label' => 'Audit Logs'],
             ]
@@ -177,7 +179,6 @@ final class AdminNavigationBarIntegrationTest extends TestCase
                 ['href' => '/reservations', 'label' => 'Reservations'],
                 ['href' => '/rates', 'label' => 'Rates'],
                 ['href' => '/calendar-blocks', 'label' => 'Calendar Blocks'],
-                ['href' => '/notifications', 'label' => 'Notifications'],
             ];
 
         $desktopLinks = $this->extractNavLinks($xpath, '//header//nav[@aria-label="Primary navigation"]//a');
@@ -202,18 +203,18 @@ final class AdminNavigationBarIntegrationTest extends TestCase
             $this->assertInstanceOf(DOMElement::class, $dividerNode);
             $this->assertSame('true', $dividerNode->getAttribute('aria-hidden'));
 
-            // Verify divider sits directly between Notifications (5th) and Financial Report (6th)
+            // Verify divider sits directly between Calendar Blocks (4th) and Financial Report (5th)
             $navChildren = $xpath->query('//header//nav[@aria-label="Primary navigation"]/*');
             $this->assertNotFalse($navChildren);
-            $this->assertSame(8, $navChildren->length);
+            $this->assertSame(7, $navChildren->length);
 
-            $beforeDivider = $navChildren->item(4);
-            $dividerAtSlot = $navChildren->item(5);
-            $afterDivider = $navChildren->item(6);
+            $beforeDivider = $navChildren->item(3);
+            $dividerAtSlot = $navChildren->item(4);
+            $afterDivider = $navChildren->item(5);
             $this->assertInstanceOf(DOMElement::class, $beforeDivider);
             $this->assertInstanceOf(DOMElement::class, $dividerAtSlot);
             $this->assertInstanceOf(DOMElement::class, $afterDivider);
-            $this->assertSame('/notifications', $beforeDivider->getAttribute('href'));
+            $this->assertSame('/calendar-blocks', $beforeDivider->getAttribute('href'));
             $this->assertSame('true', $dividerAtSlot->getAttribute('data-nav-privileged-divider'));
             $this->assertSame('/financial-report', $afterDivider->getAttribute('href'));
         } else {
@@ -224,6 +225,19 @@ final class AdminNavigationBarIntegrationTest extends TestCase
         $mobileDividers = $xpath->query('//header//nav[@aria-label="Mobile navigation"]//*[@data-nav-privileged-divider="true"]');
         $this->assertNotFalse($mobileDividers);
         $this->assertSame(0, $mobileDividers->length);
+
+        // Notifications link is visible in both desktop dropdown and mobile account section for every role (including viewer & fail-closed)
+        $desktopNotifications = $this->requireSingleElement(
+            $xpath,
+            '//header//div[@id="admin-user-menu"]//a[@href="/notifications" and @role="menuitem"]'
+        );
+        $this->assertSame('Notifications', trim($desktopNotifications->textContent));
+
+        $mobileNotifications = $this->requireSingleElement(
+            $xpath,
+            '//header//div[@id="mobile-menu"]//div[@data-mobile-account-section="true"]//a[@href="/notifications"]'
+        );
+        $this->assertSame('Notifications', trim($mobileNotifications->textContent));
 
         // Verify canonical role-tinted pill badges in both desktop dropdown and mobile drawer (no retired parenthesized role)
         $header = $this->requireSingleElement($xpath, '//header');
@@ -293,31 +307,63 @@ final class AdminNavigationBarIntegrationTest extends TestCase
 
         $this->requireSingleElement($xpath, './/*[local-name()="svg" and @id="admin-user-menu-chevron"]', $trigger);
 
-        // 3. Desktop dropdown menu panel (immediate sibling of trigger)
+        // 3. Desktop dropdown menu panel (immediate sibling of trigger):
+        //    identity header -> <hr> -> Notifications link -> <hr> -> Sign Out form
         $menu = $this->requireSingleElement($xpath, '//header//div[@id="admin-user-menu-wrapper"]/div[@id="admin-user-menu"]');
         $this->assertSame('menu', $menu->getAttribute('role'));
         $this->assertSame('admin-user-menu-button', $menu->getAttribute('aria-labelledby'));
         $this->assertContains('hidden', $this->getClassList($menu));
 
-        $menuAvatar = $this->requireSingleElement($xpath, './/span[@data-admin-avatar-slot="desktop-menu"]', $menu);
+        $menuChildren = $xpath->query('./*', $menu);
+        $this->assertNotFalse($menuChildren);
+        $this->assertSame(5, $menuChildren->length, 'Desktop Admin User dropdown must contain identity header, <hr>, account links, <hr>, and logout form.');
+
+        $identitySection = $menuChildren->item(0);
+        $firstDivider = $menuChildren->item(1);
+        $accountLinksSection = $menuChildren->item(2);
+        $secondDivider = $menuChildren->item(3);
+        $logoutFormSection = $menuChildren->item(4);
+
+        $this->assertInstanceOf(DOMElement::class, $identitySection);
+        $this->assertInstanceOf(DOMElement::class, $firstDivider);
+        $this->assertInstanceOf(DOMElement::class, $accountLinksSection);
+        $this->assertInstanceOf(DOMElement::class, $secondDivider);
+        $this->assertInstanceOf(DOMElement::class, $logoutFormSection);
+
+        $this->assertSame('div', strtolower($identitySection->tagName));
+        $this->assertSame('hr', strtolower($firstDivider->tagName));
+        $this->assertSame('true', $firstDivider->getAttribute('aria-hidden'));
+        $this->assertSame('div', strtolower($accountLinksSection->tagName));
+        $this->assertSame('hr', strtolower($secondDivider->tagName));
+        $this->assertSame('true', $secondDivider->getAttribute('aria-hidden'));
+        $this->assertSame('form', strtolower($logoutFormSection->tagName));
+
+        $menuAvatar = $this->requireSingleElement($xpath, './/span[@data-admin-avatar-slot="desktop-menu"]', $identitySection);
         $this->assertSame('MH', trim($menuAvatar->textContent));
         $menuAvatarClasses = $this->getClassList($menuAvatar);
         $this->assertContains('h-10', $menuAvatarClasses);
         $this->assertContains('w-10', $menuAvatarClasses);
         $this->assertContains('rounded-full', $menuAvatarClasses);
 
-        $menuName = $this->requireSingleElement($xpath, './/*[@data-admin-user-name="true"]', $menu);
+        $menuName = $this->requireSingleElement($xpath, './/*[@data-admin-user-name="true"]', $identitySection);
         $this->assertSame('Manuel Enrique Herrera', trim($menuName->textContent));
 
-        $menuEmail = $this->requireSingleElement($xpath, './/*[@data-admin-user-email="true"]', $menu);
+        $menuEmail = $this->requireSingleElement($xpath, './/*[@data-admin-user-email="true"]', $identitySection);
         $this->assertSame('manuel@oceanviewflats.com', trim($menuEmail->textContent));
 
-        $menuBadge = $this->requireSingleElement($xpath, './/span[@data-admin-role-badge="true"]', $menu);
+        $menuBadge = $this->requireSingleElement($xpath, './/span[@data-admin-role-badge="true"]', $identitySection);
         $this->assertSame('superadmin', trim($menuBadge->textContent));
         $this->assertContains('bg-indigo-50', $this->getClassList($menuBadge));
 
-        $divider = $this->requireSingleElement($xpath, './/hr', $menu);
-        $this->assertSame('true', $divider->getAttribute('aria-hidden'));
+        $desktopNotificationsLink = $this->requireSingleElement($xpath, './/a[@href="/notifications" and @role="menuitem"]', $accountLinksSection);
+        $this->assertSame('Notifications', trim($desktopNotificationsLink->textContent));
+        $this->assertFalse($desktopNotificationsLink->hasAttribute('aria-current'));
+        $desktopBellIcon = $this->requireSingleElement($xpath, './/*[local-name()="svg"]', $desktopNotificationsLink);
+        $this->assertSame('true', $desktopBellIcon->getAttribute('aria-hidden'));
+        $desktopBellIconClasses = $this->getClassList($desktopBellIcon);
+        $this->assertContains('h-4', $desktopBellIconClasses);
+        $this->assertContains('w-4', $desktopBellIconClasses);
+        $this->assertContains('shrink-0', $desktopBellIconClasses);
 
         $desktopLogoutForm = $this->requireSingleElement($xpath, './/form[@method="POST" and @action="/logout"]', $menu);
         $desktopCsrfInput = $this->requireSingleElement($xpath, './/input[@type="hidden" and @name="csrf_token"]', $desktopLogoutForm);
@@ -325,33 +371,62 @@ final class AdminNavigationBarIntegrationTest extends TestCase
         $desktopLogoutBtn = $this->requireSingleElement($xpath, './/button[@type="submit" and @role="menuitem"]', $desktopLogoutForm);
         $this->assertSame('Sign Out', trim($desktopLogoutBtn->textContent));
 
-        // 4. Mobile drawer parity below lg
+        // 4. Mobile drawer parity below lg: vertically stacked account section with identity block on top,
+        //    followed by full-width Notifications (bell icon) and Sign Out (logout icon) rows
         $mobileDrawer = $this->requireSingleElement($xpath, '//header//div[@id="mobile-menu"]');
-        $mobileAvatar = $this->requireSingleElement($xpath, './/span[@data-admin-avatar-slot="mobile-drawer"]', $mobileDrawer);
+        $mobileAccountSection = $this->requireSingleElement($xpath, './div[@data-mobile-account-section="true"]', $mobileDrawer);
+        $mobileAccountClasses = $this->getClassList($mobileAccountSection);
+        $this->assertContains('space-y-3', $mobileAccountClasses);
+        $this->assertNotContains('justify-between', $mobileAccountClasses);
+
+        $mobileAccountChildren = $xpath->query('./*', $mobileAccountSection);
+        $this->assertNotFalse($mobileAccountChildren);
+        $this->assertSame(2, $mobileAccountChildren->length, 'Mobile account section must stack identity block above actions container.');
+        $mobileIdentityBlock = $mobileAccountChildren->item(0);
+        $mobileActionsBlock = $mobileAccountChildren->item(1);
+        $this->assertInstanceOf(DOMElement::class, $mobileIdentityBlock);
+        $this->assertInstanceOf(DOMElement::class, $mobileActionsBlock);
+
+        $mobileAvatar = $this->requireSingleElement($xpath, './/span[@data-admin-avatar-slot="mobile-drawer"]', $mobileIdentityBlock);
         $this->assertSame('MH', trim($mobileAvatar->textContent));
         $mobileAvatarClasses = $this->getClassList($mobileAvatar);
         $this->assertContains('h-8', $mobileAvatarClasses);
         $this->assertContains('w-8', $mobileAvatarClasses);
         $this->assertContains('rounded-full', $mobileAvatarClasses);
 
-        $mobilePresence = $this->requireSingleElement($xpath, './/span[@data-admin-presence-indicator="true"]', $mobileDrawer);
+        $mobilePresence = $this->requireSingleElement($xpath, './/span[@data-admin-presence-indicator="true"]', $mobileIdentityBlock);
         $this->assertContains('bg-emerald-500', $this->getClassList($mobilePresence));
 
-        $mobileName = $this->requireSingleElement($xpath, './/*[@data-admin-user-name="true"]', $mobileDrawer);
+        $mobileName = $this->requireSingleElement($xpath, './/*[@data-admin-user-name="true"]', $mobileIdentityBlock);
         $this->assertSame('Manuel Enrique Herrera', trim($mobileName->textContent));
 
-        $mobileEmail = $this->requireSingleElement($xpath, './/*[@data-admin-user-email="true"]', $mobileDrawer);
+        $mobileEmail = $this->requireSingleElement($xpath, './/*[@data-admin-user-email="true"]', $mobileIdentityBlock);
         $this->assertSame('manuel@oceanviewflats.com', trim($mobileEmail->textContent));
 
-        $mobileBadge = $this->requireSingleElement($xpath, './/span[@data-admin-role-badge="true"]', $mobileDrawer);
+        $mobileBadge = $this->requireSingleElement($xpath, './/span[@data-admin-role-badge="true"]', $mobileIdentityBlock);
         $this->assertSame('superadmin', trim($mobileBadge->textContent));
         $this->assertContains('bg-indigo-50', $this->getClassList($mobileBadge));
 
-        $mobileLogoutForm = $this->requireSingleElement($xpath, './/form[@method="POST" and @action="/logout"]', $mobileDrawer);
+        $mobileNotificationsLink = $this->requireSingleElement($xpath, './/a[@href="/notifications"]', $mobileActionsBlock);
+        $this->assertSame('Notifications', trim($mobileNotificationsLink->textContent));
+        $this->assertFalse($mobileNotificationsLink->hasAttribute('aria-current'));
+        $this->assertContains('w-full', $this->getClassList($mobileNotificationsLink));
+        $mobileBellIcon = $this->requireSingleElement($xpath, './/*[local-name()="svg"]', $mobileNotificationsLink);
+        $this->assertSame('true', $mobileBellIcon->getAttribute('aria-hidden'));
+        $this->assertContains('h-4', $this->getClassList($mobileBellIcon));
+        $this->assertContains('w-4', $this->getClassList($mobileBellIcon));
+
+        $mobileLogoutForm = $this->requireSingleElement($xpath, './/form[@method="POST" and @action="/logout"]', $mobileActionsBlock);
+        $this->assertContains('w-full', $this->getClassList($mobileLogoutForm));
         $mobileCsrfInput = $this->requireSingleElement($xpath, './/input[@type="hidden" and @name="csrf_token"]', $mobileLogoutForm);
         $this->assertSame('csrf_dropdown_parity_token', $mobileCsrfInput->getAttribute('value'));
         $mobileLogoutBtn = $this->requireSingleElement($xpath, './/button[@type="submit"]', $mobileLogoutForm);
         $this->assertSame('Sign Out', trim($mobileLogoutBtn->textContent));
+        $this->assertContains('w-full', $this->getClassList($mobileLogoutBtn));
+        $mobileLogoutIcon = $this->requireSingleElement($xpath, './/*[local-name()="svg"]', $mobileLogoutBtn);
+        $this->assertSame('true', $mobileLogoutIcon->getAttribute('aria-hidden'));
+        $this->assertContains('h-4', $this->getClassList($mobileLogoutIcon));
+        $this->assertContains('w-4', $this->getClassList($mobileLogoutIcon));
 
         // Exactly two logout forms exist in <header> (desktop dropdown + mobile drawer; no standalone desktop form)
         $allHeaderLogoutForms = $xpath->query('//header//form[@method="POST" and @action="/logout"]');
@@ -396,12 +471,15 @@ final class AdminNavigationBarIntegrationTest extends TestCase
             $this->assertSame(0, $emailNodes->length);
         }
 
-        // Privileged links and desktop divider hidden
+        // Privileged links and desktop divider hidden, while Notifications remains accessible in both account menus
         $this->assertStringNotContainsString('href="/financial-report"', $response->getBody());
         $this->assertStringNotContainsString('href="/audit-logs"', $response->getBody());
         $dividers = $xpath->query('//header//*[@data-nav-privileged-divider="true"]');
         $this->assertNotFalse($dividers);
         $this->assertSame(0, $dividers->length);
+
+        $this->requireSingleElement($xpath, '//header//div[@id="admin-user-menu"]//a[@href="/notifications" and @role="menuitem"]');
+        $this->requireSingleElement($xpath, '//header//div[@id="mobile-menu"]//div[@data-mobile-account-section="true"]//a[@href="/notifications"]');
     }
 
     public function testInitialsDerivationHandlesAccentedAndSingleWordDisplayNames(): void
@@ -533,13 +611,6 @@ final class AdminNavigationBarIntegrationTest extends TestCase
                 'expectedActiveHref' => '/calendar-blocks',
                 'expectedActiveLabel' => 'Calendar Blocks',
             ],
-            'Notifications Index (/notifications)' => [
-                'uri' => '/notifications',
-                'role' => 'manager',
-                'expectedStatus' => 200,
-                'expectedActiveHref' => '/notifications',
-                'expectedActiveLabel' => 'Notifications',
-            ],
             'Financial Report Index (/financial-report)' => [
                 'uri' => '/financial-report',
                 'role' => 'admin',
@@ -616,6 +687,114 @@ final class AdminNavigationBarIntegrationTest extends TestCase
         }
     }
 
+    public function testNotificationsRouteHighlightsAccountMenuLinksAndDesktopTriggerAcrossRoles(): void
+    {
+        $roleSessions = [
+            'superadmin' => $this->createSession('superadmin', 'super@oceanviewflats.com'),
+            'admin' => $this->createSession('admin', 'admin@oceanviewflats.com'),
+            'manager' => $this->createSession('manager', 'manager@oceanviewflats.com'),
+            'viewer' => $this->createSession('viewer', 'viewer@oceanviewflats.com'),
+            'incomplete fail-closed' => [
+                'admin_user_id' => 1,
+                'csrf_token' => 'csrf_notifications_incomplete',
+            ],
+        ];
+
+        foreach ($roleSessions as $label => $session) {
+            $response = $this->app->handle(new Request('GET', '/notifications'), $session);
+            $this->assertSame(200, $response->getStatusCode(), "Expected HTTP 200 on GET /notifications for {$label}.");
+            $this->assertNotificationsActiveRouteOrientation($response->getBody(), "/notifications ({$label})");
+        }
+    }
+
+    public function testNestedNotificationsSubRouteErrorResponsesPreserveAccountMenuActiveOrientation(): void
+    {
+        // 1. Nested `/notifications/test` RBAC 403 as non-privileged viewer
+        $viewerSession = $this->createSession('viewer', 'viewer@oceanviewflats.com');
+        $rbacResponse = $this->app->handle(
+            new Request('POST', '/notifications/test', [], ['csrf_token' => $viewerSession['csrf_token']]),
+            $viewerSession
+        );
+        $this->assertSame(403, $rbacResponse->getStatusCode());
+        $this->assertNotificationsActiveRouteOrientation($rbacResponse->getBody(), 'POST /notifications/test (403)');
+
+        // 2. Nested `/notifications/preferences` kernel 500 error as admin
+        $throwingPreferenceRepo = $this->createStub(AdminNotificationPreferenceRepositoryInterface::class);
+        $throwingPreferenceRepo->method('findAdminUserById')
+            ->willThrowException(new RuntimeException('Simulated notification preference repository failure'));
+
+        $failingApp = AdminApp::createDefault($this->pdo, [
+            'notification_preference_repository' => $throwingPreferenceRepo,
+        ]);
+
+        $adminSession = $this->createSession('admin', 'admin@oceanviewflats.com');
+        $errorResponse = $failingApp->handle(
+            new Request('POST', '/notifications/preferences', [], ['csrf_token' => $adminSession['csrf_token']]),
+            $adminSession
+        );
+        $this->assertSame(500, $errorResponse->getStatusCode());
+        $this->assertNotificationsActiveRouteOrientation($errorResponse->getBody(), 'POST /notifications/preferences (500)');
+    }
+
+    private function assertNotificationsActiveRouteOrientation(string $html, string $context): void
+    {
+        $xpath = $this->createXPath($html);
+
+        // 1. Zero primary navigation links are highlighted in desktop or mobile nav
+        foreach (['Primary navigation', 'Mobile navigation'] as $navAriaLabel) {
+            $links = $this->extractNavLinks($xpath, "//header//nav[@aria-label=\"{$navAriaLabel}\"]//a");
+            $this->assertNotEmpty($links, "{$navAriaLabel} must render primary links on {$context}.");
+            foreach ($links as $link) {
+                $this->assertNotSame('/notifications', $link['href'], "{$navAriaLabel} must not contain /notifications on {$context}.");
+                $this->assertSame('', $link['element']->getAttribute('aria-current'), "{$navAriaLabel} link '{$link['label']}' must not set aria-current on {$context}.");
+                $this->assertNotContains('bg-indigo-50', $this->getClassList($link['element']), "{$navAriaLabel} link '{$link['label']}' must not carry active indigo background on {$context}.");
+            }
+        }
+
+        // 2. Closed desktop Admin User dropdown trigger carries subtle active tint/ring + semantic data attribute WITHOUT aria-current
+        $trigger = $this->requireSingleElement($xpath, '//header//button[@id="admin-user-menu-button"]');
+        $this->assertFalse(
+            $trigger->hasAttribute('aria-current'),
+            "Desktop Admin User trigger button must never set aria-current on {$context}."
+        );
+        $this->assertSame('true', $trigger->getAttribute('data-admin-user-menu-active'));
+        $triggerClasses = $this->getClassList($trigger);
+        $this->assertContains('bg-indigo-50', $triggerClasses);
+        $this->assertContains('text-indigo-700', $triggerClasses);
+        $this->assertContains('ring-1', $triggerClasses);
+        $this->assertContains('ring-indigo-200', $triggerClasses);
+
+        $triggerName = $this->requireSingleElement($xpath, './/span[@data-admin-trigger-name="true"]', $trigger);
+        $triggerNameClasses = $this->getClassList($triggerName);
+        $this->assertContains('text-indigo-700', $triggerNameClasses);
+        $this->assertContains('font-semibold', $triggerNameClasses);
+
+        $triggerChevron = $this->requireSingleElement($xpath, './/*[local-name()="svg" and @id="admin-user-menu-chevron"]', $trigger);
+        $this->assertContains('text-indigo-600', $this->getClassList($triggerChevron));
+
+        // 3. Desktop dropdown Notifications link carries aria-current="page" and active indigo styling
+        $desktopNotifications = $this->requireSingleElement(
+            $xpath,
+            '//header//div[@id="admin-user-menu"]//a[@href="/notifications" and @role="menuitem"]'
+        );
+        $this->assertSame('page', $desktopNotifications->getAttribute('aria-current'));
+        $desktopNotifClasses = $this->getClassList($desktopNotifications);
+        $this->assertContains('bg-indigo-50', $desktopNotifClasses);
+        $this->assertContains('text-indigo-700', $desktopNotifClasses);
+        $this->assertContains('font-semibold', $desktopNotifClasses);
+
+        // 4. Mobile drawer account section Notifications link carries aria-current="page" and active indigo styling
+        $mobileNotifications = $this->requireSingleElement(
+            $xpath,
+            '//header//div[@id="mobile-menu"]//div[@data-mobile-account-section="true"]//a[@href="/notifications"]'
+        );
+        $this->assertSame('page', $mobileNotifications->getAttribute('aria-current'));
+        $mobileNotifClasses = $this->getClassList($mobileNotifications);
+        $this->assertContains('bg-indigo-50', $mobileNotifClasses);
+        $this->assertContains('text-indigo-700', $mobileNotifClasses);
+        $this->assertContains('font-semibold', $mobileNotifClasses);
+    }
+
     private function assertSingleActiveNavigationLink(
         string $html,
         string $expectedActiveHref,
@@ -648,6 +827,28 @@ final class AdminNavigationBarIntegrationTest extends TestCase
 
             $this->assertCount(1, $activeLinks, "{$navAriaLabel} must have exactly one active link on {$uri}.");
         }
+
+        // On non-account routes, desktop trigger and Notifications links remain inactive
+        $trigger = $this->requireSingleElement($xpath, '//header//button[@id="admin-user-menu-button"]');
+        $this->assertFalse($trigger->hasAttribute('aria-current'));
+        $this->assertFalse($trigger->hasAttribute('data-admin-user-menu-active'));
+        $triggerClasses = $this->getClassList($trigger);
+        $this->assertNotContains('bg-indigo-50', $triggerClasses);
+        $this->assertNotContains('ring-indigo-200', $triggerClasses);
+
+        $desktopNotifications = $this->requireSingleElement(
+            $xpath,
+            '//header//div[@id="admin-user-menu"]//a[@href="/notifications" and @role="menuitem"]'
+        );
+        $this->assertFalse($desktopNotifications->hasAttribute('aria-current'));
+        $this->assertNotContains('bg-indigo-50', $this->getClassList($desktopNotifications));
+
+        $mobileNotifications = $this->requireSingleElement(
+            $xpath,
+            '//header//div[@id="mobile-menu"]//div[@data-mobile-account-section="true"]//a[@href="/notifications"]'
+        );
+        $this->assertFalse($mobileNotifications->hasAttribute('aria-current'));
+        $this->assertNotContains('bg-indigo-50', $this->getClassList($mobileNotifications));
     }
 
     /**
@@ -793,6 +994,15 @@ final class AdminNavigationBarIntegrationTest extends TestCase
             '.text-amber-800',
             '.border-amber-200',
             '.border-indigo-200',
+            '.ring-1',
+            '.ring-indigo-200',
+            '.hover\\:bg-indigo-100',
+            '.focus-visible\\:bg-indigo-100',
+            '.focus-visible\\:ring-inset',
+            '.text-indigo-600',
+            '.space-y-0\\.5',
+            '.space-y-3',
+            '.gap-2\\.5',
             '.object-cover',
         ] as $selector) {
             $this->assertStringContainsString(
@@ -820,6 +1030,7 @@ final class AdminNavigationBarIntegrationTest extends TestCase
             '/rates',
             '/calendar-blocks',
             '/calendar/blocks',
+            '/notifications',
             '/financial-report',
             '/audit-logs',
             '/audit-logs/1',
