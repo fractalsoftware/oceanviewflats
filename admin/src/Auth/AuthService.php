@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Admin\Auth;
 
+use DateTimeImmutable;
+use DateTimeZone;
+use OceanViewFlats\Domain\Notifications\AdminNotificationServiceInterface;
+use OceanViewFlats\Domain\Notifications\PaymentSecurityAnomalyAlertService;
 use PDO;
 
 /**
  * Service orchestrating admin authentication, Argon2id verification, timing-attack defense,
- * progressive lockout rate limiting, and transparent password rehashing.
+ * progressive lockout rate limiting, transparent password rehashing, and privileged
+ * lockout security anomaly alerts (ADR 0005 & ADR 0017).
  */
 final class AuthService
 {
@@ -30,6 +35,8 @@ final class AuthService
 
     private string $dummyHash;
 
+    private readonly ?PaymentSecurityAnomalyAlertService $anomalyAlertService;
+
     /**
      * @param array<string, int> $argonOptions
      */
@@ -37,10 +44,15 @@ final class AuthService
         private readonly PDO $pdo,
         private readonly ?IpRateLimiterInterface $ipRateLimiter = null,
         array $argonOptions = self::DEFAULT_ARGON2_OPTIONS,
-        ?string $dummyHash = null
+        ?string $dummyHash = null,
+        ?AdminNotificationServiceInterface $notificationService = null,
+        private readonly ?DateTimeImmutable $now = null
     ) {
         $this->argonOptions = $argonOptions;
         $this->dummyHash = $dummyHash ?? self::DEFAULT_DUMMY_HASH;
+        $this->anomalyAlertService = $notificationService !== null
+            ? new PaymentSecurityAnomalyAlertService($notificationService, now: $this->now)
+            : null;
     }
 
     /**
@@ -76,11 +88,14 @@ final class AuthService
             return LoginResult::accountDisabled();
         }
 
+        $currentNow = $this->resolveNow();
+        $nowEpoch = $currentNow->getTimestamp();
+
         // 4. Lockout check
         if ($user['locked_until'] !== null) {
-            $lockedUntilEpoch = strtotime((string) $user['locked_until']);
-            if ($lockedUntilEpoch > time()) {
-                $remainingMinutes = (int) ceil(($lockedUntilEpoch - time()) / 60);
+            $lockedUntilEpoch = $this->parseLockoutEpoch((string) $user['locked_until'], $currentNow->getTimezone());
+            if ($lockedUntilEpoch !== false && $lockedUntilEpoch > $nowEpoch) {
+                $remainingMinutes = (int) ceil(($lockedUntilEpoch - $nowEpoch) / 60);
                 return LoginResult::accountLocked($remainingMinutes);
             }
         }
@@ -88,7 +103,14 @@ final class AuthService
         // 5. Password verification
         $passwordHash = (string) $user['password_hash'];
         if (!password_verify($password, $passwordHash)) {
-            $this->recordFailedAttempt((int) $user['id'], (int) $user['failed_login_attempts']);
+            $this->recordFailedAttempt(
+                userId: (int) $user['id'],
+                currentFailedAttempts: (int) $user['failed_login_attempts'],
+                accountEmail: (string) $user['email'],
+                accountRole: (string) ($user['role'] ?? 'admin'),
+                ipAddress: $ipAddress,
+                now: $currentNow
+            );
             if ($ipAddress !== '' && $this->ipRateLimiter !== null) {
                 $this->ipRateLimiter->recordFailure($ipAddress);
             }
@@ -104,20 +126,20 @@ final class AuthService
         }
 
         // 7. Successful login state update
-        $now = date('Y-m-d H:i:s');
+        $nowFormatted = $currentNow->format('Y-m-d H:i:s');
         $resetStmt = $this->pdo->prepare('
             UPDATE admin_users 
             SET failed_login_attempts = 0, locked_until = NULL, last_login_at = :last_login
             WHERE id = :id
         ');
         $resetStmt->execute([
-            'last_login' => $now,
+            'last_login' => $nowFormatted,
             'id' => (int) $user['id'],
         ]);
 
         $user['failed_login_attempts'] = 0;
         $user['locked_until'] = null;
-        $user['last_login_at'] = $now;
+        $user['last_login_at'] = $nowFormatted;
 
         return LoginResult::success($user);
     }
@@ -130,18 +152,25 @@ final class AuthService
         return password_hash($plaintextPassword, PASSWORD_ARGON2ID, $this->argonOptions);
     }
 
-    private function recordFailedAttempt(int $userId, int $currentFailedAttempts): void
-    {
+    private function recordFailedAttempt(
+        int $userId,
+        int $currentFailedAttempts,
+        string $accountEmail,
+        string $accountRole,
+        string $ipAddress,
+        DateTimeImmutable $now
+    ): void {
         $newAttempts = $currentFailedAttempts + 1;
-        $lockedUntil = null;
+        $lockedUntilDate = null;
 
         if ($newAttempts >= 10) {
             // 60 minutes lockout
-            $lockedUntil = date('Y-m-d H:i:s', time() + 3600);
+            $lockedUntilDate = $now->modify('+3600 seconds');
         } elseif ($newAttempts >= 5) {
             // 15 minutes lockout
-            $lockedUntil = date('Y-m-d H:i:s', time() + 900);
+            $lockedUntilDate = $now->modify('+900 seconds');
         }
+        $lockedUntil = $lockedUntilDate?->format('Y-m-d H:i:s');
 
         $stmt = $this->pdo->prepare('
             UPDATE admin_users 
@@ -153,5 +182,35 @@ final class AuthService
             'locked' => $lockedUntil,
             'id' => $userId,
         ]);
+
+        if ($lockedUntilDate !== null && $this->anomalyAlertService !== null) {
+            $lockedUntilBogota = $lockedUntilDate
+                ->setTimezone(new DateTimeZone('America/Bogota'))
+                ->format('Y-m-d H:i:s');
+            $this->anomalyAlertService->notifyAdminLockout(
+                userId: $userId,
+                email: $accountEmail,
+                accountRole: $accountRole,
+                failedAttempts: $newAttempts,
+                lockedUntil: $lockedUntilBogota,
+                clientIp: $ipAddress,
+                now: $now
+            );
+        }
+    }
+
+    private function resolveNow(): DateTimeImmutable
+    {
+        return $this->now ?? new DateTimeImmutable('now');
+    }
+
+    private function parseLockoutEpoch(string $lockedUntil, DateTimeZone $timezone): int|false
+    {
+        $parsed = DateTimeImmutable::createFromFormat('Y-m-d H:i:s', trim($lockedUntil), $timezone);
+        if ($parsed instanceof DateTimeImmutable) {
+            return $parsed->getTimestamp();
+        }
+
+        return strtotime($lockedUntil);
     }
 }

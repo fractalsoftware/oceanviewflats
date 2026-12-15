@@ -10,8 +10,11 @@ declare(strict_types=1);
 require_once dirname(__DIR__, 2) . '/vendor/autoload.php';
 require_once __DIR__ . '/utils.php';
 
+use OceanViewFlats\Domain\Fulfillment\EmailSenderInterface;
 use OceanViewFlats\Domain\Fulfillment\MaskedLogEmailSender;
 use OceanViewFlats\Domain\Fulfillment\PhpMailSender;
+use OceanViewFlats\Domain\Notifications\AdminNotificationDispatcher;
+use OceanViewFlats\Domain\Notifications\NotificationCategory;
 use OceanViewFlats\Domain\Security\PiiMasker;
 use OceanViewFlats\Domain\Support\AppEnvironment;
 
@@ -22,7 +25,13 @@ $t = $all_translations[$lang]['contact'];
 $bookingT = $all_translations[$lang]['booking'] ?? $all_translations['en']['booking'];
 
 // Configuration from Environment Variables ($_ENV)
-define('RECIPIENT_EMAIL', $_ENV['RECIPIENT_EMAIL'] ?? $_SERVER['RECIPIENT_EMAIL'] ?? getenv('RECIPIENT_EMAIL') ?: 'recipe@mail.com');
+if (!defined('RECIPIENT_EMAIL')) {
+    $initialRecipient = $_ENV['RECIPIENT_EMAIL'] ?? $_SERVER['RECIPIENT_EMAIL'] ?? getenv('RECIPIENT_EMAIL');
+    define(
+        'RECIPIENT_EMAIL',
+        (is_string($initialRecipient) && trim($initialRecipient) !== '') ? trim($initialRecipient) : 'recipe@mail.com'
+    );
+}
 
 const RATE_LIMIT_FILE = 'ovf_rate_limits.json';
 const MAX_SUBMISSIONS = 3;
@@ -195,19 +204,133 @@ $headers = [
     'X-Mailer' => 'PHP/' . phpversion()
 ];
 
-// Send email via PhpMailSender (mock strictly gated on explicit non-production APP_ENV)
+// Resolve EmailSenderInterface (supports TEST_EMAIL_SENDER and legacy __ovf_contact_mail_callback test hooks)
+if (isset($GLOBALS['TEST_EMAIL_SENDER']) && $GLOBALS['TEST_EMAIL_SENDER'] instanceof EmailSenderInterface) {
+    $mailSender = $GLOBALS['TEST_EMAIL_SENDER'];
+} elseif (isset($GLOBALS['__ovf_contact_mail_callback']) && is_callable($GLOBALS['__ovf_contact_mail_callback'])) {
+    $mailCallback = Closure::fromCallable($GLOBALS['__ovf_contact_mail_callback']);
+    $mailSender = new class ($mailCallback) implements EmailSenderInterface {
+        public function __construct(private readonly Closure $callback)
+        {
+        }
+
+        /**
+         * @param array<string, string> $headers
+         */
+        public function send(string $to, string $subject, string $htmlBody, array $headers = []): bool
+        {
+            return (bool) ($this->callback)($to, $subject, $htmlBody, $headers);
+        }
+    };
+} else {
+    $mailSender = AppEnvironment::isNonProduction(allowPhpUnit: false)
+        ? new MaskedLogEmailSender()
+        : new PhpMailSender();
+}
+
+// Connect to MySQL inside a guarded try/catch to route via AdminNotificationDispatcher (ADR 0017)
+$pdo = null;
 try {
-    if (isset($GLOBALS['__ovf_contact_mail_callback']) && is_callable($GLOBALS['__ovf_contact_mail_callback'])) {
-        $success = (bool) ($GLOBALS['__ovf_contact_mail_callback'])(RECIPIENT_EMAIL, $subject, $email_body, $headers);
+    if (isset($GLOBALS['TEST_PDO']) && $GLOBALS['TEST_PDO'] instanceof PDO) {
+        $pdo = $GLOBALS['TEST_PDO'];
     } else {
-        $mailSender = AppEnvironment::isNonProduction(allowPhpUnit: false)
-            ? new MaskedLogEmailSender()
-            : new PhpMailSender();
-        $success = $mailSender->send(RECIPIENT_EMAIL, $subject, $email_body, $headers);
+        $config = require __DIR__ . '/config.php';
+        if (
+            !is_array($config)
+            || !isset($config['db'])
+            || !is_array($config['db'])
+            || !isset($config['db']['host'], $config['db']['dbname'], $config['db']['user'], $config['db']['pass'])
+            || !is_string($config['db']['host'])
+            || !is_string($config['db']['dbname'])
+            || !is_string($config['db']['user'])
+            || !is_string($config['db']['pass'])
+        ) {
+            throw new RuntimeException('Database configuration is unavailable.');
+        }
+
+        $pdo = get_db_connection([
+            'host' => $config['db']['host'],
+            'dbname' => $config['db']['dbname'],
+            'user' => $config['db']['user'],
+            'pass' => $config['db']['pass'],
+        ]);
     }
 } catch (Throwable $e) {
-    error_log('[Contact Processor Error] ' . $e->getMessage());
-    $success = false;
+    error_log('[Contact Processor DB Fallback] ' . $e->getMessage());
+    $pdo = null;
+}
+
+$envRecipient = $_ENV['RECIPIENT_EMAIL'] ?? $_SERVER['RECIPIENT_EMAIL'] ?? getenv('RECIPIENT_EMAIL');
+$fallbackRecipient = (is_string($envRecipient) && trim($envRecipient) !== '')
+    ? trim($envRecipient)
+    : RECIPIENT_EMAIL;
+
+$ledgerSubject = 'New Contact Inquiry - OceanViewFlats';
+$dedupeKey = 'contact_inquiry:' . bin2hex(random_bytes(12));
+
+$success = false;
+$needsEmergencyFallback = ($pdo === null);
+
+if ($pdo !== null) {
+    $trackingSender = new class ($mailSender) implements EmailSenderInterface {
+        public int $sentCount = 0;
+
+        public function __construct(private readonly EmailSenderInterface $inner)
+        {
+        }
+
+        /**
+         * @param array<string, string> $headers
+         */
+        public function send(string $to, string $subject, string $htmlBody, array $headers = []): bool
+        {
+            $result = $this->inner->send($to, $subject, $htmlBody, $headers);
+            if ($result) {
+                $this->sentCount++;
+            }
+            return $result;
+        }
+    };
+
+    try {
+        $dispatcher = AdminNotificationDispatcher::createDefault(
+            pdo: $pdo,
+            emailSender: $trackingSender,
+            fallbackEmail: $fallbackRecipient
+        );
+        $dispatchResult = $dispatcher->dispatch(
+            category: NotificationCategory::TRANSACTIONAL_HOST_NOTICES,
+            eventType: 'contact_inquiry',
+            dedupeKey: $dedupeKey,
+            subject: $subject,
+            htmlBody: $email_body,
+            headers: $headers,
+            ledgerSubject: $ledgerSubject
+        );
+
+        if ($dispatchResult->totalAttempted() > 0) {
+            $success = $dispatchResult->hasDeliveries();
+        } else {
+            $needsEmergencyFallback = true;
+        }
+    } catch (Throwable $e) {
+        error_log('[Contact Processor DB Fallback] ' . $e->getMessage());
+        if ($trackingSender->sentCount > 0) {
+            // At least one Admin User already received the inquiry; never double-send to RECIPIENT_EMAIL
+            $success = true;
+        } else {
+            $needsEmergencyFallback = true;
+        }
+    }
+}
+
+if ($needsEmergencyFallback) {
+    try {
+        $success = $mailSender->send($fallbackRecipient, $subject, $email_body, $headers);
+    } catch (Throwable $e) {
+        error_log('[Contact Processor Error] ' . $e->getMessage());
+        $success = false;
+    }
 }
 
 if ($success) {

@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Tests\Integration\Api;
 
+use OceanViewFlats\Admin\Tests\Support\AdminDatabaseTestHelper;
 use OceanViewFlats\Domain\Security\CaptchaChallengeService;
+use OceanViewFlats\Tests\Support\StrictMysqlPdo;
+use PDO;
 use PHPUnit\Framework\TestCase;
 
 final class ContactProcessorTest extends TestCase
@@ -13,10 +16,14 @@ final class ContactProcessorTest extends TestCase
 
     private string $nonceStorePath;
 
+    /** @var list<string> */
+    private array $tempDbPaths = [];
+
     protected function setUp(): void
     {
         parent::setUp();
         $this->nonceStorePath = sys_get_temp_dir() . '/ovf_test_contact_nonces_' . bin2hex(random_bytes(6)) . '/store.json';
+        $this->tempDbPaths = [];
     }
 
     protected function tearDown(): void
@@ -34,6 +41,11 @@ final class ContactProcessorTest extends TestCase
         $nonceDir = dirname($this->nonceStorePath);
         if (is_dir($nonceDir)) {
             @rmdir($nonceDir);
+        }
+        foreach ($this->tempDbPaths as $dbPath) {
+            if (file_exists($dbPath)) {
+                @unlink($dbPath);
+            }
         }
     }
 
@@ -206,6 +218,319 @@ final class ContactProcessorTest extends TestCase
         $this->assertStringNotContainsString('index.html', $honeypotResponse['headers']['location']);
     }
 
+    public function testContactProcessorFansOutToEligibleSubscribedAdminsWithUnmaskedBodyAndPiiFreeLedger(): void
+    {
+        [$dbPath, $pdo] = $this->createNotificationSqliteDatabase();
+        $this->seedAdminUser($pdo, 1, 'super@oceanviewflats.com', 'Super Ops', 'superadmin', true);
+        $this->seedAdminUser($pdo, 2, 'admin@oceanviewflats.com', 'Main Admin', 'admin', true);
+        $this->seedAdminUser($pdo, 3, 'manager@oceanviewflats.com', 'Floor Manager', 'manager', true);
+
+        $visitorName = 'Camila Restrepo';
+        $visitorEmail = 'camila.restrepo@visitor.example';
+        $visitorPhone = '3129876543';
+        $visitorMessage = 'Hello! We are a family of 4 looking for beachfront dates in December.';
+
+        $res = $this->callContactProcessorWithTestHooks(
+            postData: [
+                'name' => $visitorName,
+                'email' => $visitorEmail,
+                'phone_country_code' => '+57',
+                'phone_number' => $visitorPhone,
+                'check_in' => '2026-12-10',
+                'check_out' => '2026-12-15',
+                'message' => $visitorMessage,
+                'privacy_consent' => '1',
+                'privacy_policy_version' => '2026-10',
+                'lang' => 'en',
+            ],
+            dbPath: $dbPath,
+            recipientEmail: 'fallback@oceanviewflats.com'
+        );
+
+        $this->assertSame(0, $res['exitCode'], $res['stderr']);
+        $this->assertSame(200, $res['httpCode'], $res['stdout'] . "\n" . $res['stderr']);
+        $this->assertIsArray($res['json']);
+        $this->assertTrue($res['json']['success']);
+
+        // 3 individual per-admin emails; RECIPIENT_EMAIL must NOT receive a duplicate copy
+        $this->assertCount(3, $res['sentMessages']);
+        $recipients = array_map(static fn (array $m): string => (string) $m['to'], $res['sentMessages']);
+        $this->assertSame(
+            ['super@oceanviewflats.com', 'admin@oceanviewflats.com', 'manager@oceanviewflats.com'],
+            $recipients
+        );
+        $this->assertNotContains('fallback@oceanviewflats.com', $recipients);
+
+        foreach ($res['sentMessages'] as $sent) {
+            $body = (string) $sent['htmlBody'];
+            // Stateless Inquiry exception: unmasked visitor reply details and message stay in email body
+            $this->assertStringContainsString("Name:       {$visitorName}", $body);
+            $this->assertStringContainsString("Email:      {$visitorEmail}", $body);
+            $this->assertStringContainsString("Phone:      +57 {$visitorPhone}", $body);
+            $this->assertStringContainsString('Check-in:   2026-12-10', $body);
+            $this->assertStringContainsString('Check-out:  2026-12-15', $body);
+            $this->assertStringContainsString($visitorMessage, $body);
+            $this->assertStringContainsString('Privacy Policy Version: 2026-10', $body);
+
+            $this->assertSame("Inquiry from {$visitorName} - OceanViewFlats", $sent['subject']);
+            $headers = is_array($sent['headers']) ? $sent['headers'] : [];
+            $this->assertSame("{$visitorName} <{$visitorEmail}>", $headers['Reply-To'] ?? null);
+            $this->assertSame('text/plain; charset=UTF-8', $headers['Content-Type'] ?? null);
+            $this->assertArrayNotHasKey('Cc', $headers);
+            $this->assertArrayNotHasKey('Bcc', $headers);
+        }
+
+        // Verify strictly PII-free delivery ledger in admin_notification_deliveries
+        $deliveries = $this->fetchDeliveryRows($pdo);
+        $this->assertCount(3, $deliveries);
+
+        $expectedScopes = ['user:1', 'user:2', 'user:3'];
+        $expectedMaskedEmails = [
+            's****@oceanviewflats.com',
+            'a****@oceanviewflats.com',
+            'm****@oceanviewflats.com',
+        ];
+        foreach ($deliveries as $index => $row) {
+            $this->assertSame($expectedScopes[$index], $row['recipient_scope']);
+            $this->assertSame($index + 1, (int) $row['recipient_user_id']);
+            $this->assertSame('transactional_host_notices', $row['category']);
+            $this->assertSame('contact_inquiry', $row['event_type']);
+            $this->assertSame('sent', $row['status']);
+            $this->assertSame($expectedMaskedEmails[$index], $row['recipient_email_masked']);
+            $this->assertSame('New Contact Inquiry - OceanViewFlats', $row['subject']);
+
+            $serializedRow = json_encode($row) ?: '';
+            $this->assertStringNotContainsString($visitorName, $serializedRow);
+            $this->assertStringNotContainsString($visitorEmail, $serializedRow);
+            $this->assertStringNotContainsString($visitorPhone, $serializedRow);
+            $this->assertStringNotContainsString($visitorMessage, $serializedRow);
+            $this->assertStringNotContainsString('super@oceanviewflats.com', $serializedRow);
+            $this->assertStringNotContainsString('admin@oceanviewflats.com', $serializedRow);
+            $this->assertStringNotContainsString('manager@oceanviewflats.com', $serializedRow);
+        }
+    }
+
+    public function testContactProcessorRespectsPreferenceOptOutViewerCeilingAndInactiveStatus(): void
+    {
+        [$dbPath, $pdo] = $this->createNotificationSqliteDatabase();
+        $this->seedAdminUser($pdo, 1, 'super@oceanviewflats.com', 'Super Ops', 'superadmin', true);
+        $this->seedAdminUser($pdo, 2, 'optedout@oceanviewflats.com', 'Opted Out Admin', 'admin', true);
+        $this->seedAdminUser($pdo, 3, 'manager@oceanviewflats.com', 'Active Manager', 'manager', true);
+        $this->seedAdminUser($pdo, 4, 'viewer@oceanviewflats.com', 'Read Only Viewer', 'viewer', true);
+        $this->seedAdminUser($pdo, 5, 'inactive@oceanviewflats.com', 'Inactive Admin', 'admin', false);
+
+        // Admin #2 explicitly opts out; Manager #3 explicitly opts in; Viewer #4 has a stale opt-in row
+        $this->seedNotificationPreference($pdo, 2, 'transactional_host_notices', false);
+        $this->seedNotificationPreference($pdo, 3, 'transactional_host_notices', true);
+        $this->seedNotificationPreference($pdo, 4, 'transactional_host_notices', true);
+
+        $res = $this->callContactProcessorWithTestHooks(
+            postData: $this->validContactPostData(),
+            dbPath: $dbPath,
+            recipientEmail: 'fallback@oceanviewflats.com'
+        );
+
+        $this->assertSame(0, $res['exitCode'], $res['stderr']);
+        $this->assertSame(200, $res['httpCode'], $res['stdout'] . "\n" . $res['stderr']);
+        $this->assertIsArray($res['json']);
+        $this->assertTrue($res['json']['success']);
+
+        $recipients = array_map(static fn (array $m): string => (string) $m['to'], $res['sentMessages']);
+        $this->assertSame(['super@oceanviewflats.com', 'manager@oceanviewflats.com'], $recipients);
+        $this->assertNotContains('optedout@oceanviewflats.com', $recipients);
+        $this->assertNotContains('viewer@oceanviewflats.com', $recipients);
+        $this->assertNotContains('inactive@oceanviewflats.com', $recipients);
+        $this->assertNotContains('fallback@oceanviewflats.com', $recipients);
+
+        $deliveries = $this->fetchDeliveryRows($pdo);
+        $this->assertCount(2, $deliveries);
+        $this->assertSame(['user:1', 'user:3'], array_column($deliveries, 'recipient_scope'));
+    }
+
+    public function testContactProcessorFallsBackToRecipientEmailWhenZeroEligibleAdminsResolve(): void
+    {
+        [$dbPath, $pdo] = $this->createNotificationSqliteDatabase();
+        // Only a viewer and an opted-out admin exist -> zero eligible active recipients
+        $this->seedAdminUser($pdo, 1, 'viewer@oceanviewflats.com', 'Read Only Viewer', 'viewer', true);
+        $this->seedAdminUser($pdo, 2, 'optedout@oceanviewflats.com', 'Opted Out Admin', 'admin', true);
+        $this->seedNotificationPreference($pdo, 2, 'transactional_host_notices', false);
+
+        $res = $this->callContactProcessorWithTestHooks(
+            postData: $this->validContactPostData(),
+            dbPath: $dbPath,
+            recipientEmail: 'emergency-fallback@oceanviewflats.com'
+        );
+
+        $this->assertSame(0, $res['exitCode'], $res['stderr']);
+        $this->assertSame(200, $res['httpCode'], $res['stdout'] . "\n" . $res['stderr']);
+        $this->assertIsArray($res['json']);
+        $this->assertTrue($res['json']['success']);
+
+        $this->assertCount(1, $res['sentMessages']);
+        $this->assertSame('emergency-fallback@oceanviewflats.com', $res['sentMessages'][0]['to']);
+        $this->assertStringContainsString('ana@example.com', (string) $res['sentMessages'][0]['htmlBody']);
+
+        $deliveries = $this->fetchDeliveryRows($pdo);
+        $this->assertCount(1, $deliveries);
+        $this->assertSame('fallback', $deliveries[0]['recipient_scope']);
+        $this->assertNull($deliveries[0]['recipient_user_id']);
+        $this->assertSame('e****@oceanviewflats.com', $deliveries[0]['recipient_email_masked']);
+        $this->assertSame('New Contact Inquiry - OceanViewFlats', $deliveries[0]['subject']);
+        $this->assertSame('sent', $deliveries[0]['status']);
+        $this->assertStringNotContainsString('ana@example.com', json_encode($deliveries[0]) ?: '');
+    }
+
+    public function testContactProcessorFallsBackToRecipientEmailDuringDatabaseConnectionOutage(): void
+    {
+        $res = $this->callContactProcessorWithTestHooks(
+            postData: $this->validContactPostData(),
+            dbPath: null,
+            recipientEmail: 'outage-fallback@oceanviewflats.com',
+            envOverrides: [
+                'DB_HOST' => '127.0.0.1;port=1',
+                'DB_NAME' => 'unreachable_db',
+                'DB_USER' => 'invalid_user',
+                'DB_PASS' => 'invalid_pass',
+            ]
+        );
+
+        $this->assertSame(0, $res['exitCode'], $res['stderr']);
+        $this->assertSame(200, $res['httpCode'], $res['stdout'] . "\n" . $res['stderr']);
+        $this->assertIsArray($res['json']);
+        $this->assertTrue($res['json']['success']);
+
+        $this->assertCount(1, $res['sentMessages']);
+        $this->assertSame('outage-fallback@oceanviewflats.com', $res['sentMessages'][0]['to']);
+        $this->assertStringContainsString('ana@example.com', (string) $res['sentMessages'][0]['htmlBody']);
+        $this->assertStringContainsString('[Contact Processor DB Fallback]', $res['errorLog']);
+        $this->assertStringNotContainsString('ana@example.com', $res['errorLog']);
+    }
+
+    public function testContactProcessorFallsBackToRecipientEmailWhenDatabaseSchemaQueryFails(): void
+    {
+        // Empty SQLite database lacking admin_users triggers emergency fallback inside AdminNotificationRecipientResolver
+        $emptyDbPath = sys_get_temp_dir() . '/ovf_contact_empty_' . bin2hex(random_bytes(6)) . '.sqlite';
+        $this->tempDbPaths[] = $emptyDbPath;
+        new StrictMysqlPdo('sqlite:' . $emptyDbPath);
+
+        $res = $this->callContactProcessorWithTestHooks(
+            postData: $this->validContactPostData(),
+            dbPath: $emptyDbPath,
+            recipientEmail: 'schema-fallback@oceanviewflats.com'
+        );
+
+        $this->assertSame(0, $res['exitCode'], $res['stderr']);
+        $this->assertSame(200, $res['httpCode'], $res['stdout'] . "\n" . $res['stderr']);
+        $this->assertIsArray($res['json']);
+        $this->assertTrue($res['json']['success']);
+
+        $this->assertCount(1, $res['sentMessages']);
+        $this->assertSame('schema-fallback@oceanviewflats.com', $res['sentMessages'][0]['to']);
+        $this->assertStringContainsString(
+            '[AdminNotificationRecipientResolver] Recipient lookup unavailable, using emergency fallback:',
+            $res['errorLog']
+        );
+        $this->assertStringNotContainsString('ana@example.com', $res['errorLog']);
+    }
+
+    public function testContactProcessorIsolatesPerRecipientFailureWithoutFallbackDoubleSend(): void
+    {
+        [$dbPath, $pdo] = $this->createNotificationSqliteDatabase();
+        $this->seedAdminUser($pdo, 1, 'bouncing@oceanviewflats.com', 'Bouncing Admin', 'admin', true);
+        $this->seedAdminUser($pdo, 2, 'healthy@oceanviewflats.com', 'Healthy Manager', 'manager', true);
+
+        $res = $this->callContactProcessorWithTestHooks(
+            postData: $this->validContactPostData(),
+            dbPath: $dbPath,
+            recipientEmail: 'fallback@oceanviewflats.com',
+            failRecipientEmail: 'bouncing@oceanviewflats.com'
+        );
+
+        $this->assertSame(0, $res['exitCode'], $res['stderr']);
+        $this->assertSame(200, $res['httpCode'], $res['stdout'] . "\n" . $res['stderr']);
+        $this->assertIsArray($res['json']);
+        $this->assertTrue($res['json']['success']);
+
+        $this->assertCount(1, $res['sentMessages']);
+        $this->assertSame('healthy@oceanviewflats.com', $res['sentMessages'][0]['to']);
+
+        $deliveries = $this->fetchDeliveryRows($pdo);
+        $this->assertCount(2, $deliveries);
+        $this->assertSame('failed', $deliveries[0]['status']);
+        $this->assertSame('user:1', $deliveries[0]['recipient_scope']);
+        $this->assertSame('sent', $deliveries[1]['status']);
+        $this->assertSame('user:2', $deliveries[1]['recipient_scope']);
+    }
+
+    public function testContactProcessorReturns500WhenAllAdminDeliveriesFailWithoutFallbackDoubleSend(): void
+    {
+        [$dbPath, $pdo] = $this->createNotificationSqliteDatabase();
+        $this->seedAdminUser($pdo, 1, 'admin@oceanviewflats.com', 'Main Admin', 'admin', true);
+
+        $res = $this->callContactProcessorWithTestHooks(
+            postData: $this->validContactPostData(),
+            dbPath: $dbPath,
+            recipientEmail: 'fallback@oceanviewflats.com',
+            failRecipientEmail: 'admin@oceanviewflats.com'
+        );
+
+        $this->assertSame(0, $res['exitCode'], $res['stderr']);
+        $this->assertSame(500, $res['httpCode'], $res['stdout'] . "\n" . $res['stderr']);
+        $this->assertIsArray($res['json']);
+        $this->assertFalse($res['json']['success']);
+        $this->assertCount(0, $res['sentMessages']);
+
+        $deliveries = $this->fetchDeliveryRows($pdo);
+        $this->assertCount(1, $deliveries);
+        $this->assertSame('failed', $deliveries[0]['status']);
+        $this->assertSame('user:1', $deliveries[0]['recipient_scope']);
+    }
+
+    public function testContactProcessorRemainsCompatibleWithLegacyMailCallbackWhenTestPdoIsInjected(): void
+    {
+        [$dbPath, $pdo] = $this->createNotificationSqliteDatabase();
+        $this->seedAdminUser($pdo, 1, 'admin1@oceanviewflats.com', 'Admin One', 'admin', true);
+        $this->seedAdminUser($pdo, 2, 'manager2@oceanviewflats.com', 'Manager Two', 'manager', true);
+
+        $this->clearRateLimitFile('ovf_rate_limits.json');
+        $mailCaptureFile = tempnam(sys_get_temp_dir(), 'ovf_legacy_cb_');
+        $statusCaptureFile = tempnam(sys_get_temp_dir(), 'ovf_status_');
+
+        $mergedPost = $this->withValidCaptcha($this->validContactPostData());
+        $mergedServer = $this->defaultContactServerVars();
+
+        $preamble = sprintf(
+            'require_once %s; '
+            . '$GLOBALS["TEST_PDO"] = new \\OceanViewFlats\\Tests\\Support\\StrictMysqlPdo("sqlite:" . %s); '
+            . '$captured = []; '
+            . '$GLOBALS["__ovf_contact_mail_callback"] = static function (string $to, string $subject, string $body, array $headers) use (&$captured): bool { '
+            . '    $captured[] = ["to" => $to, "subject" => $subject, "body" => $body, "headers" => $headers]; '
+            . '    return true; '
+            . '}; '
+            . 'register_shutdown_function(static function () use (&$captured): void { '
+            . '    file_put_contents(%s, json_encode($captured)); '
+            . '}); ',
+            var_export(dirname(__DIR__, 3) . '/vendor/autoload.php', true),
+            var_export($dbPath, true),
+            var_export($mailCaptureFile, true)
+        );
+        $phpCode = $this->buildContactBootstrapPhp($mergedServer, $mergedPost, $statusCaptureFile, $preamble);
+
+        $result = $this->runPhpSubprocess(['php', '-r', $phpCode], $statusCaptureFile);
+        $captured = $this->readAndRemoveJsonFile($mailCaptureFile);
+
+        $this->assertSame(0, $result['exitCode'], $result['stderr']);
+        $this->assertSame(200, $result['httpCode'], $result['stdout'] . "\n" . $result['stderr']);
+        $this->assertIsArray($result['json']);
+        $this->assertTrue($result['json']['success']);
+        $this->assertIsArray($captured);
+        $this->assertCount(2, $captured);
+        $this->assertSame(['admin1@oceanviewflats.com', 'manager2@oceanviewflats.com'], array_column($captured, 'to'));
+
+        $deliveries = $this->fetchDeliveryRows($pdo);
+        $this->assertCount(2, $deliveries);
+    }
+
     /**
      * Sends a real non-AJAX HTTP POST to contact-processor.php over a short-lived local PHP built-in server
      * so emitted HTTP Location redirect headers are captured verbatim.
@@ -238,6 +563,8 @@ final class ContactProcessorTest extends TestCase
             . "\$_SERVER['CAPTCHA_SECRET'] = %s;\n"
             . "\$_ENV['CAPTCHA_NONCE_STORE_PATH'] = %s;\n"
             . "\$_ENV['APP_ENV'] = 'local';\n"
+            . "\$_ENV['DB_HOST'] = '127.0.0.1;port=1';\n"
+            . "\$_SERVER['DB_HOST'] = '127.0.0.1;port=1';\n"
             . "\$GLOBALS['__ovf_contact_mail_callback'] = static fn (): bool => true;\n"
             . "require %s;\n",
             var_export(self::TEST_CAPTCHA_SECRET, true),
@@ -320,6 +647,186 @@ final class ContactProcessorTest extends TestCase
             'headers' => $headers,
             'raw' => $raw,
         ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function validContactPostData(): array
+    {
+        return [
+            'name' => 'Ana Maria Lopez',
+            'email' => 'ana@example.com',
+            'phone_country_code' => '+57',
+            'phone_number' => '3001234567',
+            'message' => 'Hello, I would like to inquire about availability in November.',
+            'privacy_consent' => '1',
+            'lang' => 'en',
+        ];
+    }
+
+    /**
+     * @return array{0: string, 1: PDO}
+     */
+    private function createNotificationSqliteDatabase(): array
+    {
+        $dbPath = sys_get_temp_dir() . '/ovf_contact_notif_' . bin2hex(random_bytes(6)) . '.sqlite';
+        $this->tempDbPaths[] = $dbPath;
+
+        $pdo = new StrictMysqlPdo('sqlite:' . $dbPath);
+        AdminDatabaseTestHelper::initializeSchema($pdo);
+
+        return [$dbPath, $pdo];
+    }
+
+    private function seedAdminUser(
+        PDO $pdo,
+        int $id,
+        string $email,
+        string $name,
+        string $role,
+        bool $isActive
+    ): void {
+        $stmt = $pdo->prepare('
+            INSERT INTO admin_users (id, email, password_hash, name, role, is_active)
+            VALUES (:id, :email, :password_hash, :name, :role, :is_active)
+        ');
+        $stmt->execute([
+            ':id' => $id,
+            ':email' => $email,
+            ':password_hash' => password_hash('secret123', PASSWORD_DEFAULT),
+            ':name' => $name,
+            ':role' => $role,
+            ':is_active' => $isActive ? 1 : 0,
+        ]);
+    }
+
+    private function seedNotificationPreference(
+        PDO $pdo,
+        int $adminUserId,
+        string $category,
+        bool $isEnabled
+    ): void {
+        $stmt = $pdo->prepare('
+            INSERT INTO admin_notification_preferences (admin_user_id, category, is_enabled)
+            VALUES (:admin_user_id, :category, :is_enabled)
+        ');
+        $stmt->execute([
+            ':admin_user_id' => $adminUserId,
+            ':category' => $category,
+            ':is_enabled' => $isEnabled ? 1 : 0,
+        ]);
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function fetchDeliveryRows(PDO $pdo): array
+    {
+        $stmt = $pdo->query('SELECT * FROM admin_notification_deliveries ORDER BY id ASC');
+        if ($stmt === false) {
+            return [];
+        }
+
+        /** @var list<array<string, mixed>> $rows */
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return $rows;
+    }
+
+    /**
+     * Invokes contact-processor.php in a subprocess with $GLOBALS['TEST_EMAIL_SENDER'] and optional $GLOBALS['TEST_PDO'].
+     *
+     * @param array<string, string> $postData
+     * @param array<string, string> $envOverrides
+     * @return array{
+     *     exitCode: int,
+     *     httpCode: int,
+     *     stdout: string,
+     *     stderr: string,
+     *     json: ?array<string, mixed>,
+     *     sentMessages: list<array<string, mixed>>,
+     *     errorLog: string
+     * }
+     */
+    private function callContactProcessorWithTestHooks(
+        array $postData,
+        ?string $dbPath,
+        string $recipientEmail,
+        array $envOverrides = [],
+        ?string $failRecipientEmail = null
+    ): array {
+        $this->clearRateLimitFile('ovf_rate_limits.json');
+        $sentCaptureFile = tempnam(sys_get_temp_dir(), 'ovf_sent_');
+        $statusCaptureFile = tempnam(sys_get_temp_dir(), 'ovf_status_');
+        $errorLogFile = tempnam(sys_get_temp_dir(), 'ovf_errlog_');
+
+        $mergedPost = $this->withValidCaptcha($postData);
+        $mergedServer = array_merge($this->defaultContactServerVars(), [
+            'RECIPIENT_EMAIL' => $recipientEmail,
+        ], $envOverrides);
+
+        $envAssign = '';
+        foreach (array_merge(['RECIPIENT_EMAIL' => $recipientEmail], $envOverrides) as $k => $v) {
+            $envAssign .= sprintf('$_ENV[%s] = %s; $_SERVER[%s] = %s; ', var_export($k, true), var_export($v, true), var_export($k, true), var_export($v, true));
+        }
+
+        $pdoSetup = $dbPath !== null
+            ? sprintf('$GLOBALS["TEST_PDO"] = new \\OceanViewFlats\\Tests\\Support\\StrictMysqlPdo("sqlite:" . %s); ', var_export($dbPath, true))
+            : '';
+
+        if ($failRecipientEmail !== null) {
+            $senderSetup = sprintf(
+                '$innerSender = new \\OceanViewFlats\\Domain\\Fulfillment\\InMemoryEmailSender(); '
+                . '$failTo = %s; '
+                . '$GLOBALS["TEST_EMAIL_SENDER"] = new class ($innerSender, $failTo) implements \\OceanViewFlats\\Domain\\Fulfillment\\EmailSenderInterface { '
+                . '    public function __construct(private readonly \\OceanViewFlats\\Domain\\Fulfillment\\InMemoryEmailSender $inner, private readonly string $failTo) {} '
+                . '    public function send(string $to, string $subject, string $htmlBody, array $headers = []): bool { '
+                . '        if ($to === $this->failTo) { return false; } '
+                . '        return $this->inner->send($to, $subject, $htmlBody, $headers); '
+                . '    } '
+                . '}; '
+                . 'register_shutdown_function(static function () use ($innerSender): void { '
+                . '    file_put_contents(%s, json_encode($innerSender->getSentMessages())); '
+                . '}); ',
+                var_export($failRecipientEmail, true),
+                var_export($sentCaptureFile, true)
+            );
+        } else {
+            $senderSetup = sprintf(
+                '$inMemorySender = new \\OceanViewFlats\\Domain\\Fulfillment\\InMemoryEmailSender(); '
+                . '$GLOBALS["TEST_EMAIL_SENDER"] = $inMemorySender; '
+                . 'register_shutdown_function(static function () use ($inMemorySender): void { '
+                . '    file_put_contents(%s, json_encode($inMemorySender->getSentMessages())); '
+                . '}); ',
+                var_export($sentCaptureFile, true)
+            );
+        }
+
+        $preamble = sprintf(
+            'ini_set("error_log", %s); require_once %s; %s%s%s',
+            var_export($errorLogFile, true),
+            var_export(dirname(__DIR__, 3) . '/vendor/autoload.php', true),
+            $envAssign,
+            $pdoSetup,
+            $senderSetup
+        );
+
+        $phpCode = $this->buildContactBootstrapPhp($mergedServer, $mergedPost, $statusCaptureFile, $preamble);
+        $result = $this->runPhpSubprocess(['php', '-r', $phpCode], $statusCaptureFile);
+        $decodedMessages = $this->readAndRemoveJsonFile($sentCaptureFile);
+        /** @var list<array<string, mixed>> $sentMessages */
+        $sentMessages = is_array($decodedMessages) ? array_values($decodedMessages) : [];
+
+        $errorLog = '';
+        if ($errorLogFile !== false && file_exists($errorLogFile)) {
+            $errorLog = (string) file_get_contents($errorLogFile);
+            @unlink($errorLogFile);
+        }
+
+        return array_merge($result, [
+            'sentMessages' => $sentMessages,
+            'errorLog' => $errorLog,
+        ]);
     }
 
     /**
@@ -467,6 +974,7 @@ final class ContactProcessorTest extends TestCase
             'HTTP_REFERER' => 'https://oceanviewflats.com/contact/index.html',
             'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest',
             'REMOTE_ADDR' => '127.0.0.1',
+            'DB_HOST' => '127.0.0.1;port=1',
         ];
     }
 

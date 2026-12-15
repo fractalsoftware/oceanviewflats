@@ -75,6 +75,7 @@ $dateTo = (string) ($filters['date_to'] ?? '');
                             <option value="cat:rates" <?= $selectedAction === 'cat:rates' ? 'selected' : '' ?>>All Rates & Pricing</option>
                             <option value="cat:blocks" <?= $selectedAction === 'cat:blocks' ? 'selected' : '' ?>>All Calendar Holds</option>
                             <option value="cat:expenses" <?= $selectedAction === 'cat:expenses' ? 'selected' : '' ?>>All Operational Expenses</option>
+                            <option value="cat:notifications" <?= $selectedAction === 'cat:notifications' ? 'selected' : '' ?>>All Admin Notifications</option>
                             <option value="cat:auth" <?= $selectedAction === 'cat:auth' ? 'selected' : '' ?>>All Authentication</option>
                             <option value="cat:system" <?= $selectedAction === 'cat:system' ? 'selected' : '' ?>>All System & Webhooks</option>
                         </optgroup>
@@ -113,10 +114,21 @@ $dateTo = (string) ($filters['date_to'] ?? '');
                             <option value="channel_sync_executed" <?= $selectedAction === 'channel_sync_executed' ? 'selected' : '' ?>>Channel Sync Executed</option>
                         </optgroup>
 
+                        <optgroup label="Admin Notifications">
+                            <option value="notification_preferences_updated" <?= $selectedAction === 'notification_preferences_updated' ? 'selected' : '' ?>>Notification Preferences Updated</option>
+                            <option value="notification_test_dispatched" <?= $selectedAction === 'notification_test_dispatched' ? 'selected' : '' ?>>Notification Test Dispatched</option>
+                        </optgroup>
+
                         <optgroup label="Authentication">
                             <option value="auth_login_success" <?= $selectedAction === 'auth_login_success' ? 'selected' : '' ?>>Login Success</option>
                             <option value="auth_login_failed" <?= $selectedAction === 'auth_login_failed' ? 'selected' : '' ?>>Login Failed</option>
                             <option value="auth_logout" <?= $selectedAction === 'auth_logout' ? 'selected' : '' ?>>Logout</option>
+                        </optgroup>
+
+                        <optgroup label="System & Webhooks">
+                            <option value="resurrection_defense_blocked" <?= $selectedAction === 'resurrection_defense_blocked' ? 'selected' : '' ?>>Resurrection Defense Blocked</option>
+                            <option value="external_partial_refund" <?= $selectedAction === 'external_partial_refund' ? 'selected' : '' ?>>External Partial Refund</option>
+                            <option value="external_post_stay_refund" <?= $selectedAction === 'external_post_stay_refund' ? 'selected' : '' ?>>External Post-Stay Refund</option>
                         </optgroup>
                     </select>
                 </div>

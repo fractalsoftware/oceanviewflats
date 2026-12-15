@@ -17,4 +17,10 @@ interface DirectHoldEmailRendererInterface
     public function renderHostSubject(Reservation $reservation): string;
 
     public function renderHoldEmailHtml(Reservation $reservation, Quote $quote): string;
+
+    /**
+     * Renders the English-only ADR 0012 PII-masked operational host notification HTML
+     * with an authenticated Admin Console deep link.
+     */
+    public function renderHostNotificationHtml(Reservation $reservation, Quote $quote): string;
 }

@@ -15,7 +15,8 @@ final class ReservationCancelledEvent
         public readonly Reservation $reservation,
         public readonly ActorContext $actorContext,
         public readonly CancellationResult $cancellationResult,
-        public readonly DateTimeImmutable $occurredAt = new DateTimeImmutable()
+        public readonly DateTimeImmutable $occurredAt = new DateTimeImmutable(),
+        public readonly string $reason = ''
     ) {
     }
 }

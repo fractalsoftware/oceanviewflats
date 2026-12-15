@@ -11,7 +11,7 @@ use OceanViewFlats\Domain\Reservation\Reservation;
 
 /**
  * Post-commit domain event published when a Cancellation Settlement Adjustment
- * opts in to notify the Primary Guest with an updated localized Cancellation Notice (ADR 0011).
+ * completes, carrying guest opt-in status and operational reason for host notices (ADR 0011, ADR 0017).
  */
 final class CancellationSettlementAdjustedEvent
 {
@@ -19,7 +19,8 @@ final class CancellationSettlementAdjustedEvent
         public readonly Reservation $reservation,
         public readonly ActorContext $actorContext,
         public readonly CancellationSettlementAdjustmentResult $adjustmentResult,
-        public readonly DateTimeImmutable $occurredAt = new DateTimeImmutable()
+        public readonly DateTimeImmutable $occurredAt = new DateTimeImmutable(),
+        public readonly string $reason = ''
     ) {
     }
 }

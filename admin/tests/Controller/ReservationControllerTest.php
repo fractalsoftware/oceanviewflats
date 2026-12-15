@@ -885,11 +885,14 @@ final class ReservationControllerTest extends TestCase
         $log = $logStmt->fetch(PDO::FETCH_ASSOC);
         $this->assertNotFalse($log);
 
-        // Verify emails were sent (guest confirmation + host notification)
+        // Verify emails were sent (guest confirmation + host notification routed to active subscribed admin)
         $sent = $this->emailSender->getSentMessages();
         $this->assertCount(2, $sent);
         $this->assertSame('elena@example.com', $sent[0]['to']);
-        $this->assertSame('rentals@oceanviewflats.com', $sent[1]['to']);
+        $this->assertSame('operator@oceanviewflats.com', $sent[1]['to']);
+        $this->assertStringContainsString('e****@example.com', $sent[1]['htmlBody']);
+        $this->assertStringNotContainsString('elena@example.com', $sent[1]['htmlBody']);
+        $this->assertStringContainsString('https://admin.oceanviewflats.com/reservations/' . $row['reservation_uid'], $sent[1]['htmlBody']);
     }
 
     public function testCreateManualReservationEmailFailureDoesNotRollback(): void
@@ -1582,7 +1585,12 @@ final class ReservationControllerTest extends TestCase
         $this->assertSame(200, $response->getStatusCode());
         $this->assertSame('reservationUpdated', $response->getHeader('HX-Trigger'));
         $this->assertCount(0, $this->paymentGateway->getRefundCalls());
-        $this->assertCount(0, $this->emailSender->getSentMessages());
+        // Guest cancellation email is suppressed for voided stays; active subscribed admin receives masked host notice
+        $sentEmails = $this->emailSender->getSentMessages();
+        $this->assertCount(1, $sentEmails);
+        $this->assertSame('operator@oceanviewflats.com', $sentEmails[0]['to']);
+        $this->assertStringContainsString('Airbnb cancelled with $0 host payout', $sentEmails[0]['htmlBody']);
+        $this->assertStringContainsString('https://admin.oceanviewflats.com/reservations/res-3', $sentEmails[0]['htmlBody']);
 
         $res = $this->repository->findByUid('res-3');
         $this->assertNotNull($res);

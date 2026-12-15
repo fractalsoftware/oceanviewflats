@@ -4,16 +4,25 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Tests\Unit\Domain\Fulfillment;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use OceanViewFlats\Admin\Audit\AuditLogger;
 use OceanViewFlats\Domain\Database\MigrationRunner;
 use OceanViewFlats\Domain\Fulfillment\AdminContext;
 use OceanViewFlats\Domain\Fulfillment\CondominiumClearance;
+use OceanViewFlats\Domain\Fulfillment\EmailSenderInterface;
 use OceanViewFlats\Domain\Fulfillment\GuestRegistryRequiredException;
 use OceanViewFlats\Domain\Fulfillment\GuestRegistrySubmission;
 use OceanViewFlats\Domain\Fulfillment\HuespedManagerClearanceSync;
 use OceanViewFlats\Domain\Fulfillment\HttpTransportInterface;
+use OceanViewFlats\Domain\Fulfillment\InMemoryEmailSender;
 use OceanViewFlats\Domain\Fulfillment\OccupantDetails;
 use OceanViewFlats\Domain\Fulfillment\PdoCondominiumClearanceRepository;
+use OceanViewFlats\Domain\Notifications\AdminNotificationDeliveryRepositoryInterface;
+use OceanViewFlats\Domain\Notifications\AdminNotificationDispatcher;
+use OceanViewFlats\Domain\Notifications\NotificationCategory;
+use OceanViewFlats\Domain\Notifications\PdoAdminNotificationDeliveryRepository;
+use OceanViewFlats\Domain\Notifications\PdoAdminNotificationPreferenceRepository;
 use OceanViewFlats\Domain\Reservation\PdoReservationRepository;
 use OceanViewFlats\Domain\Reservation\Reservation;
 use OceanViewFlats\Domain\Reservation\ReservationNotFoundException;
@@ -1176,6 +1185,273 @@ final class HuespedManagerClearanceSyncTest extends TestCase
         $this->assertTrue($clearance->isFailed());
         $this->assertStringContainsString('Datos por corregir - Revise la información - Huésped #1: El teléfono registrado para el consecutivo solo admite números (entre 7 y 15 dígitos).', $clearance->errorMessage ?? '');
         $this->assertStringNotContainsString('<style>', $clearance->errorMessage ?? '');
+    }
+
+    public function testFailedClearanceSyncAndManualRetryDispatchDeduplicatedMaskedImmediateAlerts(): void
+    {
+        $fixedNow = new DateTimeImmutable('2026-10-25 14:30:00', new DateTimeZone('America/Bogota'));
+
+        $this->pdo->exec("
+            INSERT INTO admin_users (id, email, password_hash, name, role, is_active)
+            VALUES
+                (1, 'super@oceanviewflats.com', 'hash', 'Super Admin', 'superadmin', 1),
+                (2, 'admin@oceanviewflats.com', 'hash', 'Primary Admin', 'admin', 1),
+                (3, 'manager@oceanviewflats.com', 'hash', 'Ops Manager', 'manager', 1),
+                (4, 'optedout@oceanviewflats.com', 'hash', 'Muted Manager', 'manager', 1),
+                (5, 'viewer@oceanviewflats.com', 'hash', 'Readonly Viewer', 'viewer', 1),
+                (6, 'inactive@oceanviewflats.com', 'hash', 'Disabled Admin', 'admin', 0);
+        ");
+
+        $prefRepo = new PdoAdminNotificationPreferenceRepository($this->pdo);
+        $prefRepo->setUserPreference(4, NotificationCategory::IMMEDIATE_OPERATIONAL_ALERTS, false, 4, $fixedNow);
+        $deliveryRepo = new PdoAdminNotificationDeliveryRepository($this->pdo);
+
+        $emailSender = new InMemoryEmailSender();
+        $notificationService = AdminNotificationDispatcher::createDefault(
+            pdo: $this->pdo,
+            emailSender: $emailSender,
+            fallbackEmail: 'fallback@oceanviewflats.com',
+            now: $fixedNow
+        );
+
+        $failingTransport = new class implements HttpTransportInterface {
+            public function post(string $url, array|string $data = [], array $headers = [], array $options = []): array
+            {
+                return [
+                    'statusCode' => 502,
+                    'body' => 'Bad Gateway contacting https://salguerosunset.huespedmanager.com.co/reg_guest_owner_pre.php?unit=1707&check=test-check-1707 for carlos.secret@example.com',
+                    'headers' => [],
+                    'cookies' => [],
+                    'error' => null,
+                ];
+            }
+        };
+
+        $resRepo = new PdoReservationRepository($this->pdo);
+        $reservation = Reservation::create(
+            reservationUid: 'ovf_res_alert_418',
+            propertyId: '1707',
+            guestName: 'Carlos Andres Mendoza',
+            guestEmail: 'carlos.secret@example.com',
+            guestPhone: '+57 315 555 9876',
+            checkIn: '2026-11-10',
+            checkOut: '2026-11-14',
+            totalPrice: 1800000.0,
+            status: ReservationStatus::CONFIRMED
+        )->withDoorCode('0776655#');
+        $resRepo->save($reservation);
+
+        $this->pdo->prepare('
+            INSERT INTO guest_registries (reservation_uid, property_id, check_in, check_out, guest_count, guests_payload)
+            VALUES (:uid, "1707", "2026-11-10", "2026-11-14", 1, :payload)
+        ')->execute([
+            ':uid' => 'ovf_res_alert_418',
+            ':payload' => json_encode([[
+                'name' => 'Carlos Andres Mendoza',
+                'first_name' => 'Carlos',
+                'last_name' => 'Mendoza',
+                'doc_type' => 'Passport',
+                'doc_num' => 'PA99887766',
+                'phone' => '+57 315 555 9876',
+                'email' => 'carlos.secret@example.com',
+                'country' => 'Colombia',
+            ]]),
+        ]);
+
+        $adapter = HuespedManagerClearanceSync::createDefault(
+            pdo: $this->pdo,
+            transport: $failingTransport,
+            notificationService: $notificationService,
+            now: $fixedNow
+        );
+
+        $submission = $this->createSampleSubmission(
+            uid: 'ovf_res_alert_418',
+            propertyId: '1707',
+            checkIn: '2026-11-10',
+            checkOut: '2026-11-14',
+            occupants: [new OccupantDetails(
+                index: 1,
+                name: 'Carlos Andres Mendoza',
+                age: 35,
+                docType: 'Passport',
+                docNum: 'PA99887766',
+                email: 'carlos.secret@example.com',
+                firstName: 'Carlos',
+                lastName: 'Mendoza',
+                phone: '+57 315 555 9876',
+                country: 'Colombia'
+            )],
+            primaryGuestEmail: 'carlos.secret@example.com'
+        );
+
+        // 1. Initial failed submission alerts superadmin, admin, and manager (3 emails)
+        $c1 = $adapter->syncSubmission($reservation, $submission);
+        $this->assertTrue($c1->isFailed());
+        $this->assertSame(1, $c1->attempts);
+
+        $sentAttempt1 = $emailSender->getSentMessages();
+        $this->assertCount(3, $sentAttempt1);
+        $this->assertSame(
+            ['super@oceanviewflats.com', 'admin@oceanviewflats.com', 'manager@oceanviewflats.com'],
+            array_column($sentAttempt1, 'to')
+        );
+
+        foreach ($sentAttempt1 as $msg) {
+            $this->assertStringContainsString('Condominium Clearance Sync Failed', $msg['subject']);
+            $this->assertStringContainsString('ovf_res_alert_418', $msg['htmlBody']);
+            $this->assertStringContainsString('1707', $msg['htmlBody']);
+            $this->assertStringContainsString('2026-11-10', $msg['htmlBody']);
+            $this->assertStringContainsString('2026-11-14', $msg['htmlBody']);
+            $this->assertStringContainsString('Initial Guest Registry Sync', $msg['htmlBody']);
+            $this->assertStringContainsString('#1', $msg['htmlBody']);
+            $this->assertStringContainsString('https://admin.oceanviewflats.com/reservations/ovf_res_alert_418', $msg['htmlBody']);
+
+            // Strict ADR 0012 masking & PIN omission
+            $this->assertStringContainsString('c****@example.com', $msg['htmlBody']);
+            $this->assertStringContainsString('****9876', $msg['htmlBody']);
+            $this->assertStringNotContainsString('carlos.secret@example.com', $msg['htmlBody']);
+            $this->assertStringNotContainsString('315 555 9876', $msg['htmlBody']);
+            $this->assertStringNotContainsString('PA99887766', $msg['htmlBody']);
+            $this->assertStringNotContainsString('0776655#', $msg['htmlBody']);
+            $this->assertStringNotContainsString('test-check-1707', $msg['htmlBody']);
+        }
+
+        // 2. Replaying the exact same attempt #1 (e.g. if clearance row had not incremented) deduplicates cleanly
+        $this->pdo->exec("DELETE FROM condominium_clearances WHERE reservation_uid = 'ovf_res_alert_418'");
+        $c1Replay = $adapter->syncSubmission($reservation, $submission);
+        $this->assertSame(1, $c1Replay->attempts);
+        $this->assertCount(3, $emailSender->getSentMessages()); // No duplicate sends!
+
+        // 3. A new manual admin retry failure increments attempts to #2 and alerts cleanly
+        $admin = new AdminContext(adminUserId: 2, ipAddress: '10.0.0.8', userAgent: 'AdminTest/1.0');
+        $c2 = $adapter->syncForReservation('ovf_res_alert_418', $admin);
+        $this->assertTrue($c2->isFailed());
+        $this->assertSame(2, $c2->attempts);
+
+        $allSent = $emailSender->getSentMessages();
+        $this->assertCount(6, $allSent);
+        $sentAttempt2 = array_slice($allSent, 3);
+        foreach ($sentAttempt2 as $msg) {
+            $this->assertStringContainsString('Condominium Clearance Retry Failed', $msg['subject']);
+            $this->assertStringContainsString('Manual Admin Retry', $msg['htmlBody']);
+            $this->assertStringContainsString('#2', $msg['htmlBody']);
+            $this->assertStringNotContainsString('0776655#', $msg['htmlBody']);
+        }
+
+        // Verify PII-free delivery ledger rows
+        $deliveries = $deliveryRepo->listRecent(20);
+        $this->assertCount(6, $deliveries);
+        foreach ($deliveries as $row) {
+            $this->assertSame(NotificationCategory::IMMEDIATE_OPERATIONAL_ALERTS->value, $row->category);
+            $this->assertSame('clearance_sync_failed', $row->eventType);
+            $this->assertSame(AdminNotificationDeliveryRepositoryInterface::STATUS_SENT, $row->status);
+            $this->assertStringNotContainsString('carlos.secret@example.com', $row->subject);
+            $this->assertStringNotContainsString('Carlos', $row->subject);
+        }
+    }
+
+    public function testClearanceAlertFailureIsIsolatedPerRecipientAndNeverRecurses(): void
+    {
+        $fixedNow = new DateTimeImmutable('2026-10-25 15:00:00', new DateTimeZone('America/Bogota'));
+
+        $this->pdo->exec("
+            INSERT INTO admin_users (id, email, password_hash, name, role, is_active)
+            VALUES
+                (1, 'failing-admin@oceanviewflats.com', 'hash', 'Failing Admin', 'superadmin', 1),
+                (2, 'healthy-manager@oceanviewflats.com', 'hash', 'Healthy Manager', 'manager', 1);
+        ");
+
+        $deliveryRepo = new PdoAdminNotificationDeliveryRepository($this->pdo);
+
+        // Recipient-selective failing EmailSenderInterface double
+        $selectiveSender = new class implements EmailSenderInterface {
+            /** @var list<string> */
+            public array $attemptedRecipients = [];
+            /** @var list<string> */
+            public array $deliveredRecipients = [];
+
+            public function send(string $to, string $subject, string $htmlBody, array $headers = []): bool
+            {
+                $this->attemptedRecipients[] = $to;
+                if ($to === 'failing-admin@oceanviewflats.com') {
+                    throw new RuntimeException('Simulated SMTP failure for admin');
+                }
+                $this->deliveredRecipients[] = $to;
+                return true;
+            }
+        };
+
+        $notificationService = AdminNotificationDispatcher::createDefault(
+            pdo: $this->pdo,
+            emailSender: $selectiveSender,
+            fallbackEmail: 'fallback@oceanviewflats.com',
+            now: $fixedNow
+        );
+
+        $failingTransport = new class implements HttpTransportInterface {
+            public function post(string $url, array|string $data = [], array $headers = [], array $options = []): array
+            {
+                return ['statusCode' => 503, 'body' => 'Portal Unavailable', 'headers' => [], 'cookies' => [], 'error' => null];
+            }
+        };
+
+        $adapter = HuespedManagerClearanceSync::createDefault(
+            pdo: $this->pdo,
+            transport: $failingTransport,
+            notificationService: $notificationService,
+            now: $fixedNow
+        );
+
+        $res = $this->createSampleReservation('ovf_res_non_recursive', '1606', '2026-11-20', '2026-11-22');
+        $sub = $this->createSampleSubmission('ovf_res_non_recursive', '1606', '2026-11-20', '2026-11-22', [$this->createSampleOccupant()]);
+
+        $clearance = $adapter->syncSubmission($res, $sub);
+        $this->assertTrue($clearance->isFailed());
+
+        // Strictly 2 attempts (1 per recipient) — ZERO recursive retries or failure-of-failure alerts!
+        $this->assertSame(
+            ['failing-admin@oceanviewflats.com', 'healthy-manager@oceanviewflats.com'],
+            $selectiveSender->attemptedRecipients
+        );
+        $this->assertSame(['healthy-manager@oceanviewflats.com'], $selectiveSender->deliveredRecipients);
+
+        $failedRows = $deliveryRepo->listRecent(20, null, AdminNotificationDeliveryRepositoryInterface::STATUS_FAILED);
+        $sentRows = $deliveryRepo->listRecent(20, null, AdminNotificationDeliveryRepositoryInterface::STATUS_SENT);
+        $this->assertCount(1, $failedRows);
+        $this->assertSame('user:1', $failedRows[0]->recipientScope);
+        $this->assertStringContainsString('Simulated SMTP failure for admin', (string) $failedRows[0]->errorMessage);
+        $this->assertCount(1, $sentRows);
+        $this->assertSame('user:2', $sentRows[0]->recipientScope);
+    }
+
+    public function testSuccessfulClearanceSyncDoesNotDispatchFailureAlert(): void
+    {
+        $this->pdo->exec("
+            INSERT INTO admin_users (id, email, password_hash, name, role, is_active)
+            VALUES (1, 'admin@oceanviewflats.com', 'hash', 'Primary Admin', 'admin', 1);
+        ");
+
+        $emailSender = new InMemoryEmailSender();
+        $notificationService = AdminNotificationDispatcher::createDefault($this->pdo, $emailSender);
+
+        $okTransport = new class implements HttpTransportInterface {
+            public function post(string $url, array|string $data = [], array $headers = [], array $options = []): array
+            {
+                if (str_contains($url, 'reg_guest_owner_pre.php')) {
+                    return ['statusCode' => 200, 'body' => json_encode(['last_id' => 321], JSON_THROW_ON_ERROR), 'headers' => [], 'cookies' => ['PHPSESSID' => 's'], 'error' => null];
+                }
+                return ['statusCode' => 302, 'body' => '', 'headers' => ['location' => 'success.php'], 'cookies' => [], 'error' => null];
+            }
+        };
+
+        $adapter = HuespedManagerClearanceSync::createDefault($this->pdo, $okTransport, $notificationService);
+        $res = $this->createSampleReservation('ovf_res_ok_silent', '1707', '2026-11-10', '2026-11-12');
+        $sub = $this->createSampleSubmission('ovf_res_ok_silent', '1707', '2026-11-10', '2026-11-12', [$this->createSampleOccupant()]);
+
+        $clearance = $adapter->syncSubmission($res, $sub);
+        $this->assertTrue($clearance->isSynced());
+        $this->assertSame(0, $emailSender->count());
     }
 }
 

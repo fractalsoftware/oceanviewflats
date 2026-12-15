@@ -3,9 +3,10 @@
  * OceanViewFlats - Background CLI Inbound Channel Synchronization Utility
  * PHP 8.3 Compatible
  *
- * Synchronizes external Online Travel Agency (Airbnb) iCalendar feeds
- * and updates local ephemeral calendar caches (avail_{property}.json)
- * and feed health status (channel_sync_status.json) without MySQL mutations (ADR 0002).
+ * Synchronizes external Online Travel Agency (Airbnb) iCalendar feeds,
+ * updates local ephemeral calendar caches (avail_{property}.json) and feed health
+ * status (channel_sync_status.json) without MySQL calendar mutations (ADR 0002),
+ * and evaluates optional immediate Admin Notification alerts & recovery notices (ADR 0017).
  *
  * Usage:
  *   php scripts/sync-channels.php [--force] [--property=1606|1707] [--help]

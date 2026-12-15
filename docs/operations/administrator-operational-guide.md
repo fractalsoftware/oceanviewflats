@@ -22,12 +22,13 @@ The Admin Console runs on an isolated subdomain (`admin.oceanviewflats.com`) wit
 │   │   └── .htaccess            <-- URL Rewriting, Strict CSP & HTTP Security Headers
 │   └── src/                     <-- Controllers, Repositories, Auth/CSRF Middleware, & HTMX Views (Views/)
 ├── src/
-│   ├── Domain/                  <-- Shared Domain Models (Access, Database, Finance, Fulfillment,
-│   │                            #   Payment, Privacy, Quote, Reservation, Security, Support)
+│   ├── Domain/                  <-- Shared Domain Models (Access, Cli, Database, Finance, Fulfillment,
+│   │                            #   Notifications, Payment, Privacy, Quote, Reservation, Security, Support)
 │   └── Infrastructure/          <-- Hexagonal Persistence, Refund, Audit, & Event Adapters
 ├── vendor/                      <-- Production Composer Autoloader & Dependencies
 └── scripts/                     <-- CLI Utilities (migrate.php, create-admin-user.php,
-                                 #   sync-channels.php, redact-expired-pii.php, generate-docs.php)
+                                 #   sync-channels.php, send-admin-notifications.php,
+                                 #   redact-expired-pii.php, generate-docs.php)
 ```
 
 ### Subdomain & SSL Setup in cPanel
@@ -56,7 +57,7 @@ Deployments are split across two independent GitHub Actions workflows connecting
 | `OVF_ADMIN_SESSION_SECRET` | Admin | 64-char random hex secret (`openssl rand -hex 32`) for session/CSRF signing and initial `setup.php` token |
 | `MERCADOPAGO_PUBLIC_KEY`, `MERCADOPAGO_ACCESS_TOKEN` | Both | Mercado Pago Checkout Bricks public key and server-to-server access token |
 | `MERCADOPAGO_WEBHOOK_SECRET` | Public | HMAC-SHA256 secret for validating incoming Mercado Pago webhook `x-signature` and `x-request-id` headers on `/api/mercadopago-webhook.php` |
-| `RECIPIENT_EMAIL` | Public | Host notification mailbox (`rentals@oceanviewflats.com`) |
+| `RECIPIENT_EMAIL` | Both | Emergency fallback notification mailbox (`rentals@oceanviewflats.com`) under [ADR 0017](../adr/0017-admin-notification-routing-and-digest-architecture.md). Used **only** when zero eligible active **Admin Users** match or when database lookup is unavailable; never double-sent during normal operation. Must be provisioned across Public, Admin, and CLI runtime environments. |
 | `CAPTCHA_SECRET` | Public | HMAC key for signing stateless mathematical CAPTCHA tokens |
 | `PROPERTY_1606_DOOR_CODE`, `PROPERTY_1606_WIFI_SSID`, `PROPERTY_1606_WIFI_PASSWORD` | Both | Fallback smart-lock PIN and Wi-Fi credentials for Property `1606` |
 | `PROPERTY_1707_DOOR_CODE`, `PROPERTY_1707_WIFI_SSID`, `PROPERTY_1707_WIFI_PASSWORD` | Both | Fallback smart-lock PIN and Wi-Fi credentials for Property `1707` |
@@ -92,7 +93,7 @@ Runtime API scripts never execute `ALTER TABLE` or `CREATE TABLE`. All schema mi
 - **Via One-Time Web Setup (Zero-SSH fallback before first admin user is created)**:
   Visit `https://admin.oceanviewflats.com/setup.php?token=<OVF_ADMIN_SESSION_SECRET>` and click **Run Database Migrations**. Once an administrator account exists in `admin_users`, `setup.php` permanently returns `HTTP 403 Forbidden`.
 
-### Managed MySQL Tables (13 Tables)
+### Managed MySQL Tables (14 Tables)
 
 1. **`reservations`**: Core booking ledger (`reservation_uid`, `property_id`, `check_in`, `check_out`, `total_price`, `refunded_amount`, `source`, `external_confirmation_code`, `channel_block_uid`, `status`, `registry_completed`, `door_code`, `max_guests`, Ley 1581 consent columns `privacy_policy_version`, `privacy_consent_at`, `privacy_consent_ip`, and `pii_redacted_at`).
 2. **`payment_idempotency`**: Double-charge prevention keyed by `idempotency_key`.
@@ -106,6 +107,8 @@ Runtime API scripts never execute `ALTER TABLE` or `CREATE TABLE`. All schema mi
 10. **`operational_alert_dismissals`**: Tracks operator dismissals of **Operational Alerts** on the **Dashboard Hub**.
 11. **`operational_expenses`**: Property (`1606`, `1707`) and portfolio-shared (`shared`, split 50/50) **Operational Expenses** by **Expense Category**.
 12. **`parafiscal_settlements`**: Quarterly FONTUR **Parafiscal Settlements** per Property (`1606` RNT `#270413`, `1707` RNT `#268781`), tracking taxable base, 0.25% contribution, statutory due date, settlement snapshot, and 1-to-1 link to `operational_expenses` ([ADR 0013](../adr/0013-fontur-parafiscal-contribution-and-expense-sync.md)).
+13. **`admin_notification_preferences`**: Per-user **Notification Preferences** (`admin_user_id`, `category`, `is_enabled`, `updated_by`, `updated_at`), resolving missing rows to default **ON** within the user's send-time RBAC role ceiling ([ADR 0017](../adr/0017-admin-notification-routing-and-digest-architecture.md)).
+14. **`admin_notification_deliveries`**: PII-free delivery ledger and idempotency lock (`dedupe_key`, `recipient_scope`, `category`, `event_type`, `recipient_user_id`, masked recipient email, generic subject, `status`, `error_message`, `created_at`) enforcing unique `(dedupe_key, recipient_scope)` deduplication across cron retries and cooldown windows ([ADR 0017](../adr/0017-admin-notification-routing-and-digest-architecture.md)).
 
 ---
 
@@ -129,7 +132,7 @@ Supported roles: `superadmin`, `admin`, `manager`, `viewer`. Note that `/financi
 
 ## 5. Scheduled Cron Jobs (cPanel)
 
-Configure two background cron jobs in cPanel (**Advanced** -> **Cron Jobs**):
+Configure four background cron jobs in cPanel (**Advanced** -> **Cron Jobs**):
 
 ### 5.1 Inbound Channel Sync (Every 15 Minutes — [ADR 0002](../adr/0002-external-bookings-as-ephemeral-channel-blocks.md))
 
@@ -154,6 +157,50 @@ Scrubs expired personal identification documents, contact details, door codes, v
 ```
 
 Operators can also trigger immediate PII redaction for an individual concluded or cancelled reservation from the Admin Console Reservation Dossier (**Redact PII** / `POST /reservations/{uid}/redact-pii`) to fulfill a guest Habeas Data (ARCO) suppression request.
+
+### 5.3 Daily Operational Digest (07:00 COT — [ADR 0017](../adr/0017-admin-notification-routing-and-digest-architecture.md))
+
+Evaluates Today + Tomorrow (48h) **Check-in Dates**, **Check-out Dates**, **Turnover Indicators**, starting **Maintenance Blocks**, active non-dismissed **Operational Alerts**, and unhealthy **Channel Sync** feeds in `America/Bogota`, appending a compact Days `+2..+6` outlook when triggered. Dispatches individually to active subscribed `superadmin`, `admin`, and `manager` **Admin Users** (with per-recipient RBAC filtering for `PENDING_PARAFISCAL_SETTLEMENT` and automatic quiet-day suppression) under idempotency key `operational_digest:YYYY-MM-DD`:
+
+```cron
+0 7 * * * /usr/local/bin/php /home/<user>/scripts/send-admin-notifications.php --type=operational-digest >> /home/<user>/logs/admin_notifications.log 2>&1
+```
+
+### 5.4 Monthly Financial Digest (1st of Month, 08:00 COT — [ADR 0017](../adr/0017-admin-notification-routing-and-digest-architecture.md))
+
+Generates a self-contained English HTML executive summary (zero CSV attachments) of the just-closed calendar month (`last_month` in `America/Bogota`) covering portfolio and per-**Property** (`1606`, `1707`) KPIs with Month-over-Month deltas, **Expense Category** and **Booking Source** splits, unpriced Airbnb **External Reservation** warnings, and quarterly FONTUR **Parafiscal Settlement** status, 20-Colombian-business-day due-date countdowns, and recalculation variance flags. Dispatches exclusively to active `superadmin` and `admin` **Admin Users** with `financial_parafiscal_reports` enabled (`manager` and `viewer` never receive it) under idempotency key `monthly_financial:YYYY-MM`:
+
+```cron
+0 8 1 * * /usr/local/bin/php /home/<user>/scripts/send-admin-notifications.php --type=monthly-financial >> /home/<user>/logs/admin_notifications.log 2>&1
+```
+
+### 5.5 Cron Timezone Verification, Manual Verification & Emergency Fallback
+
+- **Host Cron Timezone vs `America/Bogota` (COT = UTC-5, no DST)**: `scripts/send-admin-notifications.php` always evaluates business windows (`today`, `tomorrow`, `last_month`, and quarterly Parafiscal deadlines) strictly in `America/Bogota`. However, cPanel invokes cron schedules using the hosting server's OS timezone. Verify the host timezone over SSH or cPanel Terminal before saving your crontab:
+  ```bash
+  date && date +%Z%z
+  ```
+  - If the server reports **`-0500` (`COT` / `America/Bogota` without DST)**, use `0 7 * * *` (07:00 COT) and `0 8 1 * *` (08:00 COT on the 1st).
+  - If the server reports **`UTC` (`+0000`)**, shift both schedules by `+5` hours so they fire at 07:00 COT and 08:00 COT:
+    ```cron
+    0 12 * * * /usr/local/bin/php /home/<user>/scripts/send-admin-notifications.php --type=operational-digest >> /home/<user>/logs/admin_notifications.log 2>&1
+    0 13 1 * * /usr/local/bin/php /home/<user>/scripts/send-admin-notifications.php --type=monthly-financial >> /home/<user>/logs/admin_notifications.log 2>&1
+    ```
+  - If the server uses a DST-observing zone (e.g., `America/New_York` / `EST`–`EDT`), prefer setting `CRON_TZ=America/Bogota` if supported by the cPanel cron daemon, or verify the UTC offset across seasonal transitions.
+
+- **Manual `--dry-run` & `--force` CLI Commands**:
+  ```bash
+  # Evaluate recipients, triggers, and subjects without sending emails or writing ledger rows
+  /usr/local/bin/php /home/<user>/scripts/send-admin-notifications.php --type=operational-digest --dry-run
+  /usr/local/bin/php /home/<user>/scripts/send-admin-notifications.php --type=monthly-financial --dry-run
+
+  # Deliberate manual re-run bypassing period idempotency (records a distinct :force:<ts> ledger entry)
+  /usr/local/bin/php /home/<user>/scripts/send-admin-notifications.php --type=operational-digest --force
+  /usr/local/bin/php /home/<user>/scripts/send-admin-notifications.php --type=monthly-financial --force
+  ```
+  Re-running without `--force` on the same COT day (`operational_digest:YYYY-MM-DD`) or closed month (`monthly_financial:YYYY-MM`) safely skips already-recorded recipients (`skipped_duplicate`) without double-sending.
+
+- **`RECIPIENT_EMAIL` Emergency Fallback Topology**: Ensure `RECIPIENT_EMAIL` is populated in both `public_html/.htaccess` and `admin/public/.htaccess` (or `/home/<user>/.env` discovered by `EnvLoader`) so Public APIs, the Admin Console, and CLI cron scripts share identical emergency fallback availability if all eligible active **Admin Users** are deactivated or opted out, or if MySQL is temporarily unreachable during a Contact **Inquiry**.
 
 ---
 

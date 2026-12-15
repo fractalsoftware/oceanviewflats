@@ -84,9 +84,11 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
             );
         ');
 
-        $rateLimitFile = sys_get_temp_dir() . '/ovf_webhook_rate_limits.json';
-        if (file_exists($rateLimitFile)) {
-            @unlink($rateLimitFile);
+        foreach (['ovf_webhook_rate_limits.json', 'ovf_webhook_anomaly_throttle.json'] as $tempFile) {
+            $path = sys_get_temp_dir() . '/' . $tempFile;
+            if (file_exists($path)) {
+                @unlink($path);
+            }
         }
     }
 
@@ -95,9 +97,11 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
         if (file_exists($this->dbFile)) {
             @unlink($this->dbFile);
         }
-        $rateLimitFile = sys_get_temp_dir() . '/ovf_webhook_rate_limits.json';
-        if (file_exists($rateLimitFile)) {
-            @unlink($rateLimitFile);
+        foreach (['ovf_webhook_rate_limits.json', 'ovf_webhook_anomaly_throttle.json'] as $tempFile) {
+            $path = sys_get_temp_dir() . '/' . $tempFile;
+            if (file_exists($path)) {
+                @unlink($path);
+            }
         }
         parent::tearDown();
     }
@@ -605,6 +609,8 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
         $this->assertIsArray($resMissingReqId['json']);
         $this->assertFalse($resMissingReqId['json']['success'] ?? true);
         $this->assertStringContainsString('[MercadoPago Webhook Security]', $resMissingReqId['stderr']);
+        // Pre-throttle guard must prevent repeat DB connection attempts on already-throttled 403 floods
+        $this->assertStringNotContainsString('[MercadoPago Webhook Security Alert Skipped]', $resMissingReqId['stderr']);
 
         // Verify no database side-effects occurred
         $stmt = $this->assertQuery($this->pdo, "SELECT status, payment_status, mercadopago_payment_id FROM reservations WHERE reservation_uid = 'ovf-sig-missing'");
@@ -723,6 +729,366 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
     }
 
     /**
+     * Ticket #419: Subprocess HTTP tests for HMAC missing/invalid/expired signature anomalies
+     * verifying RBAC ceiling (superadmin/admin only), hourly rolling throttling, and incident count.
+     */
+    public function testWebhookHttpEndpointHmacAndReplayRejectionsDispatchThrottledPrivilegedAlertsWithIncidentCount(): void
+    {
+        $this->seedNotificationSchemaAndUsers();
+
+        $paymentId = '77889955';
+        $secret = 'test_mp_webhook_secret_key_2026';
+        $requestId = 'req-anomaly-419';
+        $t0Iso = '2026-10-15T14:10:00-05:00';
+        $t0Epoch = (new \DateTimeImmutable($t0Iso))->getTimestamp();
+
+        // 1. Missing headers at 14:10 -> 403 + privileged alert (hmac_missing)
+        $resMissing = $this->callWebhookHttpEndpoint(
+            body: ['type' => 'payment', 'data' => ['id' => $paymentId]],
+            query: [],
+            server: [
+                'MERCADOPAGO_WEBHOOK_SECRET' => $secret,
+                'REMOTE_ADDR' => '198.51.100.44',
+            ],
+            stagedPayment: null,
+            injectTestPdo: true,
+            testNow: $t0Iso,
+            captureEmails: true
+        );
+        $this->assertSame(403, $resMissing['statusCode']);
+        $this->assertCount(2, $resMissing['emails']);
+        $recipients = array_column($resMissing['emails'], 'to');
+        sort($recipients);
+        $this->assertSame(['admin@oceanviewflats.com', 'super@oceanviewflats.com'], $recipients);
+        $this->assertStringContainsString('Missing HMAC Signature Headers', $resMissing['emails'][0]['subject']);
+        $this->assertStringContainsString('198.51.100.44', $resMissing['emails'][0]['htmlBody']);
+
+        // 2. Invalid HMAC at 14:11 -> separate anomaly type, sends immediately (1 incident)
+        $resInvalid1 = $this->callWebhookHttpEndpoint(
+            body: ['type' => 'payment', 'data' => ['id' => $paymentId]],
+            query: [],
+            server: [
+                'HTTP_X_SIGNATURE' => "ts={$t0Epoch},v1=deadbeef0000",
+                'HTTP_X_REQUEST_ID' => $requestId,
+                'MERCADOPAGO_WEBHOOK_SECRET' => $secret,
+                'REMOTE_ADDR' => '198.51.100.45',
+            ],
+            stagedPayment: null,
+            injectTestPdo: true,
+            testNow: '2026-10-15T14:11:00-05:00',
+            captureEmails: true
+        );
+        $this->assertSame(403, $resInvalid1['statusCode']);
+        $this->assertCount(2, $resInvalid1['emails']);
+        $this->assertStringContainsString('Invalid HMAC Signature (1 incident)', $resInvalid1['emails'][0]['subject']);
+        $this->assertStringNotContainsString($secret, $resInvalid1['emails'][0]['htmlBody']);
+
+        // 3. Second & third invalid HMAC in same hour (14:15 & 14:25) -> throttled (0 emails)
+        $resInvalid2 = $this->callWebhookHttpEndpoint(
+            body: ['type' => 'payment', 'data' => ['id' => $paymentId]],
+            query: [],
+            server: [
+                'HTTP_X_SIGNATURE' => "ts={$t0Epoch},v1=deadbeef1111",
+                'HTTP_X_REQUEST_ID' => $requestId,
+                'MERCADOPAGO_WEBHOOK_SECRET' => $secret,
+            ],
+            stagedPayment: null,
+            injectTestPdo: true,
+            testNow: '2026-10-15T14:15:00-05:00',
+            captureEmails: true
+        );
+        $this->assertSame(403, $resInvalid2['statusCode']);
+        $this->assertCount(0, $resInvalid2['emails']);
+
+        $resInvalid3 = $this->callWebhookHttpEndpoint(
+            body: ['type' => 'payment', 'data' => ['id' => $paymentId]],
+            query: [],
+            server: [
+                'HTTP_X_SIGNATURE' => "ts={$t0Epoch},v1=deadbeef2222",
+                'HTTP_X_REQUEST_ID' => $requestId,
+                'MERCADOPAGO_WEBHOOK_SECRET' => $secret,
+            ],
+            stagedPayment: null,
+            injectTestPdo: true,
+            testNow: '2026-10-15T14:25:00-05:00',
+            captureEmails: true
+        );
+        $this->assertSame(403, $resInvalid3['statusCode']);
+        $this->assertCount(0, $resInvalid3['emails']);
+
+        // 4. Expired HMAC timestamp at 14:26 -> separate anomaly type (hmac_expired), sends immediately
+        $staleTs = (string) ($t0Epoch - 600);
+        $staleManifest = "id:{$paymentId};request-id:{$requestId};ts:{$staleTs};";
+        $staleV1 = hash_hmac('sha256', $staleManifest, $secret);
+        $resExpired = $this->callWebhookHttpEndpoint(
+            body: ['type' => 'payment', 'data' => ['id' => $paymentId]],
+            query: [],
+            server: [
+                'HTTP_X_SIGNATURE' => "ts={$staleTs},v1={$staleV1}",
+                'HTTP_X_REQUEST_ID' => $requestId,
+                'MERCADOPAGO_WEBHOOK_SECRET' => $secret,
+            ],
+            stagedPayment: null,
+            injectTestPdo: true,
+            testNow: '2026-10-15T14:26:00-05:00',
+            captureEmails: true
+        );
+        $this->assertSame(403, $resExpired['statusCode']);
+        $this->assertCount(2, $resExpired['emails']);
+        $this->assertStringContainsString('Expired Signature Timestamp', $resExpired['emails'][0]['subject']);
+
+        // 5. Invalid HMAC in next rolling hour (15:15, >60m after 14:11) -> sends with 3 incidents!
+        $resInvalidNextHour = $this->callWebhookHttpEndpoint(
+            body: ['type' => 'payment', 'data' => ['id' => $paymentId]],
+            query: [],
+            server: [
+                'HTTP_X_SIGNATURE' => "ts={$t0Epoch},v1=deadbeef3333",
+                'HTTP_X_REQUEST_ID' => $requestId,
+                'MERCADOPAGO_WEBHOOK_SECRET' => $secret,
+            ],
+            stagedPayment: null,
+            injectTestPdo: true,
+            testNow: '2026-10-15T15:15:00-05:00',
+            captureEmails: true
+        );
+        $this->assertSame(403, $resInvalidNextHour['statusCode']);
+        $this->assertCount(2, $resInvalidNextHour['emails']);
+        $this->assertStringContainsString('(3 incidents)', $resInvalidNextHour['emails'][0]['subject']);
+        $this->assertStringContainsString('3 incident(s)', $resInvalidNextHour['emails'][0]['htmlBody']);
+    }
+
+    /**
+     * Ticket #419: Subprocess HTTP tests for currency mismatch, underpayment, Resurrection Defense,
+     * and external refunds verifying RBAC exclusion, PII masking, audit logging, and deduplication.
+     */
+    public function testWebhookHttpEndpointIntegrityResurrectionAndExternalRefundAlerts(): void
+    {
+        $this->seedNotificationSchemaAndUsers();
+        [$checkIn, $checkOut] = RelativeStayDates::future(45, 4);
+
+        $this->pdo->exec("
+            INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, payment_status, door_code)
+            VALUES
+                ('ovf-http-pending', '1606', 'Pending Check', 'pending.secret@example.com', '+573001112233', '{$checkIn}', '{$checkOut}', 750000.00, 'pending_payment', 'pending', '011223#'),
+                ('ovf-http-cancelled', '1707', 'Cancelled Check', 'cancelled.secret@example.com', '+573009998877', '{$checkIn}', '{$checkOut}', 950000.00, 'cancelled', 'cancelled', '044556#'),
+                ('ovf-http-partial', '1606', 'Partial Check', 'partial.secret@example.com', '+573007776655', '{$checkIn}', '{$checkOut}', 1200000.00, 'confirmed', 'approved', '077889#');
+        ");
+
+        $secret = 'test_mp_webhook_secret_key_2026';
+        $t0Iso = '2026-10-15T16:00:00-05:00';
+        $t0Epoch = (new \DateTimeImmutable($t0Iso))->getTimestamp();
+
+        $signHeaders = static function (string $paymentId, string $reqId) use ($secret, $t0Epoch): array {
+            $ts = (string) $t0Epoch;
+            $v1 = hash_hmac('sha256', "id:{$paymentId};request-id:{$reqId};ts:{$ts};", $secret);
+
+            return [
+                'HTTP_X_SIGNATURE' => "ts={$ts},v1={$v1}",
+                'HTTP_X_REQUEST_ID' => $reqId,
+                'MERCADOPAGO_WEBHOOK_SECRET' => $secret,
+            ];
+        };
+
+        // 1. Currency mismatch (USD != COP) -> 422 + privileged alert
+        $resUsd = $this->callWebhookHttpEndpoint(
+            body: ['type' => 'payment', 'data' => ['id' => 'pay_usd_1']],
+            query: [],
+            server: $signHeaders('pay_usd_1', 'req-usd-1'),
+            stagedPayment: [
+                'id' => 'pay_usd_1',
+                'status' => 'approved',
+                'external_reference' => 'ovf-http-pending',
+                'transaction_amount' => 750000.00,
+                'currency_id' => 'USD',
+                'payment_method_id' => 'visa',
+            ],
+            injectTestPdo: true,
+            testNow: $t0Iso,
+            captureEmails: true
+        );
+        $this->assertSame(422, $resUsd['statusCode'], $resUsd['stderr']);
+        $this->assertCount(2, $resUsd['emails']);
+        $this->assertStringContainsString('Currency Mismatch', $resUsd['emails'][0]['subject']);
+
+        // 2. Underpayment (300,000 < 750,000 COP) -> 422 + privileged alert
+        $resUnder = $this->callWebhookHttpEndpoint(
+            body: ['type' => 'payment', 'data' => ['id' => 'pay_under_1']],
+            query: [],
+            server: $signHeaders('pay_under_1', 'req-under-1'),
+            stagedPayment: [
+                'id' => 'pay_under_1',
+                'status' => 'approved',
+                'external_reference' => 'ovf-http-pending',
+                'transaction_amount' => 300000.00,
+                'currency_id' => 'COP',
+                'payment_method_id' => 'visa',
+            ],
+            injectTestPdo: true,
+            testNow: $t0Iso,
+            captureEmails: true
+        );
+        $this->assertSame(422, $resUnder['statusCode'], $resUnder['stderr']);
+        $this->assertCount(2, $resUnder['emails']);
+        $this->assertStringContainsString('Underpayment Rejected', $resUnder['emails'][0]['subject']);
+
+        // 3. Resurrection Defense hit -> 200 ignored_cancelled_terminal + audit log + masked privileged alert + replay dedupe
+        $resResurrect1 = $this->callWebhookHttpEndpoint(
+            body: ['type' => 'payment', 'data' => ['id' => 'pay_res_1']],
+            query: [],
+            server: $signHeaders('pay_res_1', 'req-res-1'),
+            stagedPayment: [
+                'id' => 'pay_res_1',
+                'status' => 'approved',
+                'external_reference' => 'ovf-http-cancelled',
+                'transaction_amount' => 950000.00,
+                'currency_id' => 'COP',
+                'payment_method_id' => 'visa',
+            ],
+            injectTestPdo: true,
+            testNow: $t0Iso,
+            captureEmails: true
+        );
+        $this->assertSame(200, $resResurrect1['statusCode'], $resResurrect1['stderr']);
+        $this->assertSame('ignored_cancelled_terminal', $resResurrect1['json']['status'] ?? null);
+        $this->assertCount(2, $resResurrect1['emails']);
+        $recipients = array_column($resResurrect1['emails'], 'to');
+        sort($recipients);
+        $this->assertSame(['admin@oceanviewflats.com', 'super@oceanviewflats.com'], $recipients);
+        $this->assertStringContainsString('c****@example.com', $resResurrect1['emails'][0]['htmlBody']);
+        $this->assertStringNotContainsString('cancelled.secret@example.com', $resResurrect1['emails'][0]['htmlBody']);
+        $this->assertStringNotContainsString('044556#', $resResurrect1['emails'][0]['htmlBody']);
+
+        // Audit log persisted
+        $auditStmt = $this->assertQuery(
+            $this->pdo,
+            "SELECT action, entity_type, entity_id FROM admin_audit_logs WHERE entity_id = 'ovf-http-cancelled' AND action = 'resurrection_defense_blocked'"
+        );
+        $auditRow = $auditStmt->fetch();
+        $auditStmt->closeCursor();
+        $this->assertIsArray($auditRow);
+        $this->assertSame('reservation', $auditRow['entity_type']);
+
+        // Replay of same Resurrection Defense payment ID sends 0 additional emails
+        $resResurrect2 = $this->callWebhookHttpEndpoint(
+            body: ['type' => 'payment', 'data' => ['id' => 'pay_res_1']],
+            query: [],
+            server: $signHeaders('pay_res_1', 'req-res-2'),
+            stagedPayment: [
+                'id' => 'pay_res_1',
+                'status' => 'approved',
+                'external_reference' => 'ovf-http-cancelled',
+                'transaction_amount' => 950000.00,
+                'currency_id' => 'COP',
+                'payment_method_id' => 'visa',
+            ],
+            injectTestPdo: true,
+            testNow: $t0Iso,
+            captureEmails: true
+        );
+        $this->assertSame(200, $resResurrect2['statusCode']);
+        $this->assertCount(0, $resResurrect2['emails']);
+
+        // 4. External partial refund -> 200 + privileged alert + replay dedupe
+        $resPartial1 = $this->callWebhookHttpEndpoint(
+            body: ['type' => 'payment', 'data' => ['id' => 'pay_part_1']],
+            query: [],
+            server: $signHeaders('pay_part_1', 'req-part-1'),
+            stagedPayment: [
+                'id' => 'pay_part_1',
+                'status' => 'partially_refunded',
+                'external_reference' => 'ovf-http-partial',
+                'transaction_amount' => 1200000.00,
+                'transaction_amount_refunded' => 350000.00,
+                'currency_id' => 'COP',
+                'refunds' => [
+                    ['id' => 991100, 'payment_id' => 'pay_part_1', 'amount' => 350000.00, 'status' => 'approved'],
+                ],
+            ],
+            injectTestPdo: true,
+            testNow: $t0Iso,
+            captureEmails: true
+        );
+        $this->assertSame(200, $resPartial1['statusCode'], $resPartial1['stderr']);
+        $this->assertCount(2, $resPartial1['emails']);
+        $this->assertStringContainsString('External Partial Refund', $resPartial1['emails'][0]['subject']);
+        $this->assertStringContainsString('https://admin.oceanviewflats.com/reservations/ovf-http-partial', $resPartial1['emails'][0]['htmlBody']);
+        $this->assertStringNotContainsString('partial.secret@example.com', $resPartial1['emails'][0]['htmlBody']);
+
+        // Replay of exact same partial refund amount sends 0 emails
+        $resPartial2 = $this->callWebhookHttpEndpoint(
+            body: ['type' => 'payment', 'data' => ['id' => 'pay_part_1']],
+            query: [],
+            server: $signHeaders('pay_part_1', 'req-part-2'),
+            stagedPayment: [
+                'id' => 'pay_part_1',
+                'status' => 'partially_refunded',
+                'external_reference' => 'ovf-http-partial',
+                'transaction_amount' => 1200000.00,
+                'transaction_amount_refunded' => 350000.00,
+                'currency_id' => 'COP',
+                'refunds' => [
+                    ['id' => 991100, 'payment_id' => 'pay_part_1', 'amount' => 350000.00, 'status' => 'approved'],
+                ],
+            ],
+            injectTestPdo: true,
+            testNow: $t0Iso,
+            captureEmails: true
+        );
+        $this->assertSame(200, $resPartial2['statusCode']);
+        $this->assertCount(0, $resPartial2['emails']);
+    }
+
+    private function seedNotificationSchemaAndUsers(): void
+    {
+        $this->pdo->exec("
+            CREATE TABLE IF NOT EXISTS admin_users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL DEFAULT '',
+                name TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'admin',
+                is_active INTEGER NOT NULL DEFAULT 1,
+                failed_login_attempts INTEGER NOT NULL DEFAULT 0,
+                locked_until TEXT DEFAULT NULL,
+                last_login_at TEXT DEFAULT NULL,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS admin_notification_preferences (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                admin_user_id INTEGER NOT NULL,
+                category TEXT NOT NULL,
+                is_enabled INTEGER NOT NULL DEFAULT 1,
+                updated_by INTEGER DEFAULT NULL,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (admin_user_id, category)
+            );
+
+            CREATE TABLE IF NOT EXISTS admin_notification_deliveries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                dedupe_key TEXT NOT NULL,
+                recipient_scope TEXT NOT NULL,
+                category TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                recipient_user_id INTEGER DEFAULT NULL,
+                recipient_email_masked TEXT NOT NULL,
+                subject TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'sent',
+                error_message TEXT DEFAULT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (dedupe_key, recipient_scope)
+            );
+
+            INSERT INTO admin_users (id, email, password_hash, name, role, is_active) VALUES
+                (1, 'super@oceanviewflats.com', 'hash', 'Sofia Super', 'superadmin', 1),
+                (2, 'admin@oceanviewflats.com', 'hash', 'Andres Admin', 'admin', 1),
+                (3, 'manager@oceanviewflats.com', 'hash', 'Mateo Manager', 'manager', 1),
+                (4, 'viewer@oceanviewflats.com', 'hash', 'Valeria Viewer', 'viewer', 1);
+        ");
+    }
+
+    /**
      * Executes public/api/mercadopago-webhook.php via an isolated PHP subprocess to test the HTTP boundary.
      *
      * @param array<string, mixed> $body
@@ -730,14 +1096,16 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
      * @param array<string, string> $server
      * @param array<string, mixed>|null $stagedPayment
      * @param bool $injectTestPdo
-     * @return array{exitCode: int, statusCode: int, stdout: string, stderr: string, json: ?array<string, mixed>}
+     * @return array{exitCode: int, statusCode: int, stdout: string, stderr: string, json: ?array<string, mixed>, emails: list<array{to: string, subject: string, htmlBody: string, headers: array<string, string>}>}
      */
     private function callWebhookHttpEndpoint(
         array $body,
         array $query = [],
         array $server = [],
         ?array $stagedPayment = null,
-        bool $injectTestPdo = true
+        bool $injectTestPdo = true,
+        ?string $testNow = null,
+        bool $captureEmails = false
     ): array {
         $rateLimitFile = sys_get_temp_dir() . '/ovf_webhook_rate_limits.json';
         if (file_exists($rateLimitFile)) {
@@ -746,6 +1114,7 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
 
         $statusFile = sys_get_temp_dir() . '/ovf_webhook_status_' . uniqid('', true) . '.txt';
         $errorLogFile = sys_get_temp_dir() . '/ovf_webhook_errlog_' . uniqid('', true) . '.log';
+        $emailsFile = sys_get_temp_dir() . '/ovf_webhook_emails_' . uniqid('', true) . '.json';
 
         $defaultServer = [
             'REQUEST_METHOD' => 'POST',
@@ -759,6 +1128,9 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
             'register_shutdown_function(static function (): void {',
             '    $code = http_response_code();',
             '    file_put_contents(' . var_export($statusFile, true) . ', (string) (is_int($code) ? $code : 200));',
+            '    if (isset($GLOBALS["TEST_EMAIL_SENDER"]) && $GLOBALS["TEST_EMAIL_SENDER"] instanceof \OceanViewFlats\Domain\Fulfillment\InMemoryEmailSender) {',
+            '        file_put_contents(' . var_export($emailsFile, true) . ', json_encode($GLOBALS["TEST_EMAIL_SENDER"]->getSentMessages()));',
+            '    }',
             '});',
             'require_once ' . var_export(dirname(__DIR__, 3) . '/vendor/autoload.php', true) . ';',
         ];
@@ -773,18 +1145,26 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
 
         $prependLines[] = sprintf('$_GET = %s;', var_export($query, true));
 
+        if ($testNow !== null) {
+            $prependLines[] = sprintf('$GLOBALS["TEST_NOW"] = %s;', var_export($testNow, true));
+        }
+
         if ($injectTestPdo) {
             $prependLines[] = sprintf(
                 '$GLOBALS["TEST_PDO"] = new PDO(%s, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);',
                 var_export('sqlite:' . $this->dbFile, true)
             );
+            $prependLines[] = '$GLOBALS["TEST_PDO"]->exec("PRAGMA busy_timeout = 5000");';
+        }
+
+        if ($captureEmails || $stagedPayment !== null) {
+            $prependLines[] = '$GLOBALS["TEST_EMAIL_SENDER"] = new \OceanViewFlats\Domain\Fulfillment\InMemoryEmailSender();';
         }
 
         if ($stagedPayment !== null) {
             $prependLines[] = '$gateway = new \OceanViewFlats\Domain\Payment\InMemoryPaymentGateway();';
             $prependLines[] = sprintf('$gateway->stagePaymentArray(%s);', var_export($stagedPayment, true));
             $prependLines[] = '$GLOBALS["TEST_PAYMENT_GATEWAY"] = $gateway;';
-            $prependLines[] = '$GLOBALS["TEST_EMAIL_SENDER"] = new \OceanViewFlats\Domain\Fulfillment\InMemoryEmailSender();';
         }
 
         $prependLines[] = sprintf('require %s;', var_export(dirname(__DIR__, 3) . '/public/api/mercadopago-webhook.php', true));
@@ -818,15 +1198,38 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
 
         $statusCode = file_exists($statusFile) ? (int) trim((string) file_get_contents($statusFile)) : 200;
         $loggedErrors = file_exists($errorLogFile) ? (string) file_get_contents($errorLogFile) : '';
+        /** @var list<array{to: string, subject: string, htmlBody: string, headers: array<string, string>}> $capturedEmails */
+        $capturedEmails = [];
+        if (file_exists($emailsFile)) {
+            $decoded = json_decode((string) file_get_contents($emailsFile), true);
+            if (is_array($decoded)) {
+                foreach ($decoded as $item) {
+                    if (is_array($item)) {
+                        /** @var array<string, string> $headers */
+                        $headers = is_array($item['headers'] ?? null) ? $item['headers'] : [];
+                        $capturedEmails[] = [
+                            'to' => (string) ($item['to'] ?? ''),
+                            'subject' => (string) ($item['subject'] ?? ''),
+                            'htmlBody' => (string) ($item['htmlBody'] ?? ''),
+                            'headers' => $headers,
+                        ];
+                    }
+                }
+            }
+        }
         @unlink($statusFile);
         @unlink($errorLogFile);
+        @unlink($emailsFile);
+
+        $decodedStdout = json_decode((string) $stdout, true);
 
         return [
             'exitCode' => $exitCode,
             'statusCode' => $statusCode,
             'stdout' => (string) $stdout,
             'stderr' => (string) $stderr . $loggedErrors,
-            'json' => json_decode((string) $stdout, true),
+            'json' => is_array($decodedStdout) ? $decodedStdout : null,
+            'emails' => $capturedEmails,
         ];
     }
 

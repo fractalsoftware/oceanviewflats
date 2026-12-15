@@ -7,6 +7,9 @@ namespace OceanViewFlats\Tests\Domain\Reservation;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
+use OceanViewFlats\Admin\Tests\Support\AdminDatabaseTestHelper;
+use OceanViewFlats\Domain\Fulfillment\InMemoryEmailSender;
+use OceanViewFlats\Domain\Notifications\AdminNotificationDispatcher;
 use OceanViewFlats\Domain\Payment\BookingPaymentRequest;
 use OceanViewFlats\Domain\Payment\InMemoryPaymentGateway;
 use OceanViewFlats\Domain\Payment\PaymentDetails;
@@ -2693,7 +2696,11 @@ final class ReservationLifecycleEngineTest extends TestCase
             )
         );
         $this->assertFalse($noOptIn->emailSent);
-        $this->assertEmpty($this->eventPublisherAdapter->getSettlementAdjustedEvents());
+        $noOptInEvents = $this->eventPublisherAdapter->getSettlementAdjustedEvents();
+        $this->assertCount(1, $noOptInEvents);
+        $this->assertFalse($noOptInEvents[0]->adjustmentResult->emailSent);
+        $this->assertSame('Internal adjustment without email', $noOptInEvents[0]->reason);
+        $this->eventPublisherAdapter->clear();
 
         $optedIn = $this->engine->adjustCancellationSettlement(
             'ovf_notice_eligible',
@@ -2707,11 +2714,13 @@ final class ReservationLifecycleEngineTest extends TestCase
         $events = $this->eventPublisherAdapter->getSettlementAdjustedEvents();
         $this->assertCount(1, $events);
         $this->assertSame('ovf_notice_eligible', $events[0]->reservation->reservationUid);
+        $this->assertTrue($events[0]->adjustmentResult->emailSent);
+        $this->assertSame('Full goodwill refund with guest notice', $events[0]->reason);
         $this->assertSame(1000000.0, $events[0]->adjustmentResult->newRefundedAmountCop);
         $this->assertSame(0.0, $events[0]->adjustmentResult->newPolicyRetentionCop);
         $this->eventPublisherAdapter->clear();
 
-        // 2. Void mode suppresses email even when sendCancellationEmail = true
+        // 2. Void mode suppresses guest email even when sendCancellationEmail = true
         $voidSuppressed = $this->engine->adjustCancellationSettlement(
             'ovf_notice_eligible',
             new CancellationSettlementAdjustmentRequest(
@@ -2721,9 +2730,12 @@ final class ReservationLifecycleEngineTest extends TestCase
             )
         );
         $this->assertFalse($voidSuppressed->emailSent);
-        $this->assertEmpty($this->eventPublisherAdapter->getSettlementAdjustedEvents());
+        $voidEvents = $this->eventPublisherAdapter->getSettlementAdjustedEvents();
+        $this->assertCount(1, $voidEvents);
+        $this->assertFalse($voidEvents[0]->adjustmentResult->emailSent);
+        $this->eventPublisherAdapter->clear();
 
-        // 3. PII-redacted stay suppresses email even when sendCancellationEmail = true
+        // 3. PII-redacted stay suppresses guest email even when sendCancellationEmail = true
         $redacted = Reservation::create(
             reservationUid: 'ovf_notice_redacted',
             propertyId: '1606',
@@ -2749,9 +2761,12 @@ final class ReservationLifecycleEngineTest extends TestCase
             )
         );
         $this->assertFalse($redactedResult->emailSent);
-        $this->assertEmpty($this->eventPublisherAdapter->getSettlementAdjustedEvents());
+        $redactedEvents = $this->eventPublisherAdapter->getSettlementAdjustedEvents();
+        $this->assertCount(1, $redactedEvents);
+        $this->assertFalse($redactedEvents[0]->adjustmentResult->emailSent);
+        $this->eventPublisherAdapter->clear();
 
-        // 4. Placeholder / external email addresses suppress email even when sendCancellationEmail = true
+        // 4. Placeholder / external email addresses suppress guest email even when sendCancellationEmail = true
         foreach ([
             'res-abnb-ph1' => 'airbnb-123@guest.oceanviewflats.com',
             'res-abnb-ph2' => 'masked-guest@guest.airbnb.com',
@@ -2781,7 +2796,11 @@ final class ReservationLifecycleEngineTest extends TestCase
             );
             $this->assertFalse($res->emailSent, 'Expected email suppression for ' . $placeholderEmail);
         }
-        $this->assertEmpty($this->eventPublisherAdapter->getSettlementAdjustedEvents());
+        $placeholderEvents = $this->eventPublisherAdapter->getSettlementAdjustedEvents();
+        $this->assertCount(3, $placeholderEvents);
+        foreach ($placeholderEvents as $placeholderEvent) {
+            $this->assertFalse($placeholderEvent->adjustmentResult->emailSent);
+        }
     }
 
     public function testAdjustCancellationSettlementDispatchesGatewayRefundStrictlyBeforeDbTransaction(): void
@@ -2990,5 +3009,319 @@ final class ReservationLifecycleEngineTest extends TestCase
         // 3. Unknown UID throws ReservationNotFoundException
         $this->expectException(ReservationNotFoundException::class);
         $this->engine->previewCancellationSettlementAdjustment('ovf_does_not_exist');
+    }
+
+    // =========================================================================
+    // Privileged Payment & Security Anomaly Alerts (Ticket #419 / ADR 0017)
+    // =========================================================================
+
+    /**
+     * @return array{engine: ReservationLifecycleEngine, emailSender: InMemoryEmailSender, pdo: \PDO}
+     */
+    private function createAlertWiredEngine(DateTimeImmutable $now, ?\PDO $existingPdo = null, ?InMemoryEmailSender $existingSender = null): array
+    {
+        $pdo = $existingPdo ?? AdminDatabaseTestHelper::createDatabase();
+        if ($existingPdo === null) {
+            $pdo->exec("
+                INSERT INTO admin_users (id, email, password_hash, name, role, is_active) VALUES
+                    (1, 'super@oceanviewflats.com', 'hash', 'Sofia Super', 'superadmin', 1),
+                    (2, 'admin@oceanviewflats.com', 'hash', 'Andres Admin', 'admin', 1),
+                    (3, 'manager@oceanviewflats.com', 'hash', 'Mateo Manager', 'manager', 1),
+                    (4, 'viewer@oceanviewflats.com', 'hash', 'Valeria Viewer', 'viewer', 1);
+            ");
+        }
+
+        $emailSender = $existingSender ?? new InMemoryEmailSender();
+        $dispatcher = AdminNotificationDispatcher::createDefault(
+            pdo: $pdo,
+            emailSender: $emailSender,
+            fallbackEmail: 'fallback@oceanviewflats.com',
+            now: $now
+        );
+
+        $engine = new ReservationLifecycleEngine(
+            persistencePort: $this->persistenceAdapter,
+            paymentGateway: $this->paymentGateway,
+            eventPublisherPort: $this->eventPublisherAdapter,
+            auditPort: $this->auditAdapter,
+            ledger: $this->ledger,
+            quoteEngine: $this->quoteEngine,
+            notificationService: $dispatcher,
+            now: $now
+        );
+
+        return ['engine' => $engine, 'emailSender' => $emailSender, 'pdo' => $pdo];
+    }
+
+    public function testResurrectionDefenseRecordsAuditLogAndEmitsDeduplicatedPrivilegedAlertForCancelledAndConcluded(): void
+    {
+        $now = new DateTimeImmutable('2026-10-15 10:00:00', $this->tz);
+        $wired = $this->createAlertWiredEngine($now);
+        $engine = $wired['engine'];
+        $emailSender = $wired['emailSender'];
+
+        [$futureIn, $futureOut] = RelativeStayDates::future(30, 4);
+        $cancelled = Reservation::create(
+            reservationUid: 'ovf_resurrect_cancel_419',
+            propertyId: '1606',
+            guestName: 'Cancelled Target',
+            guestEmail: 'cancel.raw@example.com',
+            guestPhone: '+573001119999',
+            checkIn: $futureIn,
+            checkOut: $futureOut,
+            totalPrice: 1200000.0,
+            status: ReservationStatus::CANCELLED,
+            doorCode: '077889#'
+        );
+        $this->persistenceAdapter->save($cancelled);
+
+        $this->paymentGateway->stagePaymentArray([
+            'id' => 'pay_late_cancel_419',
+            'status' => 'approved',
+            'currency_id' => 'COP',
+            'external_reference' => 'ovf_resurrect_cancel_419',
+            'transaction_amount' => 1200000.0,
+            'payment_method_id' => 'visa',
+        ]);
+
+        // 1. First late approved webhook on cancelled stay -> audit log + privileged alert only
+        $res1 = $engine->reconcileWebhookPayment('pay_late_cancel_419');
+        $this->assertTrue($res1->success);
+        $this->assertSame('ignored_cancelled_terminal', $res1->status);
+
+        $auditActions = array_values(array_filter(
+            $this->auditAdapter->getRecords(),
+            static fn (array $r): bool => $r['action'] === 'resurrection_defense_blocked'
+                && $r['entityId'] === 'ovf_resurrect_cancel_419'
+        ));
+        $this->assertCount(1, $auditActions);
+        $this->assertSame('reservation', $auditActions[0]['entityType']);
+        $this->assertSame('pay_late_cancel_419', $auditActions[0]['payloadAfter']['payment_id'] ?? null);
+
+        $messages = $emailSender->getSentMessages();
+        $this->assertCount(2, $messages);
+        $recipients = array_column($messages, 'to');
+        sort($recipients);
+        $this->assertSame(['admin@oceanviewflats.com', 'super@oceanviewflats.com'], $recipients);
+
+        $body = $messages[0]['htmlBody'];
+        $this->assertStringContainsString('c****@example.com', $body);
+        $this->assertStringContainsString('****9999', $body);
+        $this->assertStringNotContainsString('cancel.raw@example.com', $body);
+        $this->assertStringNotContainsString('+573001119999', $body);
+        $this->assertStringNotContainsString('077889#', $body);
+        $this->assertStringContainsString('https://admin.oceanviewflats.com/reservations/ovf_resurrect_cancel_419', $body);
+
+        // 2. Replay of identical payment ID -> deduplicated (no additional emails)
+        $resReplay = $engine->reconcileWebhookPayment('pay_late_cancel_419');
+        $this->assertSame('ignored_cancelled_terminal', $resReplay->status);
+        $this->assertCount(2, $emailSender->getSentMessages());
+
+        // 3. Concluded reservation also triggers Resurrection Defense audit log & privileged alert
+        [$pastIn, $pastOut] = RelativeStayDates::past(25, 3);
+        $concluded = Reservation::create(
+            reservationUid: 'ovf_resurrect_concluded_419',
+            propertyId: '1707',
+            guestName: 'Concluded Target',
+            guestEmail: 'concluded.raw@example.com',
+            guestPhone: '+573109998888',
+            checkIn: $pastIn,
+            checkOut: $pastOut,
+            totalPrice: 950000.0,
+            status: ReservationStatus::CONFIRMED,
+            doorCode: '066554#'
+        );
+        $this->persistenceAdapter->save($concluded);
+
+        $this->paymentGateway->stagePaymentArray([
+            'id' => 'pay_late_concluded_419',
+            'status' => 'approved',
+            'currency_id' => 'COP',
+            'external_reference' => 'ovf_resurrect_concluded_419',
+            'transaction_amount' => 950000.0,
+            'payment_method_id' => 'pse',
+        ]);
+
+        $resConcluded = $engine->reconcileWebhookPayment('pay_late_concluded_419');
+        $this->assertSame('ignored_cancelled_terminal', $resConcluded->status);
+
+        $concludedAudits = array_values(array_filter(
+            $this->auditAdapter->getRecords(),
+            static fn (array $r): bool => $r['action'] === 'resurrection_defense_blocked'
+                && $r['entityId'] === 'ovf_resurrect_concluded_419'
+        ));
+        $this->assertCount(1, $concludedAudits);
+        $this->assertCount(4, $emailSender->getSentMessages());
+    }
+
+    public function testExternalPartialAndPostStayRefundsEmitDeduplicatedPrivilegedAlerts(): void
+    {
+        $now = new DateTimeImmutable('2026-10-15 11:00:00', $this->tz);
+        $wired = $this->createAlertWiredEngine($now);
+        $engine = $wired['engine'];
+        $emailSender = $wired['emailSender'];
+
+        // 1. External partial refund on active stay
+        [$futureIn, $futureOut] = RelativeStayDates::future(35, 4);
+        $confirmed = Reservation::create(
+            reservationUid: 'ovf_ext_part_419',
+            propertyId: '1606',
+            guestName: 'Partial Refund Guest',
+            guestEmail: 'partial.raw@example.com',
+            guestPhone: '+573112223344',
+            checkIn: $futureIn,
+            checkOut: $futureOut,
+            totalPrice: 1600000.0,
+            status: ReservationStatus::CONFIRMED,
+            paymentMethodId: 'visa',
+            mercadopagoPaymentId: 'pay_ext_part_419',
+            paymentStatus: 'approved',
+            doorCode: '033445#'
+        );
+        $this->persistenceAdapter->save($confirmed);
+
+        $this->paymentGateway->stagePaymentArray([
+            'id' => 'pay_ext_part_419',
+            'status' => 'partially_refunded',
+            'currency_id' => 'COP',
+            'external_reference' => 'ovf_ext_part_419',
+            'transaction_amount' => 1600000.0,
+            'transaction_amount_refunded' => 400000.0,
+            'refunds' => [
+                ['id' => 'mp_ref_p1', 'payment_id' => 'pay_ext_part_419', 'amount' => 400000.0, 'status' => 'approved'],
+            ],
+        ]);
+
+        $r1 = $engine->reconcileWebhookPayment('pay_ext_part_419');
+        $this->assertTrue($r1->success);
+        $this->assertSame('partial_refund_synced', $r1->status);
+        $this->assertCount(2, $emailSender->getSentMessages());
+
+        $recipients = array_column($emailSender->getSentMessages(), 'to');
+        sort($recipients);
+        $this->assertSame(['admin@oceanviewflats.com', 'super@oceanviewflats.com'], $recipients);
+
+        $partBody = $emailSender->getSentMessages()[0]['htmlBody'];
+        $this->assertStringContainsString('$ 1.600.000 COP', $partBody);
+        $this->assertStringContainsString('$ 400.000 COP', $partBody);
+        $this->assertStringContainsString('$ 1.200.000 COP', $partBody);
+        $this->assertStringContainsString('p****@example.com', $partBody);
+        $this->assertStringNotContainsString('partial.raw@example.com', $partBody);
+        $this->assertStringNotContainsString('033445#', $partBody);
+        $this->assertStringContainsString('https://admin.oceanviewflats.com/reservations/ovf_ext_part_419', $partBody);
+
+        // Replay same refunded amount -> deduplicated
+        $engine->reconcileWebhookPayment('pay_ext_part_419');
+        $this->assertCount(2, $emailSender->getSentMessages());
+
+        // 2. External post-stay full refund on concluded stay
+        [$pastIn, $pastOut] = RelativeStayDates::past(20, 4);
+        $concluded = Reservation::create(
+            reservationUid: 'ovf_ext_post_419',
+            propertyId: '1707',
+            guestName: 'Post Stay Guest',
+            guestEmail: 'poststay.raw@example.com',
+            guestPhone: '+573156667788',
+            checkIn: $pastIn,
+            checkOut: $pastOut,
+            totalPrice: 1100000.0,
+            status: ReservationStatus::CONFIRMED,
+            paymentMethodId: 'pse',
+            mercadopagoPaymentId: 'pay_ext_post_419',
+            paymentStatus: 'approved'
+        );
+        $this->persistenceAdapter->save($concluded);
+
+        $this->paymentGateway->stagePaymentArray([
+            'id' => 'pay_ext_post_419',
+            'status' => 'refunded',
+            'currency_id' => 'COP',
+            'external_reference' => 'ovf_ext_post_419',
+            'transaction_amount' => 1100000.0,
+            'transaction_amount_refunded' => 1100000.0,
+            'refunds' => [
+                ['id' => 'mp_ref_ps1', 'payment_id' => 'pay_ext_post_419', 'amount' => 1100000.0, 'status' => 'approved'],
+            ],
+        ]);
+
+        $rPost = $engine->reconcileWebhookPayment('pay_ext_post_419');
+        $this->assertTrue($rPost->success);
+        $this->assertCount(4, $emailSender->getSentMessages());
+        $this->assertStringContainsString('External Post-Stay Refund', $emailSender->getSentMessages()[2]['subject']);
+        $this->assertStringContainsString('https://admin.oceanviewflats.com/reservations/ovf_ext_post_419', $emailSender->getSentMessages()[2]['htmlBody']);
+
+        // Replay post-stay refund with same amount -> deduplicated
+        $engine->reconcileWebhookPayment('pay_ext_post_419');
+        $this->assertCount(4, $emailSender->getSentMessages());
+    }
+
+    public function testWebhookCurrencyMismatchAndUnderpaymentThrottlePerAnomalyTypePerHourWithIncidentCount(): void
+    {
+        $t0 = new DateTimeImmutable('2026-10-15 12:15:00', $this->tz);
+        $wired = $this->createAlertWiredEngine($t0);
+        $engine = $wired['engine'];
+        $emailSender = $wired['emailSender'];
+        $pdo = $wired['pdo'];
+
+        [$futureIn, $futureOut] = RelativeStayDates::future(40, 3);
+        $pending = Reservation::create(
+            reservationUid: 'ovf_sec_419',
+            propertyId: '1707',
+            guestName: 'Integrity Guest',
+            guestEmail: 'integrity@example.com',
+            guestPhone: '+573001112233',
+            checkIn: $futureIn,
+            checkOut: $futureOut,
+            totalPrice: 1450000.0,
+            status: ReservationStatus::PENDING_PAYMENT
+        );
+        $this->persistenceAdapter->save($pending);
+
+        // 1. First currency mismatch -> sends 1 alert to superadmin + admin (2 emails)
+        $this->paymentGateway->stagePaymentArray([
+            'id' => 'pay_curr_1',
+            'status' => 'approved',
+            'currency_id' => 'USD',
+            'external_reference' => 'ovf_sec_419',
+            'transaction_amount' => 1450000.0,
+        ]);
+        $rCurr1 = $engine->reconcileWebhookPayment('pay_curr_1');
+        $this->assertSame(422, $rCurr1->httpStatusCode);
+        $this->assertCount(2, $emailSender->getSentMessages());
+        $this->assertStringContainsString('Currency Mismatch', $emailSender->getSentMessages()[0]['subject']);
+        $this->assertStringContainsString('(1 incident)', $emailSender->getSentMessages()[0]['subject']);
+
+        // 2. Second & third currency mismatches in same hour -> throttled (0 new emails)
+        $engine->reconcileWebhookPayment('pay_curr_1');
+        $engine->reconcileWebhookPayment('pay_curr_1');
+        $this->assertCount(2, $emailSender->getSentMessages());
+
+        // 3. Underpayment in the SAME hour -> separate anomaly type, sends immediately!
+        $this->paymentGateway->stagePaymentArray([
+            'id' => 'pay_under_1',
+            'status' => 'approved',
+            'currency_id' => 'COP',
+            'external_reference' => 'ovf_sec_419',
+            'transaction_amount' => 450000.0,
+        ]);
+        $rUnder1 = $engine->reconcileWebhookPayment('pay_under_1');
+        $this->assertSame(422, $rUnder1->httpStatusCode);
+        $this->assertCount(4, $emailSender->getSentMessages());
+        $this->assertStringContainsString('Underpayment Rejected', $emailSender->getSentMessages()[2]['subject']);
+
+        // 4. Next rolling hour (+61 min) currency mismatch -> sends alert summarizing 3 incidents (2 throttled + 1 new)
+        $wiredNextHour = $this->createAlertWiredEngine($t0->modify('+61 minutes'), $pdo, $emailSender);
+        $this->paymentGateway->stagePaymentArray([
+            'id' => 'pay_curr_next_hr',
+            'status' => 'approved',
+            'currency_id' => 'EUR',
+            'external_reference' => 'ovf_sec_419',
+            'transaction_amount' => 1450000.0,
+        ]);
+        $rCurrNext = $wiredNextHour['engine']->reconcileWebhookPayment('pay_curr_next_hr');
+        $this->assertSame(422, $rCurrNext->httpStatusCode);
+        $this->assertCount(6, $emailSender->getSentMessages());
+        $this->assertStringContainsString('(3 incidents)', $emailSender->getSentMessages()[4]['subject']);
+        $this->assertStringContainsString('3 incident(s)', $emailSender->getSentMessages()[4]['htmlBody']);
     }
 }

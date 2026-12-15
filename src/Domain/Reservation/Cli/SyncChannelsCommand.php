@@ -4,11 +4,24 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Domain\Reservation\Cli;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use InvalidArgumentException;
+use OceanViewFlats\Domain\Database\MigrationRunner;
+use OceanViewFlats\Domain\Fulfillment\EmailSenderInterface;
+use OceanViewFlats\Domain\Fulfillment\MaskedLogEmailSender;
+use OceanViewFlats\Domain\Fulfillment\PhpMailSender;
+use OceanViewFlats\Domain\Notifications\AdminNotificationDispatcher;
+use OceanViewFlats\Domain\Notifications\AdminNotificationServiceInterface;
+use OceanViewFlats\Domain\Notifications\ChannelSyncAlertEvaluator;
 use OceanViewFlats\Domain\Reservation\ChannelSyncResult;
 use OceanViewFlats\Domain\Reservation\ChannelSyncStatus;
 use OceanViewFlats\Domain\Reservation\InboundChannelSyncService;
 use OceanViewFlats\Domain\Reservation\InboundChannelSyncServiceInterface;
+use OceanViewFlats\Domain\Support\AppEnvironment;
+use OceanViewFlats\Domain\Support\EnvLoader;
+use OceanViewFlats\Domain\Support\PathResolver;
+use PDO;
 use Throwable;
 
 /**
@@ -28,6 +41,10 @@ final class SyncChannelsCommand
      * @param ?InboundChannelSyncServiceInterface $syncService
      * @param mixed $stdout Stream resource or null for STDOUT
      * @param mixed $stderr Stream resource or null for STDERR
+     * @param ?AdminNotificationServiceInterface $notificationService Optional Admin Notification port override
+     * @param ?PDO $pdo Optional PDO connection used to build AdminNotificationDispatcher when $notificationService is omitted
+     * @param ?EmailSenderInterface $emailSender Optional email transport used with $pdo or default DB bootstrap
+     * @param (callable(): DateTimeImmutable)|DateTimeImmutable|null $clock Optional deterministic clock for timestamps & cooldowns
      * @return int Shell exit code (0 on success or degraded with retained cache, 1 on error)
      */
     public static function run(
@@ -35,6 +52,10 @@ final class SyncChannelsCommand
         ?InboundChannelSyncServiceInterface $syncService = null,
         mixed $stdout = null,
         mixed $stderr = null,
+        ?AdminNotificationServiceInterface $notificationService = null,
+        ?PDO $pdo = null,
+        ?EmailSenderInterface $emailSender = null,
+        DateTimeImmutable|callable|null $clock = null,
     ): int {
         $out = is_resource($stdout) ? $stdout : (defined('STDOUT') ? STDOUT : fopen('php://stdout', 'w'));
         $err = is_resource($stderr) ? $stderr : (defined('STDERR') ? STDERR : fopen('php://stderr', 'w'));
@@ -53,7 +74,7 @@ final class SyncChannelsCommand
         }
 
         try {
-            $service = $syncService ?? InboundChannelSyncService::createDefault();
+            $service = $syncService ?? InboundChannelSyncService::createDefault(clock: $clock);
         } catch (Throwable $e) {
             self::writeStream($err, "[ERROR] Failed to initialize synchronization service: " . $e->getMessage() . "\n");
             return 1;
@@ -76,6 +97,40 @@ final class SyncChannelsCommand
             }
         }
 
+        // Resolve optional Admin Notification port (ADR 0017) without blocking iCal sync on DB outages
+        $effectiveNotificationService = $notificationService;
+        if ($effectiveNotificationService === null && $pdo !== null) {
+            $effectiveNotificationService = AdminNotificationDispatcher::createDefault(
+                pdo: $pdo,
+                emailSender: $emailSender ?? self::resolveDefaultEmailSender(),
+                fallbackEmail: self::resolveFallbackEmail(),
+                now: self::resolveClockInstant($clock),
+            );
+        } elseif ($effectiveNotificationService === null && $syncService === null) {
+            $effectiveNotificationService = self::resolveDefaultNotificationService($emailSender, $clock);
+        }
+
+        $externalAlertEvaluator = null;
+        /** @var array<string, string> $previousAlertStates */
+        $previousAlertStates = [];
+
+        if ($effectiveNotificationService !== null) {
+            if ($service instanceof InboundChannelSyncService) {
+                if (!$service->hasAlertEvaluator()) {
+                    $service = $service->withAlertHook($effectiveNotificationService, $clock);
+                }
+            } else {
+                $externalAlertEvaluator = new ChannelSyncAlertEvaluator($effectiveNotificationService);
+                $propertiesToInspect = $property !== null
+                    ? [$property]
+                    : array_map('strval', array_keys($service->getFeedUrls()));
+                foreach ($propertiesToInspect as $propKey) {
+                    $previousAlertStates[$propKey] = $service->getStatus($propKey)?->getAlertState()
+                        ?? ChannelSyncStatus::ALERT_STATE_HEALTHY;
+                }
+            }
+        }
+
         /** @var array<string|int, ChannelSyncResult> $results */
         $results = [];
 
@@ -91,6 +146,18 @@ final class SyncChannelsCommand
         } catch (Throwable $e) {
             self::writeStream($err, "[ERROR] Fatal synchronization error: " . $e->getMessage() . "\n");
             return 1;
+        }
+
+        if ($externalAlertEvaluator !== null) {
+            $evaluationTime = self::resolveClockInstant($clock) ?? new DateTimeImmutable('now', new DateTimeZone('UTC'));
+            foreach ($results as $propId => $result) {
+                if ($result->wasSkippedDueToCooldown()) {
+                    continue;
+                }
+                $propKey = (string) $propId;
+                $previousState = $previousAlertStates[$propKey] ?? ChannelSyncStatus::ALERT_STATE_HEALTHY;
+                $externalAlertEvaluator->evaluateAndNotify($result->getStatus(), $previousState, $evaluationTime);
+            }
         }
 
         return self::renderSummary($results, $out);
@@ -262,6 +329,101 @@ Examples:
 HELP;
 
         self::writeStream($out, $help);
+    }
+
+    /**
+     * Resolves an optional default AdminNotificationDispatcher for CLI/cron runs.
+     * Falls back cleanly to null if DB configuration is absent or unreachable so iCal sync still succeeds.
+     *
+     * @param (callable(): DateTimeImmutable)|DateTimeImmutable|null $clock
+     */
+    private static function resolveDefaultNotificationService(
+        ?EmailSenderInterface $emailSender = null,
+        DateTimeImmutable|callable|null $clock = null
+    ): ?AdminNotificationServiceInterface {
+        try {
+            $sqliteTestDb = $_ENV['OVF_TEST_SQLITE_DB'] ?? $_SERVER['OVF_TEST_SQLITE_DB'] ?? getenv('OVF_TEST_SQLITE_DB');
+            if (is_string($sqliteTestDb) && $sqliteTestDb !== '') {
+                $pdo = new PDO('sqlite:' . $sqliteTestDb);
+                $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+                $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+
+                return AdminNotificationDispatcher::createDefault(
+                    pdo: $pdo,
+                    emailSender: $emailSender ?? self::resolveDefaultEmailSender(),
+                    fallbackEmail: self::resolveFallbackEmail(),
+                    now: self::resolveClockInstant($clock),
+                );
+            }
+
+            $root = getenv('OVF_CONFIG_ROOT') ?: dirname(__DIR__, 4);
+            EnvLoader::load($root);
+
+            $configPath = PathResolver::resolveIfExists('api/config.php', $root);
+            if ($configPath === null) {
+                return null;
+            }
+
+            /** @var mixed $config */
+            $config = require $configPath;
+            if (!is_array($config) || !isset($config['db']) || !is_array($config['db']) || $config['db'] === []) {
+                return null;
+            }
+
+            $pdo = MigrationRunner::connect($config['db']);
+            $configFallback = isset($config['recipient_email']) && is_string($config['recipient_email'])
+                ? $config['recipient_email']
+                : null;
+
+            return AdminNotificationDispatcher::createDefault(
+                pdo: $pdo,
+                emailSender: $emailSender ?? self::resolveDefaultEmailSender(),
+                fallbackEmail: self::resolveFallbackEmail($configFallback),
+                now: self::resolveClockInstant($clock),
+            );
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    private static function resolveDefaultEmailSender(): EmailSenderInterface
+    {
+        return AppEnvironment::isNonProduction(allowPhpUnit: false)
+            ? new MaskedLogEmailSender()
+            : new PhpMailSender();
+    }
+
+    private static function resolveFallbackEmail(?string $configFallback = null): ?string
+    {
+        $envFallback = $_ENV['RECIPIENT_EMAIL']
+            ?? $_SERVER['RECIPIENT_EMAIL']
+            ?? (getenv('RECIPIENT_EMAIL') ?: null);
+
+        if (is_string($envFallback) && trim($envFallback) !== '') {
+            return trim($envFallback);
+        }
+
+        if ($configFallback !== null && trim($configFallback) !== '') {
+            return trim($configFallback);
+        }
+
+        return null;
+    }
+
+    /**
+     * @param (callable(): DateTimeImmutable)|DateTimeImmutable|null $clock
+     */
+    private static function resolveClockInstant(DateTimeImmutable|callable|null $clock): ?DateTimeImmutable
+    {
+        if ($clock instanceof DateTimeImmutable) {
+            return $clock;
+        }
+
+        if (is_callable($clock)) {
+            return $clock();
+        }
+
+        return null;
     }
 
     /**
