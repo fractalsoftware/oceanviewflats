@@ -115,6 +115,51 @@
 		};
 	}
 
+	// src/client/registry-validation.ts
+	function extractApiErrorMessage(payload, fallback) {
+		if (payload && typeof payload === "object") {
+			const record = payload;
+			if (typeof record.error === "string" && record.error.trim()) {
+				return record.error.trim();
+			}
+			if (Array.isArray(record.errors)) {
+				for (const entry of record.errors) {
+					if (typeof entry === "string" && entry.trim()) {
+						return entry.trim();
+					}
+				}
+			}
+			if (typeof record.message === "string" && record.message.trim()) {
+				return record.message.trim();
+			}
+		}
+		return fallback;
+	}
+	function countCharacters(value) {
+		return Array.from(value).length;
+	}
+	function isValidGuestNameLength(firstName, lastName) {
+		const combined = `${firstName.trim()} ${lastName.trim()}`.trim();
+		const len = countCharacters(combined);
+		return len >= 2 && len <= 100;
+	}
+	function isValidGuestAge(rawAge) {
+		const trimmed = rawAge.trim();
+		if (!/^\d{1,3}$/.test(trimmed)) {
+			return false;
+		}
+		const parsed = Number.parseInt(trimmed, 10);
+		return parsed >= 0 && parsed <= 120;
+	}
+	function isValidGuestDocNumLength(docNum) {
+		const len = countCharacters(docNum.trim());
+		return len >= 2 && len <= 50;
+	}
+	function isValidGuestPhoneLength(phone) {
+		const len = countCharacters(phone.trim());
+		return len >= 6 && len <= 30;
+	}
+
 	// src/client/routes.ts
 	function pickAllowedRoute(routeMap, configuredRoute, fallbackLang) {
 		if (typeof configuredRoute === "string" && configuredRoute) {
@@ -724,7 +769,7 @@
 					(res.status === 403 || !data.success) &&
 					data.status === "concluded"
 				) {
-					displayConcludedState(data.message || msgConcluded);
+					displayConcludedState(extractApiErrorMessage(data, msgConcluded));
 					trackRegistryEvent("Lookup Failure", "concluded");
 				} else if (
 					res.status === 404 ||
@@ -742,7 +787,7 @@
 						displayProperty.textContent = defaultPropMsg;
 					}
 					if (msgBox) {
-						msgBox.textContent = data.message || msgNotFound;
+						msgBox.textContent = extractApiErrorMessage(data, msgNotFound);
 						msgBox.className =
 							"p-5 rounded-2xl text-sm font-medium mb-6 bg-amber-50 text-amber-800 border border-amber-200";
 						msgBox.classList.remove("hidden");
@@ -843,19 +888,55 @@
 			msgBox.className = isSuccess
 				? "p-4 rounded-2xl text-sm font-medium mb-6 bg-emerald-50 text-emerald-800 border border-emerald-200"
 				: "p-4 rounded-2xl text-sm font-medium mb-6 bg-rose-50 text-rose-800 border border-rose-200";
+			if (typeof msgBox.setAttribute === "function") {
+				msgBox.setAttribute("role", isSuccess ? "status" : "alert");
+				msgBox.setAttribute("aria-live", "polite");
+			}
 			msgBox.textContent = message;
 			if (typeof msgBox.scrollIntoView === "function") {
 				msgBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
 			}
 		}
+		const NEUTRAL_BORDER_CLASSES = [
+			"border-slate-200",
+			"border-slate-300",
+			"border-amber-400",
+		];
+		const savedFieldBorders = /* @__PURE__ */ new WeakMap();
 		function markFieldErrorUntilEdited(field, eventName = "input") {
 			if (!field) return;
+			if (!savedFieldBorders.has(field)) {
+				const removedBorders = [];
+				for (const borderClass of NEUTRAL_BORDER_CLASSES) {
+					if (field.classList.contains(borderClass)) {
+						field.classList.remove(borderClass);
+						removedBorders.push(borderClass);
+					}
+				}
+				savedFieldBorders.set(field, removedBorders);
+				const clearRed = () => {
+					field.classList.remove("border-red-400");
+					const bordersToRestore = savedFieldBorders.get(field) ?? [];
+					for (const borderClass of bordersToRestore) {
+						field.classList.add(borderClass);
+					}
+					savedFieldBorders.delete(field);
+					if (typeof field.setAttribute === "function") {
+						field.setAttribute("aria-invalid", "false");
+					}
+					field.removeEventListener(eventName, clearRed);
+				};
+				field.addEventListener(eventName, clearRed);
+			}
 			field.classList.add("border-red-400");
-			const clearRed = () => {
-				field.classList.remove("border-red-400");
-				field.removeEventListener(eventName, clearRed);
-			};
-			field.addEventListener(eventName, clearRed);
+			if (typeof field.setAttribute === "function") {
+				field.setAttribute("aria-invalid", "true");
+			}
+		}
+		function focusInvalidField(field) {
+			if (field && typeof field.focus === "function") {
+				field.focus();
+			}
 		}
 		form.addEventListener("submit", async (e) => {
 			e.preventDefault();
@@ -873,6 +954,7 @@
 			let isValid = true;
 			let missingPrivacyConsent = false;
 			let missingMinorConsent = false;
+			let firstInvalidField = null;
 			visibleInputs.forEach((el) => {
 				const input = el;
 				const isInvalid =
@@ -893,6 +975,9 @@
 						missingMinorConsent = true;
 					} else {
 						isValid = false;
+						if (!firstInvalidField) {
+							firstInvalidField = input;
+						}
 					}
 					markFieldErrorUntilEdited(
 						input,
@@ -903,6 +988,7 @@
 			if (!isValid) {
 				trackRegistryEvent("Validation Error", "missing_required");
 				showMsg(defaultErrorMsg, false);
+				focusInvalidField(firstInvalidField);
 				return;
 			}
 			const emailInput = document.getElementById("guest-email-1");
@@ -912,37 +998,96 @@
 				markFieldErrorUntilEdited(emailInput, "input");
 				trackRegistryEvent("Validation Error", "email_or_phone");
 				showMsg(msgErrEmail, false);
+				focusInvalidField(emailInput);
 				return;
 			}
 			const phoneInput = document.getElementById("guest-phone-1");
 			const phoneTrimmed = phoneInput?.value.trim() || "";
-			if (phoneTrimmed.length < 6) {
+			if (!isValidGuestPhoneLength(phoneTrimmed)) {
 				markFieldErrorUntilEdited(phoneInput, "input");
 				trackRegistryEvent("Validation Error", "email_or_phone");
 				showMsg(msgErrPhone || defaultErrorMsg, false);
+				focusInvalidField(phoneInput);
 				return;
 			}
 			for (let num = 2; num <= currentGuestCount; num++) {
 				const additionalPhone = document.getElementById(`guest-phone-${num}`);
 				const additionalPhoneTrimmed = additionalPhone?.value.trim() || "";
-				if (additionalPhoneTrimmed && additionalPhoneTrimmed.length < 6) {
+				if (
+					additionalPhoneTrimmed &&
+					!isValidGuestPhoneLength(additionalPhoneTrimmed)
+				) {
 					markFieldErrorUntilEdited(additionalPhone, "input");
 					trackRegistryEvent("Validation Error", "email_or_phone");
-					showMsg(msgErrPhone || defaultErrorMsg, false);
+					const phoneErrMsg = translate(
+						"registryErrGuestPhone",
+						{ num },
+						msgErrPhone || defaultErrorMsg,
+					);
+					showMsg(phoneErrMsg || msgErrPhone || defaultErrorMsg, false);
+					focusInvalidField(additionalPhone);
+					return;
+				}
+			}
+			for (let num = 1; num <= currentGuestCount; num++) {
+				const fnInput = document.getElementById(`guest-first-name-${num}`);
+				const lnInput = document.getElementById(`guest-last-name-${num}`);
+				if (
+					fnInput &&
+					lnInput &&
+					!isValidGuestNameLength(fnInput.value || "", lnInput.value || "")
+				) {
+					markFieldErrorUntilEdited(fnInput, "input");
+					markFieldErrorUntilEdited(lnInput, "input");
+					trackRegistryEvent("Validation Error", "field_bounds");
+					showMsg(
+						translate("registryErrGuestName", { num }, defaultErrorMsg) ||
+							defaultErrorMsg,
+						false,
+					);
+					focusInvalidField(fnInput);
+					return;
+				}
+				const ageInput = document.getElementById(`guest-age-${num}`);
+				if (ageInput && !isValidGuestAge(String(ageInput.value ?? ""))) {
+					markFieldErrorUntilEdited(ageInput, "input");
+					trackRegistryEvent("Validation Error", "field_bounds");
+					showMsg(
+						translate("registryErrGuestAge", { num }, defaultErrorMsg) ||
+							defaultErrorMsg,
+						false,
+					);
+					focusInvalidField(ageInput);
+					return;
+				}
+				const docInput = document.getElementById(`guest-doc-num-${num}`);
+				if (docInput && !isValidGuestDocNumLength(docInput.value || "")) {
+					markFieldErrorUntilEdited(docInput, "input");
+					trackRegistryEvent("Validation Error", "field_bounds");
+					showMsg(
+						translate("registryErrGuestDoc", { num }, defaultErrorMsg) ||
+							defaultErrorMsg,
+						false,
+					);
+					focusInvalidField(docInput);
 					return;
 				}
 			}
 			if (missingPrivacyConsent || !privacyConsentCheckbox?.checked) {
+				markFieldErrorUntilEdited(privacyConsentCheckbox, "change");
 				trackRegistryEvent("Validation Error", "privacy_consent");
 				showMsg(msgErrPrivacyConsent || defaultErrorMsg, false);
+				focusInvalidField(privacyConsentCheckbox);
 				return;
 			}
 			if (
 				missingMinorConsent ||
 				(hasMinorGuest && !minorGuardianCheckbox?.checked)
 			) {
+				markFieldErrorUntilEdited(minorGuardianCheckbox, "change");
 				trackRegistryEvent("Validation Error", "minor_guardian_consent");
 				showMsg(msgErrMinorConsent || defaultErrorMsg, false);
+				focusInvalidField(minorGuardianCheckbox);
 				return;
 			}
 			for (let num = 1; num <= currentGuestCount; num++) {
@@ -1047,10 +1192,7 @@
 					);
 					trackAnalyticsGoal("GUEST_REGISTRY_COMPLETED");
 				} else {
-					const errorVal =
-						typeof result.message === "string" && result.message
-							? result.message
-							: defaultErrorMsg;
+					const errorVal = extractApiErrorMessage(result, defaultErrorMsg);
 					showMsg(errorVal, false);
 					const failureCode = classifyRegistrySubmissionFailure(
 						response.status,

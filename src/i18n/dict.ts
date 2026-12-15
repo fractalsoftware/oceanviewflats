@@ -510,6 +510,13 @@ export const dict = {
 			"I declare under penalty of perjury that I hold parental authority (patria potestad) or express written legal guardianship for every minor under 18 registered in this stay, in compliance with Colombian Law 1581 of 2012 (Art. 7) and Law 679 of 2001 / Law 1336 of 2009 (ESCNNA prevention).",
 		registryErrMinorConsent:
 			"Parental authority or legal guardian attestation is required when registering minors under 18.",
+		registryErrGuestName:
+			"Please enter a valid name for Guest #{num} (2–100 characters).",
+		registryErrGuestAge: "Please enter a valid age (0–120) for Guest #{num}.",
+		registryErrGuestDoc:
+			"Please enter a valid document number for Guest #{num} (2–50 characters).",
+		registryErrGuestPhone:
+			"Please enter a valid phone number for Guest #{num} (6–30 characters).",
 		privacySeoTitle: "Data Processing Policy | OceanViewFlats Santa Marta",
 		privacySeoDescription:
 			"Official Data Processing Policy (PTDP) of OceanViewFlats in Playa Salguero, Santa Marta under Colombian Law 1581 of 2012 and Decree 1377 of 2013.",
@@ -1402,6 +1409,14 @@ export const dict = {
 			"Declaro bajo la gravedad de juramento que ejerzo la patria potestad o cuento con autorización escrita de representación legal respecto de cada menor de 18 años incluido en este registro, en cumplimiento del artículo 7 de la Ley 1581 de 2012 y la Ley 679 de 2001 / Ley 1336 de 2009 (prevención de ESCNNA).",
 		registryErrMinorConsent:
 			"Se requiere la declaración de patria potestad o representación legal cuando se registran menores de 18 años.",
+		registryErrGuestName:
+			"Por favor, ingrese un nombre válido para el Huésped #{num} (2–100 caracteres).",
+		registryErrGuestAge:
+			"Por favor, ingrese una edad válida (0–120) para el Huésped #{num}.",
+		registryErrGuestDoc:
+			"Por favor, ingrese un número de documento válido para el Huésped #{num} (2–50 caracteres).",
+		registryErrGuestPhone:
+			"Por favor, ingrese un número de teléfono válido para el Huésped #{num} (6–30 caracteres).",
 		privacySeoTitle:
 			"Política de Datos (Ley 1581) | OceanViewFlats Santa Marta",
 		privacySeoDescription:
@@ -2304,6 +2319,14 @@ export const dict = {
 			"Je déclare sur l'honneur détenir l'autorité parentale (patria potestad) ou une autorisation écrite de représentation légale pour chaque mineur de moins de 18 ans enregistré pour ce séjour, conformément à la Loi colombienne 1581 de 2012 (Art. 7) et à la Loi 679 de 2001 / Loi 1336 de 2009 (prévention ESCNNA).",
 		registryErrMinorConsent:
 			"L'attestation d'autorité parentale ou de tutelle légale est requise lors de l'enregistrement de mineurs de moins de 18 ans.",
+		registryErrGuestName:
+			"Veuillez entrer un nom valide pour le client #{num} (2–100 caractères).",
+		registryErrGuestAge:
+			"Veuillez entrer un âge valide (0–120) pour le client #{num}.",
+		registryErrGuestDoc:
+			"Veuillez entrer un numéro de document valide pour le client #{num} (2–50 caractères).",
+		registryErrGuestPhone:
+			"Veuillez saisir un numéro de téléphone valide pour le client #{num} (6–30 caractères).",
 		privacySeoTitle: "Confidentialité (Loi 1581) | OceanViewFlats Santa Marta",
 		privacySeoDescription:
 			"Politique officielle de Traitement des Données Personnelles (PTDP) d'OceanViewFlats à Santa Marta selon la Loi 1581 de 2012 et le Décret 1377 de 2013.",
@@ -3205,6 +3228,13 @@ export const dict = {
 			"Dichiaro sotto la mia responsabilità di esercitare la responsabilità genitoriale (patria potestad) o di disporre di autorizzazione scritta di rappresentanza legale per ogni minore di 18 anni registrato in questo soggiorno, in conformità con la Legge colombiana 1581 del 2012 (Art. 7) e la Legge 679 del 2001 / Legge 1336 del 2009 (prevenzione ESCNNA).",
 		registryErrMinorConsent:
 			"L'attestazione di responsabilità genitoriale o tutela legale è obbligatoria quando si registrano minori di 18 anni.",
+		registryErrGuestName:
+			"Inserisci un nome valido per l'Ospite #{num} (2–100 caratteri).",
+		registryErrGuestAge: "Inserisci un'età valida (0–120) per l'Ospite #{num}.",
+		registryErrGuestDoc:
+			"Inserisci un numero di documento valido per l'Ospite #{num} (2–50 caratteri).",
+		registryErrGuestPhone:
+			"Inserisci un numero di telefono valido per l'Ospite #{num} (6–30 caratteri).",
 		privacySeoTitle: "Privacy (Legge 1581) | OceanViewFlats Santa Marta",
 		privacySeoDescription:
 			"Politica ufficiale sul Trattamento dei Dati Personali (PTDP) di OceanViewFlats a Santa Marta ai sensi della Legge 1581 del 2012 e Decreto 1377 del 2013.",
@@ -4105,6 +4135,14 @@ export const dict = {
 			"Ich erkläre an Eides statt, dass ich für alle in diesem Aufenthalt registrierten Minderjährigen unter 18 Jahren die elterliche Sorge (patria potestad) oder eine schriftliche gesetzliche Vertretungsvollmacht besitze, gemäß dem kolumbianischen Gesetz 1581 von 2012 (Art. 7) und Gesetz 679 von 2001 / Gesetz 1336 von 2009 (ESCNNA-Prävention).",
 		registryErrMinorConsent:
 			"Bei der Registrierung von Minderjährigen unter 18 Jahren ist die Bestätigung der elterlichen Sorge oder gesetzlichen Vertretung erforderlich.",
+		registryErrGuestName:
+			"Bitte geben Sie einen gültigen Namen für Gast #{num} ein (2–100 Zeichen).",
+		registryErrGuestAge:
+			"Bitte geben Sie ein gültiges Alter (0–120) für Gast #{num} ein.",
+		registryErrGuestDoc:
+			"Bitte geben Sie eine gültige Dokumentennummer für Gast #{num} ein (2–50 Zeichen).",
+		registryErrGuestPhone:
+			"Bitte geben Sie eine gültige Telefonnummer für Gast #{num} ein (6–30 Zeichen).",
 		privacySeoTitle: "Datenschutz (Gesetz 1581) | OceanViewFlats Santa Marta",
 		privacySeoDescription:
 			"Offizielle Datenschutzrichtlinie (PTDP) von OceanViewFlats in Santa Marta gemäß dem kolumbianischen Gesetz 1581 von 2012 und Dekret 1377 von 2013.",
@@ -5000,6 +5038,14 @@ export const dict = {
 			"私は、2012年コロンビア法第1581号（第7条）および2001年法第679号／2009年法第1336号（ESCNNA防止法）に従い、本滞在に登録された18歳未満のすべての未成年者について、親権（patria potestad）または書面による法定代理権を有していることを宣誓します。",
 		registryErrMinorConsent:
 			"18歳未満の未成年者を登録する場合は、親権または法定代理権の宣誓が必要です。",
+		registryErrGuestName:
+			"ゲスト #{num} の有効な名前を入力してください（2〜100文字）。",
+		registryErrGuestAge:
+			"ゲスト #{num} の有効な年齢を入力してください（0〜120）。",
+		registryErrGuestDoc:
+			"ゲスト #{num} の有効な身分証明書番号を入力してください（2〜50文字）。",
+		registryErrGuestPhone:
+			"ゲスト #{num} の有効な電話番号（6〜30文字）を入力してください。",
 		privacySeoTitle:
 			"個人情報処理方針（法第1581号） | OceanViewFlats サンタマルタ",
 		privacySeoDescription:
