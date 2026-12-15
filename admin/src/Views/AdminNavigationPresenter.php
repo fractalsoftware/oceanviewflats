@@ -13,13 +13,14 @@ use OceanViewFlats\Admin\Http\Router;
  * desktop Admin User dropdown, and mobile hamburger drawer.
  *
  * Centralizes Admin User normalization, fail-closed AdminRole resolution,
- * role-tinted badge classes, the single shared navigation link definition,
- * RBAC filtering, and active-route prefix matching so `layout.php` stays thin.
+ * role-tinted badge classes, the shared primary and Admin User account menu
+ * definitions, RBAC filtering, and active-route prefix matching so
+ * `layout.php` stays thin.
  */
 final class AdminNavigationPresenter
 {
     /**
-     * Single shared source of truth for desktop and mobile navigation items.
+     * Single shared source of truth for desktop and mobile primary navigation items.
      *
      * @var list<array{label: string, href: string, prefixes: list<string>, privileged: bool}>
      */
@@ -49,12 +50,6 @@ final class AdminNavigationPresenter
             'privileged' => false,
         ],
         [
-            'label' => 'Notifications',
-            'href' => '/notifications',
-            'prefixes' => ['/notifications'],
-            'privileged' => false,
-        ],
-        [
             'label' => 'Financial Report',
             'href' => '/financial-report',
             'prefixes' => ['/financial-report'],
@@ -69,7 +64,23 @@ final class AdminNavigationPresenter
     ];
 
     /**
+     * Single shared source of truth for desktop Admin User dropdown and mobile
+     * drawer account menu links.
+     *
+     * @var list<array{label: string, href: string, prefixes: list<string>, privileged: bool}>
+     */
+    private const USER_MENU_ITEMS = [
+        [
+            'label' => 'Notifications',
+            'href' => '/notifications',
+            'prefixes' => ['/notifications'],
+            'privileged' => false,
+        ],
+    ];
+
+    /**
      * @param list<array{label: string, href: string, privileged: bool, active: bool}> $navigationItems
+     * @param list<array{label: string, href: string, privileged: bool, active: bool}> $userMenuItems
      */
     private function __construct(
         public readonly string $userName,
@@ -78,7 +89,9 @@ final class AdminNavigationPresenter
         public readonly string $userInitials,
         public readonly string $userAvatarData,
         public readonly string $roleBadgeClasses,
-        public readonly array $navigationItems
+        public readonly array $navigationItems,
+        public readonly array $userMenuItems,
+        public readonly bool $hasActiveUserMenuItem
     ) {
     }
 
@@ -97,6 +110,17 @@ final class AdminNavigationPresenter
         $userRole = AdminRole::fromRaw($currentUser['role'] ?? null);
 
         $normalizedRoute = $currentRoute !== '' ? Router::normalizePath($currentRoute) : '';
+        $isPrivileged = $userRole->isPrivileged();
+
+        $navigationItems = self::buildVisibleItems(self::NAVIGATION_ITEMS, $isPrivileged, $normalizedRoute);
+        $userMenuItems = self::buildVisibleItems(self::USER_MENU_ITEMS, $isPrivileged, $normalizedRoute);
+        $hasActiveUserMenuItem = false;
+        foreach ($userMenuItems as $menuItem) {
+            if ($menuItem['active']) {
+                $hasActiveUserMenuItem = true;
+                break;
+            }
+        }
 
         return new self(
             userName: $userName,
@@ -105,7 +129,9 @@ final class AdminNavigationPresenter
             userInitials: AdminSessionUser::deriveInitials($userName),
             userAvatarData: AdminAvatarData::forIdentity($userEmail, $userId, $rawName),
             roleBadgeClasses: self::resolveRoleBadgeClasses($userRole),
-            navigationItems: self::buildVisibleNavigationItems($userRole->isPrivileged(), $normalizedRoute)
+            navigationItems: $navigationItems,
+            userMenuItems: $userMenuItems,
+            hasActiveUserMenuItem: $hasActiveUserMenuItem
         );
     }
 
@@ -120,21 +146,22 @@ final class AdminNavigationPresenter
     }
 
     /**
+     * @param list<array{label: string, href: string, prefixes: list<string>, privileged: bool}> $items
      * @return list<array{label: string, href: string, privileged: bool, active: bool}>
      */
-    private static function buildVisibleNavigationItems(bool $isPrivileged, string $normalizedRoute): array
+    private static function buildVisibleItems(array $items, bool $isPrivileged, string $normalizedRoute): array
     {
         $visible = [];
-        foreach (self::NAVIGATION_ITEMS as $navItem) {
-            if ($navItem['privileged'] && !$isPrivileged) {
+        foreach ($items as $item) {
+            if ($item['privileged'] && !$isPrivileged) {
                 continue;
             }
 
             $visible[] = [
-                'label' => $navItem['label'],
-                'href' => $navItem['href'],
-                'privileged' => $navItem['privileged'],
-                'active' => self::matchesRoute($navItem['prefixes'], $normalizedRoute),
+                'label' => $item['label'],
+                'href' => $item['href'],
+                'privileged' => $item['privileged'],
+                'active' => self::matchesRoute($item['prefixes'], $normalizedRoute),
             ];
         }
 
