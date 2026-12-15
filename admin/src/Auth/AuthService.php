@@ -76,6 +76,7 @@ final class AuthService
 
         if ($user === false) {
             // Constant-time dummy verification to thwart user enumeration timing attacks
+            // @phpstan-ignore function.resultUnused (intentional timing-attack defense)
             password_verify($password, $this->dummyHash);
             if ($ipAddress !== '' && $this->ipRateLimiter !== null) {
                 $this->ipRateLimiter->recordFailure($ipAddress);
