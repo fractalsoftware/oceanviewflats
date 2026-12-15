@@ -14,6 +14,7 @@ type HeaderHarnessOptions = {
 	includeHeader?: boolean;
 	withMatchMedia?: boolean;
 	initialDesktopMatch?: boolean;
+	extraMenuItems?: MockNode[];
 };
 
 function bootAdminHeaderHarness(options: HeaderHarnessOptions = {}) {
@@ -27,6 +28,7 @@ function bootAdminHeaderHarness(options: HeaderHarnessOptions = {}) {
 	let userMenuChevron: MockNode | null = null;
 	let userMenu: MockNode | null = null;
 	let userMenuIdentity: MockNode | null = null;
+	let notificationsLink: MockNode | null = null;
 	let signOutBtn: MockNode | null = null;
 	let mobileMenuBtn: MockNode | null = null;
 	let mobileMenuIconOpen: MockNode | null = null;
@@ -77,15 +79,53 @@ function bootAdminHeaderHarness(options: HeaderHarnessOptions = {}) {
 		});
 		userMenu.appendChild(userMenuIdentity);
 
+		userMenu.appendChild(
+			new MockNode("hr", {
+				"aria-hidden": "true",
+				class: "my-1 border-gray-100",
+			}),
+		);
+
+		const userMenuLinks = new MockNode("div", {
+			class: "px-1 py-1 space-y-0.5",
+		});
+		notificationsLink = new MockNode(
+			"a",
+			{
+				href: "/notifications",
+				role: "menuitem",
+				id: "desktop-notifications-link",
+			},
+			null,
+			"Notifications",
+		);
+		userMenuLinks.appendChild(notificationsLink);
+		for (const extraItem of options.extraMenuItems ?? []) {
+			userMenuLinks.appendChild(extraItem);
+		}
+		userMenu.appendChild(userMenuLinks);
+
+		userMenu.appendChild(
+			new MockNode("hr", {
+				"aria-hidden": "true",
+				class: "my-1 border-gray-100",
+			}),
+		);
+
 		const logoutForm = new MockNode("form", {
 			method: "POST",
 			action: "/logout",
 		});
-		signOutBtn = new MockNode("button", {
-			type: "submit",
-			role: "menuitem",
-			id: "desktop-sign-out-button",
-		});
+		signOutBtn = new MockNode(
+			"button",
+			{
+				type: "submit",
+				role: "menuitem",
+				id: "desktop-sign-out-button",
+			},
+			null,
+			"Sign Out",
+		);
 		logoutForm.appendChild(signOutBtn);
 		userMenu.appendChild(logoutForm);
 
@@ -155,6 +195,7 @@ function bootAdminHeaderHarness(options: HeaderHarnessOptions = {}) {
 		userMenuChevron,
 		userMenu,
 		userMenuIdentity,
+		notificationsLink,
 		signOutBtn,
 		mobileMenuBtn,
 		mobileMenuIconOpen,
@@ -189,10 +230,31 @@ test("admin.js Admin User dropdown: click toggles menu visibility, aria-expanded
 	assert.equal(userMenuChevron.classList.contains("rotate-180"), false);
 });
 
-test("admin.js Admin User dropdown: Escape closes menu and returns focus to trigger without stealing focus when closed", () => {
-	const { document, userMenuBtn, userMenu, signOutBtn, outsideButton } =
-		bootAdminHeaderHarness();
-	assert.ok(userMenuBtn && userMenu && signOutBtn);
+test("admin.js Admin User dropdown: Escape closes menu from any menuitem and returns focus to trigger without stealing focus when closed", () => {
+	const {
+		document,
+		userMenuBtn,
+		userMenu,
+		notificationsLink,
+		signOutBtn,
+		outsideButton,
+	} = bootAdminHeaderHarness();
+	assert.ok(userMenuBtn && userMenu && notificationsLink && signOutBtn);
+
+	// Open menu, focus Notifications, and dismiss with Escape
+	userMenuBtn.click();
+	notificationsLink.focus();
+	assert.equal(document.activeElement, notificationsLink);
+	notificationsLink.dispatchEvent(
+		new MockEvent("keydown", { bubbles: true, key: "Escape" }),
+	);
+	assert.equal(userMenuBtn.getAttribute("aria-expanded"), "false");
+	assert.equal(userMenu.classList.contains("hidden"), true);
+	assert.equal(
+		document.activeElement,
+		userMenuBtn,
+		"Escape dismissal from Notifications must return keyboard focus to the Admin User dropdown trigger.",
+	);
 
 	// Open menu and move focus inside to Sign Out item
 	userMenuBtn.click();
@@ -246,21 +308,243 @@ test("admin.js Admin User dropdown: clicking inside keeps menu open while clicki
 	assert.equal(userMenu.classList.contains("hidden"), true);
 });
 
-test("admin.js Admin User dropdown: focus moving outside wrapper dismisses menu while internal focus keeps it open", () => {
-	const { document, userMenuBtn, userMenu, signOutBtn, outsideButton } =
+test("admin.js Admin User dropdown: trigger ArrowDown opens and focuses Notifications, ArrowUp opens and focuses Sign Out", () => {
+	const { document, userMenuBtn, userMenu, notificationsLink, signOutBtn } =
 		bootAdminHeaderHarness();
-	assert.ok(userMenuBtn && userMenu && signOutBtn);
+	assert.ok(userMenuBtn && userMenu && notificationsLink && signOutBtn);
 
-	// ArrowDown on trigger opens menu and focuses first menuitem (Sign Out)
+	// 1. ArrowDown on closed trigger opens menu and focuses first menuitem (Notifications)
+	userMenuBtn.focus();
+	const arrowDownEvt = new MockEvent("keydown", {
+		bubbles: true,
+		key: "ArrowDown",
+	});
+	userMenuBtn.dispatchEvent(arrowDownEvt);
+	assert.equal(arrowDownEvt.defaultPrevented, true);
+	assert.equal(userMenuBtn.getAttribute("aria-expanded"), "true");
+	assert.equal(userMenu.classList.contains("hidden"), false);
+	assert.equal(
+		document.activeElement,
+		notificationsLink,
+		"ArrowDown on trigger must focus the first menuitem (Notifications).",
+	);
+
+	// Close menu before testing ArrowUp entry
+	userMenuBtn.click();
+	assert.equal(userMenuBtn.getAttribute("aria-expanded"), "false");
+	assert.equal(userMenu.classList.contains("hidden"), true);
+
+	// 2. ArrowUp on closed trigger opens menu and focuses last menuitem (Sign Out)
+	userMenuBtn.focus();
+	const arrowUpEvt = new MockEvent("keydown", {
+		bubbles: true,
+		key: "ArrowUp",
+	});
+	userMenuBtn.dispatchEvent(arrowUpEvt);
+	assert.equal(arrowUpEvt.defaultPrevented, true);
+	assert.equal(userMenuBtn.getAttribute("aria-expanded"), "true");
+	assert.equal(userMenu.classList.contains("hidden"), false);
+	assert.equal(
+		document.activeElement,
+		signOutBtn,
+		"ArrowUp on trigger must focus the last menuitem (Sign Out).",
+	);
+
+	// 3. When menu is already open (e.g. pointer click), ArrowDown and ArrowUp on trigger enter first/last item
+	userMenuBtn.focus();
+	assert.equal(userMenuBtn.getAttribute("aria-expanded"), "true");
+	const enterDownEvt = new MockEvent("keydown", {
+		bubbles: true,
+		key: "ArrowDown",
+	});
+	userMenuBtn.dispatchEvent(enterDownEvt);
+	assert.equal(enterDownEvt.defaultPrevented, true);
+	assert.equal(document.activeElement, notificationsLink);
+
+	userMenuBtn.focus();
+	const enterUpEvt = new MockEvent("keydown", {
+		bubbles: true,
+		key: "ArrowUp",
+	});
+	userMenuBtn.dispatchEvent(enterUpEvt);
+	assert.equal(enterUpEvt.defaultPrevented, true);
+	assert.equal(document.activeElement, signOutBtn);
+
+	// 4. Non-arrow keys on trigger are not intercepted
+	userMenuBtn.focus();
+	const tabEvt = new MockEvent("keydown", { bubbles: true, key: "Tab" });
+	userMenuBtn.dispatchEvent(tabEvt);
+	assert.equal(tabEvt.defaultPrevented, false);
+});
+
+test("admin.js Admin User dropdown: in-menu ArrowDown, ArrowUp, Home, and End cycle focus with wrap-around and prevent scroll", () => {
+	const { document, userMenuBtn, userMenu, notificationsLink, signOutBtn } =
+		bootAdminHeaderHarness();
+	assert.ok(userMenuBtn && userMenu && notificationsLink && signOutBtn);
+
+	// Open menu via ArrowDown -> focus starts on Notifications
+	userMenuBtn.focus();
+	userMenuBtn.dispatchEvent(
+		new MockEvent("keydown", { bubbles: true, key: "ArrowDown" }),
+	);
+	assert.equal(document.activeElement, notificationsLink);
+
+	// ArrowDown: Notifications -> Sign Out
+	const downToSignOut = new MockEvent("keydown", {
+		bubbles: true,
+		key: "ArrowDown",
+	});
+	notificationsLink.dispatchEvent(downToSignOut);
+	assert.equal(downToSignOut.defaultPrevented, true);
+	assert.equal(document.activeElement, signOutBtn);
+	assert.equal(userMenuBtn.getAttribute("aria-expanded"), "true");
+
+	// ArrowDown at last item wraps: Sign Out -> Notifications
+	const downWrap = new MockEvent("keydown", {
+		bubbles: true,
+		key: "ArrowDown",
+	});
+	signOutBtn.dispatchEvent(downWrap);
+	assert.equal(downWrap.defaultPrevented, true);
+	assert.equal(document.activeElement, notificationsLink);
+
+	// ArrowUp at first item wraps: Notifications -> Sign Out
+	const upWrap = new MockEvent("keydown", { bubbles: true, key: "ArrowUp" });
+	notificationsLink.dispatchEvent(upWrap);
+	assert.equal(upWrap.defaultPrevented, true);
+	assert.equal(document.activeElement, signOutBtn);
+
+	// ArrowUp: Sign Out -> Notifications
+	const upToNotifications = new MockEvent("keydown", {
+		bubbles: true,
+		key: "ArrowUp",
+	});
+	signOutBtn.dispatchEvent(upToNotifications);
+	assert.equal(upToNotifications.defaultPrevented, true);
+	assert.equal(document.activeElement, notificationsLink);
+
+	// End jumps directly to last item (Sign Out)
+	const endEvt = new MockEvent("keydown", { bubbles: true, key: "End" });
+	notificationsLink.dispatchEvent(endEvt);
+	assert.equal(endEvt.defaultPrevented, true);
+	assert.equal(document.activeElement, signOutBtn);
+
+	// Home jumps directly to first item (Notifications)
+	const homeEvt = new MockEvent("keydown", { bubbles: true, key: "Home" });
+	signOutBtn.dispatchEvent(homeEvt);
+	assert.equal(homeEvt.defaultPrevented, true);
+	assert.equal(document.activeElement, notificationsLink);
+
+	// Unhandled keys (e.g. Enter, Tab) do not prevent default browser behavior
+	const enterEvt = new MockEvent("keydown", { bubbles: true, key: "Enter" });
+	notificationsLink.dispatchEvent(enterEvt);
+	assert.equal(enterEvt.defaultPrevented, false);
+
+	assert.equal(userMenuBtn.getAttribute("aria-expanded"), "true");
+	assert.equal(userMenu.classList.contains("hidden"), false);
+});
+
+test("admin.js Admin User dropdown: multi-item cyclic order distinguishes forward/backward wrap and skips disabled items", () => {
+	const middleItem = new MockNode(
+		"a",
+		{
+			href: "/account",
+			role: "menuitem",
+			id: "desktop-middle-item",
+		},
+		null,
+		"Account",
+	);
+	const disabledItem = new MockNode(
+		"button",
+		{
+			type: "button",
+			role: "menuitem",
+			"aria-disabled": "true",
+			id: "desktop-disabled-item",
+		},
+		null,
+		"Disabled Action",
+	);
+
+	const { document, userMenuBtn, notificationsLink, signOutBtn } =
+		bootAdminHeaderHarness({
+			extraMenuItems: [middleItem, disabledItem],
+		});
+	assert.ok(userMenuBtn && notificationsLink && signOutBtn);
+
+	// Open via ArrowDown -> Notifications (0)
+	userMenuBtn.focus();
+	userMenuBtn.dispatchEvent(
+		new MockEvent("keydown", { bubbles: true, key: "ArrowDown" }),
+	);
+	assert.equal(document.activeElement, notificationsLink);
+
+	// Forward cycle: Notifications (0) -> middleItem (1) -> Sign Out (2, skipping disabledItem) -> Notifications (0)
+	notificationsLink.dispatchEvent(
+		new MockEvent("keydown", { bubbles: true, key: "ArrowDown" }),
+	);
+	assert.equal(document.activeElement, middleItem);
+
+	middleItem.dispatchEvent(
+		new MockEvent("keydown", { bubbles: true, key: "ArrowDown" }),
+	);
+	assert.equal(document.activeElement, signOutBtn);
+
+	signOutBtn.dispatchEvent(
+		new MockEvent("keydown", { bubbles: true, key: "ArrowDown" }),
+	);
+	assert.equal(document.activeElement, notificationsLink);
+
+	// Backward cycle: Notifications (0) -> Sign Out (2) -> middleItem (1) -> Notifications (0)
+	notificationsLink.dispatchEvent(
+		new MockEvent("keydown", { bubbles: true, key: "ArrowUp" }),
+	);
+	assert.equal(document.activeElement, signOutBtn);
+
+	signOutBtn.dispatchEvent(
+		new MockEvent("keydown", { bubbles: true, key: "ArrowUp" }),
+	);
+	assert.equal(document.activeElement, middleItem);
+
+	// Home / End from middle item jump directly to first / last enabled item
+	middleItem.dispatchEvent(
+		new MockEvent("keydown", { bubbles: true, key: "End" }),
+	);
+	assert.equal(document.activeElement, signOutBtn);
+
+	middleItem.focus();
+	middleItem.dispatchEvent(
+		new MockEvent("keydown", { bubbles: true, key: "Home" }),
+	);
+	assert.equal(document.activeElement, notificationsLink);
+});
+
+test("admin.js Admin User dropdown: focus moving outside wrapper dismisses menu while internal focus keeps it open", () => {
+	const {
+		document,
+		userMenuBtn,
+		userMenu,
+		notificationsLink,
+		signOutBtn,
+		outsideButton,
+	} = bootAdminHeaderHarness();
+	assert.ok(userMenuBtn && userMenu && notificationsLink && signOutBtn);
+
+	// ArrowDown on trigger opens menu and focuses first menuitem (Notifications)
 	userMenuBtn.focus();
 	userMenuBtn.dispatchEvent(
 		new MockEvent("keydown", { bubbles: true, key: "ArrowDown" }),
 	);
 	assert.equal(userMenuBtn.getAttribute("aria-expanded"), "true");
 	assert.equal(userMenu.classList.contains("hidden"), false);
-	assert.equal(document.activeElement, signOutBtn);
+	assert.equal(document.activeElement, notificationsLink);
 
-	// Moving focus back to trigger inside wrapper keeps menu open
+	// Moving focus between menuitems and back to trigger inside wrapper keeps menu open
+	signOutBtn.focus();
+	assert.equal(userMenuBtn.getAttribute("aria-expanded"), "true");
+	assert.equal(userMenu.classList.contains("hidden"), false);
+
 	userMenuBtn.focus();
 	assert.equal(userMenuBtn.getAttribute("aria-expanded"), "true");
 	assert.equal(userMenu.classList.contains("hidden"), false);
