@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Infrastructure\Reservation;
 
+use DateTimeImmutable;
 use OceanViewFlats\Domain\Fulfillment\BookingFulfillment;
 use OceanViewFlats\Domain\Fulfillment\BookingFulfillmentInterface;
 use OceanViewFlats\Domain\Fulfillment\CancellationEmailRenderer;
@@ -11,6 +12,8 @@ use OceanViewFlats\Domain\Fulfillment\CancellationEmailRendererInterface;
 use OceanViewFlats\Domain\Fulfillment\DirectHoldEmailRendererInterface;
 use OceanViewFlats\Domain\Fulfillment\EmailSenderInterface;
 use OceanViewFlats\Domain\Fulfillment\PhpMailSender;
+use OceanViewFlats\Domain\Notifications\AdminNotificationDispatcher;
+use OceanViewFlats\Domain\Notifications\AdminNotificationServiceInterface;
 use OceanViewFlats\Domain\Payment\MercadoPagoPaymentGateway;
 use OceanViewFlats\Domain\Payment\PaymentGatewayInterface;
 use OceanViewFlats\Domain\Payment\PendingPaymentEmailRendererInterface;
@@ -91,11 +94,36 @@ final class ReservationLifecycleEngineFactory
 
         $effectiveEmailSender = $emailSender ?? new PhpMailSender();
 
+        $notificationsNow = isset($options['notificationsNow']) && $options['notificationsNow'] instanceof DateTimeImmutable
+            ? $options['notificationsNow']
+            : (isset($options['notifications_now']) && $options['notifications_now'] instanceof DateTimeImmutable
+                ? $options['notifications_now']
+                : null);
+
+        $adminNotificationService = null;
+        if (array_key_exists('adminNotificationService', $options)) {
+            $adminNotificationService = $options['adminNotificationService'] instanceof AdminNotificationServiceInterface
+                ? $options['adminNotificationService']
+                : null;
+        } elseif (array_key_exists('admin_notification_service', $options)) {
+            $adminNotificationService = $options['admin_notification_service'] instanceof AdminNotificationServiceInterface
+                ? $options['admin_notification_service']
+                : null;
+        } elseif ($pdo !== null) {
+            $adminNotificationService = AdminNotificationDispatcher::createDefault(
+                pdo: $pdo,
+                emailSender: $effectiveEmailSender,
+                fallbackEmail: $hostNotificationEmail,
+                now: $notificationsNow
+            );
+        }
+
         $bookingFulfillment = isset($options['bookingFulfillment']) && $options['bookingFulfillment'] instanceof BookingFulfillmentInterface
             ? $options['bookingFulfillment']
             : BookingFulfillment::createDefault(
                 hostEmail: $hostNotificationEmail,
-                emailSender: $effectiveEmailSender
+                emailSender: $effectiveEmailSender,
+                notificationService: $adminNotificationService
             );
 
         $cancellationRenderer = isset($options['cancellationRenderer']) && $options['cancellationRenderer'] instanceof CancellationEmailRendererInterface
@@ -125,7 +153,9 @@ final class ReservationLifecycleEngineFactory
                 directHoldRenderer: $directHoldRenderer,
                 pendingPaymentRenderer: $pendingPaymentRenderer,
                 hostNotificationEmail: $hostNotificationEmail,
-                translations: $translations
+                translations: $translations,
+                notificationService: $adminNotificationService,
+                now: $notificationsNow
             );
 
         $cacheDir = isset($options['cacheDir']) && is_string($options['cacheDir']) ? $options['cacheDir'] : null;
@@ -157,7 +187,9 @@ final class ReservationLifecycleEngineFactory
             ledger: $ledger,
             quoteEngine: $quoteEngine,
             publicSiteUrl: $publicSiteUrl,
-            translations: $translations
+            translations: $translations,
+            notificationService: $adminNotificationService,
+            now: $notificationsNow
         );
     }
 

@@ -15,6 +15,7 @@ use OceanViewFlats\Admin\Controller\CalendarBlockController;
 use OceanViewFlats\Admin\Controller\ChannelSyncController;
 use OceanViewFlats\Admin\Controller\DashboardController;
 use OceanViewFlats\Admin\Controller\FinancialReportController;
+use OceanViewFlats\Admin\Controller\NotificationController;
 use OceanViewFlats\Admin\Controller\RateController;
 use OceanViewFlats\Admin\Controller\ReservationController;
 use OceanViewFlats\Admin\Http\Request;
@@ -56,6 +57,18 @@ use OceanViewFlats\Domain\Fulfillment\GuestLifecycleFulfillmentServiceInterface;
 use OceanViewFlats\Domain\Fulfillment\HuespedManagerClearanceSync;
 use OceanViewFlats\Domain\Fulfillment\PdoCondominiumClearanceRepository;
 use OceanViewFlats\Domain\Fulfillment\PhpMailSender;
+use OceanViewFlats\Domain\Notifications\AdminNotificationDeliveryRepositoryInterface;
+use OceanViewFlats\Domain\Notifications\AdminNotificationDispatcher;
+use OceanViewFlats\Domain\Notifications\AdminNotificationPreferenceRepositoryInterface;
+use OceanViewFlats\Domain\Notifications\AdminNotificationRecipientResolver;
+use OceanViewFlats\Domain\Notifications\AdminNotificationRecipientResolverInterface;
+use OceanViewFlats\Domain\Notifications\AdminNotificationServiceInterface;
+use OceanViewFlats\Domain\Notifications\MonthlyFinancialDigestEmailRenderer;
+use OceanViewFlats\Domain\Notifications\MonthlyFinancialDigestService;
+use OceanViewFlats\Domain\Notifications\OperationalDigestEmailRenderer;
+use OceanViewFlats\Domain\Notifications\OperationalDigestService;
+use OceanViewFlats\Domain\Notifications\PdoAdminNotificationDeliveryRepository;
+use OceanViewFlats\Domain\Notifications\PdoAdminNotificationPreferenceRepository;
 use OceanViewFlats\Domain\Payment\MercadoPagoPaymentGateway;
 use OceanViewFlats\Domain\Payment\PaymentGatewayInterface;
 use OceanViewFlats\Domain\Privacy\PdoPiiRedactionService;
@@ -143,11 +156,53 @@ final class AdminApp
         /** @var AuditLogger $auditLogger */
         $auditLogger = $options['audit_logger'] ?? new AuditLogger($pdo);
 
+        // 1b. Shared Mail Transport & Admin Notifications Core (ADR 0017)
+        // Wired across AuthService lockouts, fulfillment, lifecycle engine, publisher, and /notifications UI
+        /** @var EmailSenderInterface $emailSender */
+        $emailSender = $options['email_sender'] ?? new PhpMailSender();
+
+        $recipientEmail = isset($options['recipient_email']) && is_string($options['recipient_email'])
+            ? $options['recipient_email']
+            : (isset($options['host_email']) && is_string($options['host_email']) ? $options['host_email'] : null);
+
+        $notificationsNow = isset($options['notifications_now']) && $options['notifications_now'] instanceof \DateTimeImmutable
+            ? $options['notifications_now']
+            : null;
+
+        /** @var AdminNotificationPreferenceRepositoryInterface $notificationPreferenceRepo */
+        $notificationPreferenceRepo = $options['notification_preference_repository']
+            ?? new PdoAdminNotificationPreferenceRepository($pdo);
+
+        /** @var AdminNotificationDeliveryRepositoryInterface $notificationDeliveryRepo */
+        $notificationDeliveryRepo = $options['notification_delivery_repository']
+            ?? new PdoAdminNotificationDeliveryRepository($pdo);
+
+        /** @var AdminNotificationRecipientResolverInterface $notificationRecipientResolver */
+        $notificationRecipientResolver = $options['notification_recipient_resolver']
+            ?? new AdminNotificationRecipientResolver($notificationPreferenceRepo, $recipientEmail);
+
+        /** @var AdminNotificationServiceInterface $adminNotificationService */
+        $adminNotificationService = $options['admin_notification_service']
+            ?? new AdminNotificationDispatcher(
+                recipientResolver: $notificationRecipientResolver,
+                deliveryRepository: $notificationDeliveryRepo,
+                emailSender: $emailSender,
+                now: $notificationsNow
+            );
+
         // 2. Authentication & Rate Limiting
         /** @var IpRateLimiterInterface $rateLimiter */
         $rateLimiter = $options['rate_limiter'] ?? FileIpRateLimiter::createDefault();
+        $authNow = isset($options['auth_now']) && $options['auth_now'] instanceof \DateTimeImmutable
+            ? $options['auth_now']
+            : $notificationsNow;
         /** @var AuthService $authService */
-        $authService = $options['auth_service'] ?? new AuthService($pdo, $rateLimiter);
+        $authService = $options['auth_service'] ?? new AuthService(
+            pdo: $pdo,
+            ipRateLimiter: $rateLimiter,
+            notificationService: $adminNotificationService,
+            now: $authNow
+        );
 
         // 3. Views & Rendering
         $viewsPath = (string) ($options['views_path'] ?? (__DIR__ . '/Views'));
@@ -178,8 +233,7 @@ final class AdminApp
         $quoteEngine = $options['quote_engine'] ?? new QuoteEngine(rateSource: $rateSource, config: $ratesConfig);
         /** @var CancellationEmailRendererInterface $cancellationEmailRenderer */
         $cancellationEmailRenderer = $options['cancellation_email_renderer'] ?? new CancellationEmailRenderer($publicSiteUrl);
-        /** @var EmailSenderInterface $emailSender */
-        $emailSender = $options['email_sender'] ?? new PhpMailSender();
+
         $mpAccessToken = (string) ($options['mp_access_token'] ?? ($_ENV['MERCADOPAGO_ACCESS_TOKEN'] ?? $_SERVER['MERCADOPAGO_ACCESS_TOKEN'] ?? getenv('MERCADOPAGO_ACCESS_TOKEN') ?: ''));
         /** @var PaymentGatewayInterface $paymentGateway */
         $paymentGateway = $options['payment_gateway'] ?? new MercadoPagoPaymentGateway($mpAccessToken);
@@ -207,31 +261,37 @@ final class AdminApp
         $clearanceSync = $options['condominium_clearance_sync']
             ?? $options['clearance_sync']
             ?? HuespedManagerClearanceSync::createDefault(
-                $pdo,
-                $options['condominium_clearance_transport'] ?? null
+                pdo: $pdo,
+                transport: $options['condominium_clearance_transport'] ?? null,
+                notificationService: $adminNotificationService,
+                now: $notificationsNow
             );
 
-        /** @var GuestLifecycleFulfillmentServiceInterface $lifecycleService */
-        $lifecycleService = $options['lifecycle_service'] ?? GuestLifecycleFulfillmentService::createDefault($pdo, [
+        $lifecycleServiceOptions = [
             'email_sender' => $emailSender,
             'public_site_url' => $publicSiteUrl,
             'reservation_repository' => $reservationRepository,
             'clearance_sync' => $clearanceSync,
-        ]);
+            'admin_notification_service' => $adminNotificationService,
+            'notifications_now' => $notificationsNow,
+        ];
+        if ($recipientEmail !== null) {
+            $lifecycleServiceOptions['host_notification_email'] = $recipientEmail;
+        }
+
+        /** @var GuestLifecycleFulfillmentServiceInterface $lifecycleService */
+        $lifecycleService = $options['lifecycle_service'] ?? GuestLifecycleFulfillmentService::createDefault($pdo, $lifecycleServiceOptions);
 
         /** @var ReservationPersistencePort $persistencePort */
         $persistencePort = $options['reservation_persistence_port'] ?? new PdoReservationPersistenceAdapter($pdo, $reservationRepository);
         /** @var AuditPort $auditPort */
         $auditPort = $options['audit_port'] ?? new PdoAuditAdapter($pdo);
 
-        $recipientEmail = isset($options['recipient_email']) && is_string($options['recipient_email'])
-            ? $options['recipient_email']
-            : (isset($options['host_email']) && is_string($options['host_email']) ? $options['host_email'] : null);
-
         /** @var BookingFulfillmentInterface $bookingFulfillment */
         $bookingFulfillment = $options['booking_fulfillment'] ?? BookingFulfillment::createDefault(
             hostEmail: $recipientEmail ?? null,
-            emailSender: $emailSender
+            emailSender: $emailSender,
+            notificationService: $adminNotificationService
         );
 
         /** @var LifecycleEventPublisherPort $eventPublisherPort */
@@ -239,7 +299,10 @@ final class AdminApp
             cancellationRenderer: $cancellationEmailRenderer,
             emailSender: $emailSender,
             bookingFulfillment: $bookingFulfillment,
-            auditPort: $auditPort
+            auditPort: $auditPort,
+            hostNotificationEmail: $recipientEmail,
+            notificationService: $adminNotificationService,
+            now: $notificationsNow
         );
 
         /** @var ReservationLifecycleEngineInterface $lifecycleEngine */
@@ -250,7 +313,9 @@ final class AdminApp
             auditPort: $auditPort,
             ledger: $ledger,
             quoteEngine: $quoteEngine,
-            publicSiteUrl: $publicSiteUrl
+            publicSiteUrl: $publicSiteUrl,
+            notificationService: $adminNotificationService,
+            now: $notificationsNow
         );
 
         /** @var OperationalAlertDismissalRepositoryInterface $dismissalRepo */
@@ -430,6 +495,41 @@ final class AdminApp
             now: $financialReportNow
         );
 
+        // 9b. Admin Notifications Digest Services & Controller (ADR 0017)
+        $adminBaseUrl = isset($options['admin_base_url']) && is_string($options['admin_base_url']) && trim($options['admin_base_url']) !== ''
+            ? trim($options['admin_base_url'])
+            : (getenv('ADMIN_BASE_URL') ?: OperationalDigestEmailRenderer::DEFAULT_ADMIN_BASE_URL);
+
+        /** @var OperationalDigestService $operationalDigestService */
+        $operationalDigestService = $options['operational_digest_service']
+            ?? new OperationalDigestService(
+                dashboardQueryService: $dashboardQueryService,
+                notificationService: $adminNotificationService,
+                recipientResolver: $notificationRecipientResolver,
+                deliveryRepository: $notificationDeliveryRepo,
+                renderer: new OperationalDigestEmailRenderer($adminBaseUrl)
+            );
+
+        /** @var MonthlyFinancialDigestService $monthlyFinancialDigestService */
+        $monthlyFinancialDigestService = $options['monthly_financial_digest_service']
+            ?? new MonthlyFinancialDigestService(
+                financialReportEngine: $financialReportEngine,
+                notificationService: $adminNotificationService,
+                renderer: new MonthlyFinancialDigestEmailRenderer($adminBaseUrl)
+            );
+
+        $notificationController = new NotificationController(
+            preferenceRepository: $notificationPreferenceRepo,
+            viewRenderer: $viewRenderer,
+            auditLogger: $auditLogger,
+            deliveryRepository: $notificationDeliveryRepo,
+            notificationService: $adminNotificationService,
+            now: $notificationsNow,
+            recipientResolver: $notificationRecipientResolver,
+            operationalDigestService: $operationalDigestService,
+            monthlyFinancialDigestService: $monthlyFinancialDigestService
+        );
+
         // 10. Security Middlewares & Router (immutable internal security pipeline)
         $sessionMiddleware = new SessionMiddleware();
         $csrfMiddleware = new CsrfMiddleware();
@@ -503,7 +603,11 @@ final class AdminApp
             ->post('/financial-report/parafiscal/{periodKey}/{propertyId}/settle', [$financialReportController, 'settleParafiscal'], RouteAccess::PRIVILEGED)
             ->post('/financial-report/parafiscal/{periodKey}/{propertyId}/revert', [$financialReportController, 'revertParafiscal'], RouteAccess::PRIVILEGED)
             ->get('/audit-logs', [$auditLogController, 'index'], RouteAccess::PRIVILEGED)
-            ->get('/audit-logs/{id}', [$auditLogController, 'show'], RouteAccess::PRIVILEGED);
+            ->get('/audit-logs/{id}', [$auditLogController, 'show'], RouteAccess::PRIVILEGED)
+            ->get('/notifications', [$notificationController, 'index'], RouteAccess::AUTHENTICATED)
+            ->post('/notifications/preferences', [$notificationController, 'updatePreferences'], RouteAccess::AUTHENTICATED)
+            ->post('/notifications/team/{userId}/preferences', [$notificationController, 'updateTeamPreferences'], RouteAccess::PRIVILEGED)
+            ->post('/notifications/test', [$notificationController, 'sendTest'], RouteAccess::PRIVILEGED);
 
         return new self($router, $viewRenderer);
     }

@@ -19,6 +19,16 @@ final class ChannelSyncStatus implements JsonSerializable
     public const STATUS_DEGRADED = 'degraded';
     public const STATUS_ERROR = 'error';
 
+    public const ALERT_STATE_HEALTHY = 'healthy';
+    public const ALERT_STATE_DEGRADED = 'alerted_degraded';
+    public const ALERT_STATE_ERROR = 'alerted_error';
+
+    private const VALID_ALERT_STATES = [
+        self::ALERT_STATE_HEALTHY,
+        self::ALERT_STATE_DEGRADED,
+        self::ALERT_STATE_ERROR,
+    ];
+
     public function __construct(
         private readonly string $propertyId,
         private readonly string $status,
@@ -29,14 +39,26 @@ final class ChannelSyncStatus implements JsonSerializable
         private readonly ?string $errorMessage = null,
         private readonly ?string $initiatedBy = null,
         private readonly ?string $feedUrl = null,
+        private readonly int $consecutiveFailures = 0,
+        private readonly string $alertState = self::ALERT_STATE_HEALTHY,
     ) {
         if (!in_array($this->status, [self::STATUS_HEALTHY, self::STATUS_DEGRADED, self::STATUS_ERROR], true)) {
             throw new InvalidArgumentException("Invalid channel sync status: {$this->status}");
+        }
+
+        if ($this->consecutiveFailures < 0) {
+            throw new InvalidArgumentException("Consecutive failures cannot be negative: {$this->consecutiveFailures}");
+        }
+
+        if (!in_array($this->alertState, self::VALID_ALERT_STATES, true)) {
+            throw new InvalidArgumentException("Invalid channel sync alert state: {$this->alertState}");
         }
     }
 
     /**
      * Reconstruct a ChannelSyncStatus instance from raw array data.
+     * Backward-compatible with legacy channel_sync_status.json payloads lacking
+     * consecutive_failures or alert_state fields.
      *
      * @param array<string, mixed> $data
      */
@@ -61,6 +83,15 @@ final class ChannelSyncStatus implements JsonSerializable
         $feedUrl = isset($data['feed_url']) && is_string($data['feed_url'])
             ? $data['feed_url']
             : null;
+        $consecutiveFailures = isset($data['consecutive_failures']) && is_numeric($data['consecutive_failures'])
+            ? max(0, (int) $data['consecutive_failures'])
+            : 0;
+        $rawAlertState = isset($data['alert_state']) && is_string($data['alert_state'])
+            ? $data['alert_state']
+            : self::ALERT_STATE_HEALTHY;
+        $alertState = in_array($rawAlertState, self::VALID_ALERT_STATES, true)
+            ? $rawAlertState
+            : self::ALERT_STATE_HEALTHY;
 
         return new self(
             propertyId: $property,
@@ -72,6 +103,8 @@ final class ChannelSyncStatus implements JsonSerializable
             errorMessage: $errorMessage,
             initiatedBy: $initiatedBy,
             feedUrl: $feedUrl,
+            consecutiveFailures: $consecutiveFailures,
+            alertState: $alertState,
         );
     }
 
@@ -120,6 +153,38 @@ final class ChannelSyncStatus implements JsonSerializable
         return $this->feedUrl;
     }
 
+    public function getConsecutiveFailures(): int
+    {
+        return $this->consecutiveFailures;
+    }
+
+    public function getAlertState(): string
+    {
+        return $this->alertState;
+    }
+
+    public function isAlerted(): bool
+    {
+        return $this->alertState !== self::ALERT_STATE_HEALTHY;
+    }
+
+    public function withAlertState(string $alertState): self
+    {
+        return new self(
+            propertyId: $this->propertyId,
+            status: $this->status,
+            lastSyncedAt: $this->lastSyncedAt,
+            lastAttemptedAt: $this->lastAttemptedAt,
+            httpCode: $this->httpCode,
+            blockedNightsCount: $this->blockedNightsCount,
+            errorMessage: $this->errorMessage,
+            initiatedBy: $this->initiatedBy,
+            feedUrl: $this->feedUrl,
+            consecutiveFailures: $this->consecutiveFailures,
+            alertState: $alertState,
+        );
+    }
+
     public function isHealthy(): bool
     {
         return $this->status === self::STATUS_HEALTHY;
@@ -150,6 +215,8 @@ final class ChannelSyncStatus implements JsonSerializable
             'error_message' => $this->errorMessage,
             'initiated_by' => $this->initiatedBy,
             'feed_url' => $this->feedUrl,
+            'consecutive_failures' => $this->consecutiveFailures,
+            'alert_state' => $this->alertState,
         ];
     }
 

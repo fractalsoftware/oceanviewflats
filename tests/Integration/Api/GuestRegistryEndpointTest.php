@@ -1227,6 +1227,122 @@ PHP;
         $this->assertSame('Internal server error processing guest registration.', $res['json']['error']);
     }
 
+    public function testRegistryEndpointAcceptsApostropheEmailAndPreservesRawUtf8NamesWithoutEntityEncoding(): void
+    {
+        $payload = $this->createValidRegistryData([
+            'guest_count' => 1,
+            'guest_first_name_1' => 'José',
+            'guest_last_name_1' => "O'Connor",
+            'guest_name_1' => "José O'Connor",
+            'guest_email_1' => "d'angelo@example.com",
+            'guest_phone_1' => '+573001234567',
+            'guest_country_1' => 'COLOMBIA',
+            'guest_age_1' => '34',
+            'guest_doc_type_1' => 'Cédula de Ciudadanía',
+            'guest_doc_num_1' => '1082999888',
+            'lang' => 'es',
+        ]);
+        unset($payload['guest_name_2'], $payload['guest_age_2'], $payload['guest_doc_type_2'], $payload['guest_doc_num_2']);
+
+        $res = $this->callRegistryEndpoint($payload);
+
+        $this->assertSame(0, $res['exitCode'], $res['stderr']);
+        $this->assertSame(200, $res['statusCode'], $res['stdout']);
+        $this->assertIsArray($res['json']);
+        $this->assertTrue($res['json']['success']);
+
+        $stmt = $this->pdo->prepare('SELECT guests_payload FROM guest_registries WHERE reservation_uid = :uid');
+        $stmt->execute([':uid' => 'ovf_conf_100']);
+        $row = $stmt->fetch();
+        $this->assertIsArray($row);
+
+        $occupants = \OceanViewFlats\Domain\Security\PayloadEncryptor::decrypt((string) $row['guests_payload']);
+        $this->assertCount(1, $occupants);
+        $this->assertSame("José O'Connor", $occupants[0]['name']);
+        $this->assertSame("O'Connor", $occupants[0]['last_name']);
+        $this->assertSame("d'angelo@example.com", $occupants[0]['email']);
+    }
+
+    public function testRegistryEndpointReturnsLocalizedPerGuestValidationErrorsAcrossLocales(): void
+    {
+        // Spanish out-of-range age (birth year) on Guest 1
+        $resEsAge = $this->callRegistryEndpoint($this->createValidRegistryData([
+            'guest_age_1' => '1990',
+            'lang' => 'es',
+        ]));
+        $this->assertSame(400, $resEsAge['statusCode']);
+        $this->assertSame(
+            'Por favor, ingrese una edad válida (0-120) para el Huésped 1.',
+            $resEsAge['json']['error'] ?? null
+        );
+
+        // Spanish 1-character document number on Guest 1
+        $resEsDoc = $this->callRegistryEndpoint($this->createValidRegistryData([
+            'guest_doc_num_1' => '5',
+            'lang' => 'es',
+        ]));
+        $this->assertSame(400, $resEsDoc['statusCode']);
+        $this->assertSame(
+            'Por favor, ingrese un número de documento válido para el Huésped 1.',
+            $resEsDoc['json']['error'] ?? null
+        );
+
+        // French 1-character name on Guest 1
+        $resFrName = $this->callRegistryEndpoint($this->createValidRegistryData([
+            'guest_name_1' => 'A',
+            'lang' => 'fr',
+        ]));
+        $this->assertSame(400, $resFrName['statusCode']);
+        $this->assertSame(
+            'Veuillez entrer un nom valide pour le client 1 (2-100 caractères).',
+            $resFrName['json']['error'] ?? null
+        );
+
+        // Japanese decimal age on Guest 2
+        $resJaAge = $this->callRegistryEndpoint($this->createValidRegistryData([
+            'guest_age_2' => '35.5',
+            'lang' => 'ja',
+        ]));
+        $this->assertSame(400, $resJaAge['statusCode']);
+        $this->assertSame(
+            'ゲスト 2 の有効な年齢を入力してください（0〜120）。',
+            $resJaAge['json']['error'] ?? null
+        );
+
+        // English invalid document type on Guest 1
+        $resEnDocType = $this->callRegistryEndpoint($this->createValidRegistryData([
+            'guest_doc_type_1' => 'AlienID',
+            'lang' => 'en',
+        ]));
+        $this->assertSame(400, $resEnDocType['statusCode']);
+        $this->assertSame(
+            'Invalid document type for Guest 1.',
+            $resEnDocType['json']['error'] ?? null
+        );
+
+        // Italian invalid document type on Guest 2
+        $resItDocType = $this->callRegistryEndpoint($this->createValidRegistryData([
+            'guest_doc_type_2' => 'UnknownDoc',
+            'lang' => 'it',
+        ]));
+        $this->assertSame(400, $resItDocType['statusCode']);
+        $this->assertSame(
+            "Tipo di documento non valido per l'Ospite 2.",
+            $resItDocType['json']['error'] ?? null
+        );
+
+        // German invalid companion phone on Guest 2
+        $resDePhone = $this->callRegistryEndpoint($this->createValidRegistryData([
+            'guest_phone_2' => '123',
+            'lang' => 'de',
+        ]));
+        $this->assertSame(400, $resDePhone['statusCode']);
+        $this->assertSame(
+            'Bitte geben Sie eine gültige Telefonnummer für Gast 2 ein (6-30 Zeichen).',
+            $resDePhone['json']['error'] ?? null
+        );
+    }
+
     /**
      * Executes public/api/registry-processor.php via a sub-process to test HTTP guards in complete isolation.
      *

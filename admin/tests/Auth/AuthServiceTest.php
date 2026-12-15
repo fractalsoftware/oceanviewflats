@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Admin\Tests\Auth;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use OceanViewFlats\Admin\Auth\AuthService;
 use OceanViewFlats\Admin\Auth\InMemoryIpRateLimiter;
 use OceanViewFlats\Admin\Auth\LoginResult;
+use OceanViewFlats\Admin\Tests\Support\AdminDatabaseTestHelper;
+use OceanViewFlats\Domain\Fulfillment\InMemoryEmailSender;
+use OceanViewFlats\Domain\Notifications\AdminNotificationDispatcher;
 use OceanViewFlats\Tests\Support\StrictMysqlPdo;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -263,5 +268,117 @@ final class AuthServiceTest extends TestCase
         // Next failure reaches 10 and blocks the IP
         $this->rateLimiter->recordFailure($ip);
         $this->assertFalse($this->rateLimiter->isAllowed($ip));
+    }
+
+    public function testLockoutDispatchesThrottledPrivilegedAlertWithMaskedEmailAndNoCredentials(): void
+    {
+        $pdo = AdminDatabaseTestHelper::createDatabase();
+        $emailSender = new InMemoryEmailSender();
+        $tz = new DateTimeZone('America/Bogota');
+        $t0 = new DateTimeImmutable('2026-10-15 09:00:00', $tz);
+
+        $dispatcher = AdminNotificationDispatcher::createDefault(
+            pdo: $pdo,
+            emailSender: $emailSender,
+            fallbackEmail: 'fallback@oceanviewflats.com',
+            now: $t0
+        );
+
+        $rateLimiter = new InMemoryIpRateLimiter(maxAttempts: 20, windowSeconds: 900);
+        $authService = new AuthService(
+            pdo: $pdo,
+            ipRateLimiter: $rateLimiter,
+            notificationService: $dispatcher,
+            now: $t0
+        );
+
+        $targetHash = $authService->hashPassword('RealSecretPass!123');
+        $pdo->exec("
+            INSERT INTO admin_users (id, email, password_hash, name, role, is_active) VALUES
+                (1, 'super@oceanviewflats.com', 'hash', 'Sofia Super', 'superadmin', 1),
+                (2, 'admin@oceanviewflats.com', 'hash', 'Andres Admin', 'admin', 1),
+                (3, 'manager@oceanviewflats.com', 'hash', 'Mateo Manager', 'manager', 1),
+                (4, 'viewer@oceanviewflats.com', 'hash', 'Valeria Viewer', 'viewer', 1);
+        ");
+        $stmt = $pdo->prepare("
+            INSERT INTO admin_users (id, email, password_hash, name, role, is_active)
+            VALUES (5, 'target.ops@oceanviewflats.com', :hash, 'Target Ops', 'manager', 1)
+        ");
+        $stmt->execute(['hash' => $targetHash]);
+
+        $attemptedPassword = 'WrongBruteForcePass!999';
+
+        // 4 failed attempts -> 0 alerts
+        for ($i = 0; $i < 4; $i++) {
+            $res = $authService->authenticate('target.ops@oceanviewflats.com', $attemptedPassword, '198.51.100.77');
+            $this->assertSame(LoginResult::STATUS_INVALID_CREDENTIALS, $res->getStatus());
+        }
+        $this->assertCount(0, $emailSender->getSentMessages());
+
+        // 5th failed attempt -> locks for 15 minutes and alerts superadmin & admin ONLY
+        $res5 = $authService->authenticate('target.ops@oceanviewflats.com', $attemptedPassword, '198.51.100.77');
+        $this->assertSame(LoginResult::STATUS_INVALID_CREDENTIALS, $res5->getStatus());
+
+        $messages = $emailSender->getSentMessages();
+        $this->assertCount(2, $messages);
+        $recipients = array_column($messages, 'to');
+        sort($recipients);
+        $this->assertSame(['admin@oceanviewflats.com', 'super@oceanviewflats.com'], $recipients);
+
+        $this->assertStringContainsString('t****@oceanviewflats.com', $messages[0]['subject']);
+        $this->assertStringNotContainsString('target.ops@oceanviewflats.com', $messages[0]['subject']);
+        $this->assertStringContainsString('t****@oceanviewflats.com', $messages[0]['htmlBody']);
+        $this->assertStringNotContainsString('target.ops@oceanviewflats.com', $messages[0]['htmlBody']);
+        $this->assertStringContainsString('198.51.100.77', $messages[0]['htmlBody']);
+        $this->assertStringContainsString('Locked Until (COT)', $messages[0]['htmlBody']);
+        $this->assertStringContainsString('2026-10-15 09:15:00 COT', $messages[0]['htmlBody']);
+        $this->assertStringNotContainsString($attemptedPassword, $messages[0]['htmlBody']);
+        $this->assertStringNotContainsString('RealSecretPass!123', $messages[0]['htmlBody']);
+        $this->assertStringNotContainsString($targetHash, $messages[0]['htmlBody']);
+
+        // Subsequent attempts during the 15-minute lockout return ACCOUNT_LOCKED and send 0 new alerts
+        $res6 = $authService->authenticate('target.ops@oceanviewflats.com', $attemptedPassword, '198.51.100.77');
+        $this->assertSame(LoginResult::STATUS_ACCOUNT_LOCKED, $res6->getStatus());
+        $this->assertSame(15, $res6->getLockoutMinutes());
+        $this->assertCount(2, $emailSender->getSentMessages());
+
+        // After 16 minutes (lockout expired), next failure triggers a new lockout window and sends 1 new alert per privileged admin
+        $tAfter = $t0->modify('+16 minutes');
+        $dispatcherAfter = AdminNotificationDispatcher::createDefault(
+            pdo: $pdo,
+            emailSender: $emailSender,
+            fallbackEmail: 'fallback@oceanviewflats.com',
+            now: $tAfter
+        );
+        $authAfter = new AuthService(
+            pdo: $pdo,
+            ipRateLimiter: $rateLimiter,
+            notificationService: $dispatcherAfter,
+            now: $tAfter
+        );
+
+        $resAfter = $authAfter->authenticate('target.ops@oceanviewflats.com', $attemptedPassword, '198.51.100.78');
+        $this->assertSame(LoginResult::STATUS_INVALID_CREDENTIALS, $resAfter->getStatus());
+        $this->assertCount(4, $emailSender->getSentMessages());
+        $this->assertStringContainsString('198.51.100.78', $emailSender->getSentMessages()[2]['htmlBody']);
+
+        // Verify UTC server clock still renders Locked Until in America/Bogota (COT)
+        $utcClock = new DateTimeImmutable('2026-10-15 19:00:00', new DateTimeZone('UTC')); // 14:00:00 COT
+        $dispatcherUtc = AdminNotificationDispatcher::createDefault(
+            pdo: $pdo,
+            emailSender: $emailSender,
+            fallbackEmail: 'fallback@oceanviewflats.com',
+            now: $utcClock
+        );
+        $authUtc = new AuthService(
+            pdo: $pdo,
+            ipRateLimiter: $rateLimiter,
+            notificationService: $dispatcherUtc,
+            now: $utcClock
+        );
+        $resUtc = $authUtc->authenticate('target.ops@oceanviewflats.com', $attemptedPassword, '198.51.100.79');
+        $this->assertSame(LoginResult::STATUS_INVALID_CREDENTIALS, $resUtc->getStatus());
+        $this->assertCount(6, $emailSender->getSentMessages());
+        $this->assertStringContainsString('2026-10-15 14:15:00 COT', $emailSender->getSentMessages()[4]['htmlBody']);
     }
 }

@@ -6,6 +6,7 @@ namespace OceanViewFlats\Domain\Fulfillment;
 
 use DateTimeImmutable;
 use OceanViewFlats\Domain\Reservation\Reservation;
+use OceanViewFlats\Domain\Security\PiiMasker;
 use OceanViewFlats\Domain\Support\PathResolver;
 
 /**
@@ -14,6 +15,8 @@ use OceanViewFlats\Domain\Support\PathResolver;
  */
 final class CancellationEmailRenderer implements CancellationEmailRendererInterface
 {
+    private const ADMIN_RESERVATIONS_BASE_URL = 'https://admin.oceanviewflats.com/reservations/';
+
     /**
      * @var array<string, array<string, mixed>>
      */
@@ -155,13 +158,20 @@ HTML;
         $formattedRetention = '$ ' . number_format($policyRetention, 0, ',', '.') . ' COP';
 
         $safeGuestName = htmlspecialchars($reservation->guestName, ENT_QUOTES, 'UTF-8');
-        $safeGuestEmail = htmlspecialchars($reservation->guestEmail, ENT_QUOTES, 'UTF-8');
-        $safeGuestPhone = htmlspecialchars($reservation->guestPhone, ENT_QUOTES, 'UTF-8');
+        $maskedEmail = PiiMasker::maskEmail($reservation->guestEmail);
+        $safeGuestEmail = htmlspecialchars(($maskedEmail !== null && $maskedEmail !== '') ? $maskedEmail : 'N/A', ENT_QUOTES, 'UTF-8');
+        $maskedPhone = PiiMasker::maskPhone($reservation->guestPhone);
+        $safeGuestPhone = htmlspecialchars(($maskedPhone !== null && $maskedPhone !== '') ? $maskedPhone : 'N/A', ENT_QUOTES, 'UTF-8');
         $safePropertyId = htmlspecialchars($reservation->propertyId, ENT_QUOTES, 'UTF-8');
         $safeUid = htmlspecialchars($reservation->reservationUid, ENT_QUOTES, 'UTF-8');
         $safeCheckIn = htmlspecialchars($reservation->checkIn, ENT_QUOTES, 'UTF-8');
         $safeCheckOut = htmlspecialchars($reservation->checkOut, ENT_QUOTES, 'UTF-8');
         $safeReason = htmlspecialchars($reason !== '' ? $reason : 'N/A', ENT_QUOTES, 'UTF-8');
+        $adminUrl = htmlspecialchars(
+            self::ADMIN_RESERVATIONS_BASE_URL . rawurlencode($reservation->reservationUid),
+            ENT_QUOTES,
+            'UTF-8'
+        );
 
         return <<<HTML
 <!DOCTYPE html>
@@ -177,6 +187,8 @@ HTML;
     .row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #edf2f7; font-size: 14px; }
     .row:last-child { border-bottom: none; }
     .reason-box { background-color: #fef2f2; border-left: 4px solid #ef4444; padding: 12px 16px; border-radius: 6px; font-size: 13px; color: #991b1b; margin: 16px 0; }
+    .cta-container { text-align: center; margin: 20px 0 8px 0; }
+    .btn { display: inline-block; padding: 12px 24px; background-color: #0f172a; color: #ffffff !important; text-decoration: none; border-radius: 8px; font-weight: 700; font-size: 14px; }
     .footer { text-align: center; padding: 20px; font-size: 12px; color: #94a3b8; border-top: 1px solid #e2e8f0; }
     code { background-color: #f1f5f9; padding: 2px 6px; border-radius: 4px; font-family: monospace; font-size: 13px; color: #0f172a; }
   </style>
@@ -208,6 +220,10 @@ HTML;
         <div class="row"><span>Policy Retention</span><strong style="color:#64748b;">{$formattedRetention}</strong></div>
         <div class="row"><span>Guest Language</span><strong>{$lang}</strong></div>
       </div>
+
+      <div class="cta-container">
+        <a href="{$adminUrl}" class="btn">View Reservation in Admin Console</a>
+      </div>
     </div>
     <div class="footer">
       OceanViewFlats Automated Fulfillment Dispatch
@@ -218,10 +234,12 @@ HTML;
 HTML;
     }
 
-    public function renderHostSubject(Reservation $reservation): string
+    public function renderHostSubject(Reservation $reservation, bool $isSettlementAdjustment = false): string
     {
         $lang = strtoupper($this->resolveLanguage($reservation));
-        return "[ADMIN] Reservation Cancelled: Prop {$reservation->propertyId} ({$reservation->guestName}) - [{$lang}]";
+        $prefix = $isSettlementAdjustment ? 'Cancellation Settlement Adjusted' : 'Reservation Cancelled';
+
+        return "[ADMIN] {$prefix}: Prop {$reservation->propertyId} ({$reservation->guestName}) - [{$lang}]";
     }
 
     public function buildSupportUrl(?string $lang = null): string

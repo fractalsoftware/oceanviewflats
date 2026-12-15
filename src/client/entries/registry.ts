@@ -1,4 +1,11 @@
 import { createCaptchaController } from "../captcha";
+import {
+	extractApiErrorMessage,
+	isValidGuestAge,
+	isValidGuestDocNumLength,
+	isValidGuestNameLength,
+	isValidGuestPhoneLength,
+} from "../registry-validation";
 import { resolveGuideUrl } from "../routes";
 import {
 	getTodayCotDateString,
@@ -418,6 +425,8 @@ document.addEventListener("DOMContentLoaded", () => {
 			const data = (await res.json()) as {
 				success?: boolean;
 				status?: string;
+				error?: string;
+				errors?: string[];
 				message?: string;
 				guide_url?: string;
 				reservation?: {
@@ -490,7 +499,7 @@ document.addEventListener("DOMContentLoaded", () => {
 				(res.status === 403 || !data.success) &&
 				data.status === "concluded"
 			) {
-				displayConcludedState(data.message || msgConcluded);
+				displayConcludedState(extractApiErrorMessage(data, msgConcluded));
 				trackRegistryEvent("Lookup Failure", "concluded");
 			} else if (
 				res.status === 404 ||
@@ -509,13 +518,28 @@ document.addEventListener("DOMContentLoaded", () => {
 				}
 
 				if (msgBox) {
-					msgBox.textContent = data.message || msgNotFound;
+					msgBox.textContent = extractApiErrorMessage(data, msgNotFound);
 					msgBox.className =
 						"p-5 rounded-2xl text-sm font-medium mb-6 bg-amber-50 text-amber-800 border border-amber-200";
 					msgBox.classList.remove("hidden");
 				}
 				trackRegistryEvent("Lookup Failure", "not_found");
 			} else if (!res.ok || !data.success) {
+				if (hiddenCheckIn && !hiddenCheckIn.value && displayCheckIn) {
+					displayCheckIn.textContent = defaultDateMsg;
+				}
+				if (hiddenCheckOut && !hiddenCheckOut.value && displayCheckOut) {
+					displayCheckOut.textContent = defaultDateMsg;
+				}
+				if (hiddenProperty && !hiddenProperty.value && displayProperty) {
+					displayProperty.textContent = defaultPropMsg;
+				}
+				if (msgBox) {
+					msgBox.textContent = extractApiErrorMessage(data, defaultErrorMsg);
+					msgBox.className =
+						"p-5 rounded-2xl text-sm font-medium mb-6 bg-amber-50 text-amber-800 border border-amber-200";
+					msgBox.classList.remove("hidden");
+				}
 				trackRegistryEvent("Lookup Failure", "network_error");
 			}
 		} catch (err) {
@@ -624,9 +648,62 @@ document.addEventListener("DOMContentLoaded", () => {
 		msgBox.className = isSuccess
 			? "p-4 rounded-2xl text-sm font-medium mb-6 bg-emerald-50 text-emerald-800 border border-emerald-200"
 			: "p-4 rounded-2xl text-sm font-medium mb-6 bg-rose-50 text-rose-800 border border-rose-200";
+		if (typeof msgBox.setAttribute === "function") {
+			msgBox.setAttribute("role", isSuccess ? "status" : "alert");
+			msgBox.setAttribute("aria-live", "polite");
+		}
 		msgBox.textContent = message;
 		if (typeof msgBox.scrollIntoView === "function") {
 			msgBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
+		}
+	}
+
+	const NEUTRAL_BORDER_CLASSES = [
+		"border-slate-100",
+		"border-slate-200",
+		"border-slate-300",
+		"border-amber-200",
+		"border-amber-400",
+	] as const;
+	const savedFieldBorders = new WeakMap<
+		HTMLElement,
+		{
+			removedBorders: string[];
+			container: HTMLElement | null;
+			containerRemovedBorders: string[];
+			isCheckbox: boolean;
+		}
+	>();
+
+	function resolveConsentContainer(field: HTMLElement): HTMLElement | null {
+		if (
+			field.id === "privacy-consent" ||
+			field.id === "registry-privacy-consent"
+		) {
+			return document.getElementById("privacy-consent-container");
+		}
+		if (field.id === "minor-guardian-consent") {
+			return minorAttestationContainer;
+		}
+		return null;
+	}
+
+	function swapNeutralBordersToRed(el: HTMLElement): string[] {
+		const removed: string[] = [];
+		for (const borderClass of NEUTRAL_BORDER_CLASSES) {
+			if (el.classList.contains(borderClass)) {
+				el.classList.remove(borderClass);
+				removed.push(borderClass);
+			}
+		}
+		el.classList.add("border-red-400");
+		return removed;
+	}
+
+	function restoreNeutralBorders(el: HTMLElement, removed: string[]): void {
+		el.classList.remove("border-red-400");
+		for (const borderClass of removed) {
+			el.classList.add(borderClass);
 		}
 	}
 
@@ -635,12 +712,68 @@ document.addEventListener("DOMContentLoaded", () => {
 		eventName: "input" | "change" = "input",
 	): void {
 		if (!field) return;
-		field.classList.add("border-red-400");
-		const clearRed = () => {
-			field.classList.remove("border-red-400");
-			field.removeEventListener(eventName, clearRed);
-		};
-		field.addEventListener(eventName, clearRed);
+		const isCheckbox = (field as HTMLInputElement).type === "checkbox";
+		if (!savedFieldBorders.has(field)) {
+			const removedBorders = swapNeutralBordersToRed(field);
+			const container = isCheckbox ? resolveConsentContainer(field) : null;
+			const containerRemovedBorders = container
+				? swapNeutralBordersToRed(container)
+				: [];
+			savedFieldBorders.set(field, {
+				removedBorders,
+				container,
+				containerRemovedBorders,
+				isCheckbox,
+			});
+			const clearRed = () => {
+				const state = savedFieldBorders.get(field);
+				restoreNeutralBorders(field, state?.removedBorders ?? []);
+				if (state?.isCheckbox) {
+					field.classList.remove("ring-2", "ring-red-400");
+				}
+				if (state?.container) {
+					restoreNeutralBorders(state.container, state.containerRemovedBorders);
+				}
+				savedFieldBorders.delete(field);
+				if (typeof field.setAttribute === "function") {
+					field.setAttribute("aria-invalid", "false");
+				}
+				field.removeEventListener(eventName, clearRed);
+			};
+			field.addEventListener(eventName, clearRed);
+		} else {
+			field.classList.add("border-red-400");
+			const state = savedFieldBorders.get(field);
+			if (state?.container) {
+				state.container.classList.add("border-red-400");
+			}
+		}
+		if (isCheckbox) {
+			field.classList.add("ring-2", "ring-red-400");
+		}
+		if (typeof field.setAttribute === "function") {
+			field.setAttribute("aria-invalid", "true");
+		}
+	}
+
+	function focusInvalidField(field: HTMLElement | null): void {
+		if (field && typeof field.focus === "function") {
+			field.focus();
+		}
+	}
+
+	function failValidation(
+		fields: Array<HTMLElement | null>,
+		reason: string,
+		message: string,
+		eventName: "input" | "change" = "input",
+	): void {
+		for (const field of fields) {
+			markFieldErrorUntilEdited(field, eventName);
+		}
+		trackRegistryEvent("Validation Error", reason);
+		showMsg(message, false);
+		focusInvalidField(fields[0] ?? null);
 	}
 
 	form.addEventListener("submit", async (e) => {
@@ -662,9 +795,14 @@ document.addEventListener("DOMContentLoaded", () => {
 		let isValid = true;
 		let missingPrivacyConsent = false;
 		let missingMinorConsent = false;
+		let firstInvalidField: HTMLElement | null = null;
 
 		visibleInputs.forEach((el) => {
 			const input = el as HTMLInputElement;
+			// Let non-numeric input inside <input type="number"> age fields flow to the per-Guest age bounds error
+			if (input.id?.startsWith("guest-age-") && input.validity?.badInput) {
+				return;
+			}
 			const isInvalid =
 				input.type === "checkbox"
 					? input.hasAttribute("required") && !input.checked
@@ -683,10 +821,15 @@ document.addEventListener("DOMContentLoaded", () => {
 					missingMinorConsent = true;
 				} else {
 					isValid = false;
+					if (!firstInvalidField) {
+						firstInvalidField = input;
+					}
 				}
 				markFieldErrorUntilEdited(
 					input,
-					input.type === "checkbox" ? "change" : "input",
+					input.type === "checkbox" || input.tagName === "SELECT"
+						? "change"
+						: "input",
 				);
 			}
 		});
@@ -694,6 +837,7 @@ document.addEventListener("DOMContentLoaded", () => {
 		if (!isValid) {
 			trackRegistryEvent("Validation Error", "missing_required");
 			showMsg(defaultErrorMsg, false);
+			focusInvalidField(firstInvalidField);
 			return;
 		}
 
@@ -703,9 +847,7 @@ document.addEventListener("DOMContentLoaded", () => {
 		const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 		const emailTrimmed = emailInput?.value.trim() || "";
 		if (!emailTrimmed || !emailRegex.test(emailTrimmed)) {
-			markFieldErrorUntilEdited(emailInput, "input");
-			trackRegistryEvent("Validation Error", "email_or_phone");
-			showMsg(msgErrEmail, false);
+			failValidation([emailInput], "email_or_phone", msgErrEmail);
 			return;
 		}
 
@@ -713,10 +855,12 @@ document.addEventListener("DOMContentLoaded", () => {
 			"guest-phone-1",
 		) as HTMLInputElement | null;
 		const phoneTrimmed = phoneInput?.value.trim() || "";
-		if (phoneTrimmed.length < 6) {
-			markFieldErrorUntilEdited(phoneInput, "input");
-			trackRegistryEvent("Validation Error", "email_or_phone");
-			showMsg(msgErrPhone || defaultErrorMsg, false);
+		if (!isValidGuestPhoneLength(phoneTrimmed)) {
+			failValidation(
+				[phoneInput],
+				"email_or_phone",
+				msgErrPhone || defaultErrorMsg,
+			);
 			return;
 		}
 
@@ -725,17 +869,83 @@ document.addEventListener("DOMContentLoaded", () => {
 				`guest-phone-${num}`,
 			) as HTMLInputElement | null;
 			const additionalPhoneTrimmed = additionalPhone?.value.trim() || "";
-			if (additionalPhoneTrimmed && additionalPhoneTrimmed.length < 6) {
-				markFieldErrorUntilEdited(additionalPhone, "input");
-				trackRegistryEvent("Validation Error", "email_or_phone");
-				showMsg(msgErrPhone || defaultErrorMsg, false);
+			if (
+				additionalPhoneTrimmed &&
+				!isValidGuestPhoneLength(additionalPhoneTrimmed)
+			) {
+				const phoneErrMsg = translate(
+					"registryErrGuestPhone",
+					{ num },
+					msgErrPhone || defaultErrorMsg,
+				);
+				failValidation(
+					[additionalPhone],
+					"email_or_phone",
+					phoneErrMsg || msgErrPhone || defaultErrorMsg,
+				);
+				return;
+			}
+		}
+
+		for (let num = 1; num <= currentGuestCount; num++) {
+			const fnInput = document.getElementById(
+				`guest-first-name-${num}`,
+			) as HTMLInputElement | null;
+			const lnInput = document.getElementById(
+				`guest-last-name-${num}`,
+			) as HTMLInputElement | null;
+			if (
+				fnInput &&
+				lnInput &&
+				!isValidGuestNameLength(fnInput.value || "", lnInput.value || "")
+			) {
+				failValidation(
+					[fnInput, lnInput],
+					"field_bounds",
+					translate("registryErrGuestName", { num }, defaultErrorMsg) ||
+						defaultErrorMsg,
+				);
+				return;
+			}
+
+			const ageInput = document.getElementById(
+				`guest-age-${num}`,
+			) as HTMLInputElement | null;
+			if (
+				ageInput &&
+				(ageInput.validity?.badInput ||
+					!isValidGuestAge(String(ageInput.value ?? "")))
+			) {
+				failValidation(
+					[ageInput],
+					"field_bounds",
+					translate("registryErrGuestAge", { num }, defaultErrorMsg) ||
+						defaultErrorMsg,
+				);
+				return;
+			}
+
+			const docInput = document.getElementById(
+				`guest-doc-num-${num}`,
+			) as HTMLInputElement | null;
+			if (docInput && !isValidGuestDocNumLength(docInput.value || "")) {
+				failValidation(
+					[docInput],
+					"field_bounds",
+					translate("registryErrGuestDoc", { num }, defaultErrorMsg) ||
+						defaultErrorMsg,
+				);
 				return;
 			}
 		}
 
 		if (missingPrivacyConsent || !privacyConsentCheckbox?.checked) {
-			trackRegistryEvent("Validation Error", "privacy_consent");
-			showMsg(msgErrPrivacyConsent || defaultErrorMsg, false);
+			failValidation(
+				[privacyConsentCheckbox],
+				"privacy_consent",
+				msgErrPrivacyConsent || defaultErrorMsg,
+				"change",
+			);
 			return;
 		}
 
@@ -743,8 +953,12 @@ document.addEventListener("DOMContentLoaded", () => {
 			missingMinorConsent ||
 			(hasMinorGuest && !minorGuardianCheckbox?.checked)
 		) {
-			trackRegistryEvent("Validation Error", "minor_guardian_consent");
-			showMsg(msgErrMinorConsent || defaultErrorMsg, false);
+			failValidation(
+				[minorGuardianCheckbox],
+				"minor_guardian_consent",
+				msgErrMinorConsent || defaultErrorMsg,
+				"change",
+			);
 			return;
 		}
 
@@ -862,10 +1076,7 @@ document.addEventListener("DOMContentLoaded", () => {
 				);
 				trackAnalyticsGoal("GUEST_REGISTRY_COMPLETED");
 			} else {
-				const errorVal =
-					typeof result.message === "string" && result.message
-						? result.message
-						: defaultErrorMsg;
+				const errorVal = extractApiErrorMessage(result, defaultErrorMsg);
 				showMsg(errorVal, false);
 
 				const failureCode = classifyRegistrySubmissionFailure(

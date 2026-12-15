@@ -39,6 +39,19 @@ function clean_input(string $data): string {
 }
 
 /**
+ * Normalizes raw UTF-8 text input by trimming whitespace and stripping ASCII control
+ * characters without applying HTML entity encoding prior to validation or storage.
+ * Output escaping must be enforced at HTML/email rendering boundaries.
+ *
+ * @param string $data Raw input string.
+ * @return string Normalized UTF-8 string.
+ */
+function normalize_utf8_input(string $data): string {
+    $cleaned = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/', '', $data);
+    return trim($cleaned !== null ? $cleaned : $data);
+}
+
+/**
  * Strips carriage returns and newlines to prevent email header injection attacks.
  * 
  * @param string $str Raw header input.

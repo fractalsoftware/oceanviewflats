@@ -22,6 +22,9 @@ if (!function_exists('getAuditActionBadgeClass')) {
         if (str_contains($action, 'block') || str_contains($action, 'sync')) {
             return 'bg-purple-50 text-purple-700 ring-purple-600/20 border-purple-200';
         }
+        if (str_contains($action, 'dispatch')) {
+            return 'bg-indigo-50 text-indigo-700 ring-indigo-600/20 border-indigo-200';
+        }
         if (str_contains($action, 'create') || str_contains($action, 'success') || str_contains($action, 'complete') || str_contains($action, 'submitted') || str_contains($action, 'settled')) {
             return 'bg-emerald-50 text-emerald-700 ring-emerald-600/20 border-emerald-200';
         }
@@ -80,6 +83,7 @@ $endEntry = min($total, $page * $per_page);
                             $isReservation = ($entityType === 'reservation');
                             $isOperationalExpense = ($entityType === 'operational_expense');
                             $isParafiscalSettlement = ($entityType === 'parafiscal_settlement');
+                            $isNotificationEntity = ($entityType === 'notification_preference' || $entityType === 'admin_notification');
                         ?>
                         <tr class="hover:bg-gray-50/75 transition-colors group">
                             
@@ -121,6 +125,12 @@ $endEntry = min($total, $page * $per_page);
                                     <?php elseif ($isParafiscalSettlement): ?>
                                         <a href="<?= htmlspecialchars(\OceanViewFlats\Domain\Finance\ParafiscalPeriod::DEEP_LINK_URL, ENT_QUOTES, 'UTF-8') ?>"
                                            title="View FONTUR Parafiscal settlements in Financial Report"
+                                           class="font-mono text-xs font-semibold text-indigo-600 hover:text-indigo-800 hover:underline">
+                                            <?= htmlspecialchars($entityId, ENT_QUOTES, 'UTF-8') ?>
+                                        </a>
+                                    <?php elseif ($isNotificationEntity): ?>
+                                        <a href="/notifications"
+                                           title="View Admin Notification preferences"
                                            class="font-mono text-xs font-semibold text-indigo-600 hover:text-indigo-800 hover:underline">
                                             <?= htmlspecialchars($entityId, ENT_QUOTES, 'UTF-8') ?>
                                         </a>

@@ -49,6 +49,12 @@ final class AdminNavigationPresenter
             'privileged' => false,
         ],
         [
+            'label' => 'Notifications',
+            'href' => '/notifications',
+            'prefixes' => ['/notifications'],
+            'privileged' => false,
+        ],
+        [
             'label' => 'Financial Report',
             'href' => '/financial-report',
             'prefixes' => ['/financial-report'],

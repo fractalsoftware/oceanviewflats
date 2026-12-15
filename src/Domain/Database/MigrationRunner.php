@@ -454,6 +454,48 @@ final class MigrationRunner
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
         ");
         $logs[] = "Table `parafiscal_settlements` verified/created.";
+
+        // 13. admin_notification_preferences table (ADR 0017)
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS `admin_notification_preferences` (
+              `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+              `admin_user_id` INT UNSIGNED NOT NULL,
+              `category` VARCHAR(64) NOT NULL,
+              `is_enabled` TINYINT(1) NOT NULL DEFAULT 1,
+              `updated_by` INT UNSIGNED DEFAULT NULL,
+              `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              UNIQUE KEY `uniq_anp_user_category` (`admin_user_id`, `category`),
+              INDEX `idx_anp_category` (`category`),
+              INDEX `idx_anp_updated_by` (`updated_by`),
+              CONSTRAINT `fk_anp_admin_user` FOREIGN KEY (`admin_user_id`) REFERENCES `admin_users` (`id`) ON DELETE CASCADE,
+              CONSTRAINT `fk_anp_updated_by` FOREIGN KEY (`updated_by`) REFERENCES `admin_users` (`id`) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        ");
+        $logs[] = "Table `admin_notification_preferences` verified/created.";
+
+        // 14. admin_notification_deliveries table (ADR 0017)
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS `admin_notification_deliveries` (
+              `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+              `dedupe_key` VARCHAR(191) NOT NULL,
+              `recipient_scope` VARCHAR(64) NOT NULL,
+              `category` VARCHAR(64) NOT NULL,
+              `event_type` VARCHAR(64) NOT NULL,
+              `recipient_user_id` INT UNSIGNED DEFAULT NULL,
+              `recipient_email_masked` VARCHAR(120) NOT NULL,
+              `subject` VARCHAR(255) NOT NULL,
+              `status` VARCHAR(16) NOT NULL DEFAULT 'sent',
+              `error_message` TEXT DEFAULT NULL,
+              `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              UNIQUE KEY `uniq_and_dedupe_recipient` (`dedupe_key`, `recipient_scope`),
+              INDEX `idx_and_category_created` (`category`, `created_at`),
+              INDEX `idx_and_event_created` (`event_type`, `created_at`),
+              INDEX `idx_and_recipient_user` (`recipient_user_id`),
+              INDEX `idx_and_status_created` (`status`, `created_at`),
+              CONSTRAINT `fk_and_recipient_user` FOREIGN KEY (`recipient_user_id`) REFERENCES `admin_users` (`id`) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        ");
+        $logs[] = "Table `admin_notification_deliveries` verified/created.";
     }
 
     /**
@@ -757,6 +799,48 @@ final class MigrationRunner
         $pdo->exec('CREATE INDEX IF NOT EXISTS idx_pfs_expense_id ON parafiscal_settlements (operational_expense_id);');
         $pdo->exec('CREATE INDEX IF NOT EXISTS idx_pfs_settled_by ON parafiscal_settlements (settled_by);');
         $logs[] = "Table `parafiscal_settlements` verified/created.";
+
+        $pdo->exec('
+            CREATE TABLE IF NOT EXISTS admin_notification_preferences (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                admin_user_id INTEGER NOT NULL,
+                category TEXT NOT NULL,
+                is_enabled INTEGER NOT NULL DEFAULT 1,
+                updated_by INTEGER DEFAULT NULL,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (admin_user_id, category),
+                FOREIGN KEY (admin_user_id) REFERENCES admin_users (id) ON DELETE CASCADE,
+                FOREIGN KEY (updated_by) REFERENCES admin_users (id) ON DELETE SET NULL
+            );
+        ');
+        $pdo->exec('CREATE UNIQUE INDEX IF NOT EXISTS uniq_anp_user_category ON admin_notification_preferences (admin_user_id, category);');
+        $pdo->exec('CREATE INDEX IF NOT EXISTS idx_anp_category ON admin_notification_preferences (category);');
+        $pdo->exec('CREATE INDEX IF NOT EXISTS idx_anp_updated_by ON admin_notification_preferences (updated_by);');
+        $logs[] = "Table `admin_notification_preferences` verified/created.";
+
+        $pdo->exec('
+            CREATE TABLE IF NOT EXISTS admin_notification_deliveries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                dedupe_key TEXT NOT NULL,
+                recipient_scope TEXT NOT NULL,
+                category TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                recipient_user_id INTEGER DEFAULT NULL,
+                recipient_email_masked TEXT NOT NULL,
+                subject TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT "sent",
+                error_message TEXT DEFAULT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (dedupe_key, recipient_scope),
+                FOREIGN KEY (recipient_user_id) REFERENCES admin_users (id) ON DELETE SET NULL
+            );
+        ');
+        $pdo->exec('CREATE UNIQUE INDEX IF NOT EXISTS uniq_and_dedupe_recipient ON admin_notification_deliveries (dedupe_key, recipient_scope);');
+        $pdo->exec('CREATE INDEX IF NOT EXISTS idx_and_category_created ON admin_notification_deliveries (category, created_at);');
+        $pdo->exec('CREATE INDEX IF NOT EXISTS idx_and_event_created ON admin_notification_deliveries (event_type, created_at);');
+        $pdo->exec('CREATE INDEX IF NOT EXISTS idx_and_recipient_user ON admin_notification_deliveries (recipient_user_id);');
+        $pdo->exec('CREATE INDEX IF NOT EXISTS idx_and_status_created ON admin_notification_deliveries (status, created_at);');
+        $logs[] = "Table `admin_notification_deliveries` verified/created.";
     }
 
     /**

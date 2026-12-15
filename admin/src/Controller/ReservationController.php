@@ -1810,16 +1810,20 @@ final class ReservationController
             }
         };
 
-        return ReservationLifecycleEngineFactory::create($this->pdo, [
+        $factoryOptions = [
             'repository' => $this->repository,
             'paymentGateway' => $this->paymentGateway,
             'auditPort' => $auditPort,
-            'bookingFulfillment' => $this->bookingFulfillment ?? BookingFulfillment::createDefault(emailSender: $this->emailSender),
             'cancellationRenderer' => $this->cancellationEmailRenderer,
             'emailSender' => $this->emailSender,
             'ledger' => $this->ledger,
             'quoteEngine' => $this->quoteEngine,
             'publicSiteUrl' => $this->publicSiteUrl,
-        ]);
+        ];
+        if ($this->bookingFulfillment !== null) {
+            $factoryOptions['bookingFulfillment'] = $this->bookingFulfillment;
+        }
+
+        return ReservationLifecycleEngineFactory::create($this->pdo, $factoryOptions);
     }
 }

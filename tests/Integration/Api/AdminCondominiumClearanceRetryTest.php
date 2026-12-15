@@ -23,11 +23,21 @@ final class AdminCondominiumClearanceRetryTest extends TestCase
 
         $this->createSchema();
         $this->seedFixtures();
+
+        $rateLimitFile = sys_get_temp_dir() . '/ovf_admin_clearance_retry_rate_limits.json';
+        if (file_exists($rateLimitFile)) {
+            @unlink($rateLimitFile);
+        }
     }
 
     protected function tearDown(): void
     {
         parent::tearDown();
+
+        $rateLimitFile = sys_get_temp_dir() . '/ovf_admin_clearance_retry_rate_limits.json';
+        if (file_exists($rateLimitFile)) {
+            @unlink($rateLimitFile);
+        }
 
         if (file_exists($this->dbPath)) {
             @unlink($this->dbPath);
@@ -43,7 +53,33 @@ final class AdminCondominiumClearanceRetryTest extends TestCase
                 password_hash TEXT NOT NULL,
                 name TEXT NOT NULL,
                 role TEXT NOT NULL DEFAULT 'operator',
+                is_active INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE admin_notification_preferences (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                admin_user_id INTEGER NOT NULL,
+                category TEXT NOT NULL,
+                is_enabled INTEGER NOT NULL DEFAULT 1,
+                updated_by INTEGER DEFAULT NULL,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (admin_user_id, category)
+            );
+
+            CREATE TABLE admin_notification_deliveries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                dedupe_key TEXT NOT NULL,
+                recipient_scope TEXT NOT NULL,
+                category TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                recipient_user_id INTEGER DEFAULT NULL,
+                recipient_email_masked TEXT NOT NULL,
+                subject TEXT NOT NULL,
+                status TEXT NOT NULL,
+                error_message TEXT DEFAULT NULL,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (dedupe_key, recipient_scope)
             );
 
             CREATE TABLE reservations (
@@ -417,6 +453,96 @@ final class AdminCondominiumClearanceRetryTest extends TestCase
         $this->assertIsArray($res['json']);
         $this->assertFalse($res['json']['success']);
         $this->assertStringContainsString('Insufficient administrative privileges', (string) $res['json']['error']);
+    }
+
+    public function testEndpointDispatchesMaskedImmediateAlertOnFailedClearanceRetry(): void
+    {
+        $this->pdo->exec("
+            INSERT INTO admin_users (id, email, password_hash, name, role, is_active)
+            VALUES
+                (2, 'manager@oceanviewflats.com', 'dummy_hash', 'Ops Manager', 'manager', 1),
+                (3, 'viewer@oceanviewflats.com', 'dummy_hash', 'Readonly Viewer', 'viewer', 1);
+
+            INSERT INTO condominium_clearances (reservation_uid, property_id, status, error_message, attempts)
+            VALUES ('res-ready-1', '1606', 'failed', 'Earlier timeout', 1);
+        ");
+
+        $mailLogFile = sys_get_temp_dir() . '/test_clearance_retry_mail_' . bin2hex(random_bytes(6)) . '.json';
+        $mailLogExport = var_export($mailLogFile, true);
+
+        try {
+            $prependCode = "
+                class TestFailingRetryTransport implements \OceanViewFlats\Domain\Fulfillment\HttpTransportInterface {
+                    public function post(string \$url, array|string \$data = [], array \$headers = [], array \$options = []): array {
+                        return [
+                            'statusCode' => 502,
+                            'body' => 'Portal Gateway Timeout',
+                            'headers' => [],
+                            'cookies' => [],
+                            'error' => null,
+                        ];
+                    }
+                }
+                \$GLOBALS['TEST_CLEARANCE_TRANSPORT'] = new TestFailingRetryTransport();
+                \$GLOBALS['TEST_EMAIL_SENDER'] = new class({$mailLogExport}) implements \OceanViewFlats\Domain\Fulfillment\EmailSenderInterface {
+                    public function __construct(private readonly string \$logFile) {}
+                    public function send(string \$to, string \$subject, string \$htmlBody, array \$headers = []): bool {
+                        \$list = file_exists(\$this->logFile) ? json_decode((string) file_get_contents(\$this->logFile), true) : [];
+                        if (!is_array(\$list)) { \$list = []; }
+                        \$list[] = ['to' => \$to, 'subject' => \$subject, 'htmlBody' => \$htmlBody];
+                        file_put_contents(\$this->logFile, json_encode(\$list));
+                        return true;
+                    }
+                };
+            ";
+
+            $res = $this->callEndpoint(
+                ['reservation_uid' => 'res-ready-1'],
+                'POST',
+                ['HTTP_X_CSRF_TOKEN' => 'valid-csrf-token'],
+                $prependCode,
+                true,
+                'valid-csrf-token'
+            );
+
+            $this->assertSame(200, $res['statusCode']);
+            $this->assertIsArray($res['json']);
+            $this->assertFalse($res['json']['success']);
+            $this->assertSame('failed', $res['json']['status']);
+            $this->assertSame(2, (int) $res['json']['attempts']);
+
+            $this->assertFileExists($mailLogFile);
+            $rawMessages = json_decode((string) file_get_contents($mailLogFile), true);
+            $this->assertIsArray($rawMessages);
+            /** @var list<array{to: string, subject: string, htmlBody: string}> $messages */
+            $messages = $rawMessages;
+            $this->assertCount(2, $messages);
+            $this->assertSame(
+                ['operator@oceanviewflats.com', 'manager@oceanviewflats.com'],
+                array_column($messages, 'to')
+            );
+
+            foreach ($messages as $msg) {
+                $this->assertStringContainsString('Condominium Clearance Retry Failed', $msg['subject']);
+                $this->assertStringContainsString('https://admin.oceanviewflats.com/reservations/res-ready-1', $msg['htmlBody']);
+                $this->assertStringContainsString('r****@example.com', $msg['htmlBody']);
+                $this->assertStringContainsString('****2233', $msg['htmlBody']);
+                $this->assertStringNotContainsString('reg@example.com', $msg['htmlBody']);
+                $this->assertStringNotContainsString('1098765432', $msg['htmlBody']);
+                $this->assertStringNotContainsString('1234#', $msg['htmlBody']);
+            }
+
+            $stmtDel = $this->pdo->query("SELECT * FROM admin_notification_deliveries WHERE category = 'immediate_operational_alerts'");
+            $this->assertNotFalse($stmtDel);
+            $deliveries = $stmtDel->fetchAll(PDO::FETCH_ASSOC);
+            $this->assertCount(2, $deliveries);
+            $this->assertSame('clearance_sync_failed:res-ready-1:attempt_2', $deliveries[0]['dedupe_key']);
+            $this->assertSame('sent', $deliveries[0]['status']);
+        } finally {
+            if (file_exists($mailLogFile)) {
+                @unlink($mailLogFile);
+            }
+        }
     }
 
     /**

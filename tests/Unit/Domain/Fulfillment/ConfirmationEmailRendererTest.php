@@ -119,7 +119,12 @@ final class ConfirmationEmailRendererTest extends TestCase
         $this->assertStringContainsString('Direct Booking Paid & Confirmed', $html);
         $this->assertStringContainsString('ovf_test_abc123', $html);
         $this->assertStringContainsString('John Doe', $html);
-        $this->assertStringContainsString('+1 555 123 4567', $html);
+        // ADR 0012 PII masking & authenticated Admin Console deep link
+        $this->assertStringContainsString('j****@example.com', $html);
+        $this->assertStringContainsString('****4567', $html);
+        $this->assertStringNotContainsString('john@example.com', $html);
+        $this->assertStringNotContainsString('+1 555 123 4567', $html);
+        $this->assertStringContainsString('https://admin.oceanviewflats.com/reservations/ovf_test_abc123', $html);
         $this->assertStringContainsString('ADR 0001', $html);
 
         $subject = $this->renderer->renderHostSubject($reservation);

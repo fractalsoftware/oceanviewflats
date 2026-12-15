@@ -16,6 +16,8 @@ use OceanViewFlats\Domain\Security\PiiMasker;
  */
 final class HostRegistryEmailRenderer implements HostRegistryEmailRendererInterface
 {
+    private const ADMIN_RESERVATIONS_BASE_URL = 'https://admin.oceanviewflats.com/reservations/';
+
     public function __construct(
         private readonly ?DateTimeInterface $fixedTimestamp = null
     ) {}
@@ -35,6 +37,8 @@ final class HostRegistryEmailRenderer implements HostRegistryEmailRendererInterf
         $propertyStr = $property !== '' ? "OceanViewFlats {$property}" : 'Not specified';
         $checkInStr = trim($submission->checkIn) !== '' ? trim($submission->checkIn) : 'Not specified';
         $checkOutStr = trim($submission->checkOut) !== '' ? trim($submission->checkOut) : 'Not specified';
+        $reservationCode = $this->stripNewlines(trim($submission->reservationCode));
+        $maskedPrimaryEmail = (string) PiiMasker::maskEmail($this->stripNewlines($submission->primaryGuestEmail));
 
         $timestamp = $this->getTimestamp();
 
@@ -43,10 +47,14 @@ final class HostRegistryEmailRenderer implements HostRegistryEmailRendererInterf
         $emailBody .= "STAY INFORMATION\n";
         $emailBody .= "--------------------------------------------------\n";
         $emailBody .= "Property:      " . $propertyStr . "\n";
+        if ($reservationCode !== '') {
+            $emailBody .= "Reservation:   " . $reservationCode . "\n";
+            $emailBody .= "Admin Console: " . self::ADMIN_RESERVATIONS_BASE_URL . rawurlencode($reservationCode) . "\n";
+        }
         $emailBody .= "Check-in:      " . $checkInStr . "\n";
         $emailBody .= "Check-out:     " . $checkOutStr . "\n";
         $emailBody .= "Total Guests:  " . $submission->getGuestCount() . "\n";
-        $emailBody .= "Primary Email: " . $this->stripNewlines($submission->primaryGuestEmail) . "\n\n";
+        $emailBody .= "Primary Email: " . $maskedPrimaryEmail . "\n\n";
 
         if ($this->hasVehicleInfo($submission)) {
             $emailBody .= "VEHICLE INFORMATION (OPTIONAL)\n";
@@ -62,7 +70,8 @@ final class HostRegistryEmailRenderer implements HostRegistryEmailRendererInterf
             $emailBody .= "Guest #" . $g->index . ":\n";
             $emailBody .= "  Name:     " . $this->stripNewlines($g->name) . "\n";
             if ($g->index === 1 && $g->email !== null) {
-                $emailBody .= "  Email:    " . $this->stripNewlines($g->email) . "\n";
+                $maskedGuestEmail = (string) PiiMasker::maskEmail($this->stripNewlines($g->email));
+                $emailBody .= "  Email:    " . $maskedGuestEmail . "\n";
             }
             if ($g->phone !== null && $g->phone !== '') {
                 $maskedPhone = (string) PiiMasker::maskPhone($this->stripNewlines($g->phone));
@@ -107,9 +116,28 @@ final class HostRegistryEmailRenderer implements HostRegistryEmailRendererInterf
         $safeCheckOut = htmlspecialchars($checkOutStr, ENT_QUOTES, 'UTF-8');
         $safeGuestCount = $submission->getGuestCount();
         $safeDoorCode = htmlspecialchars($this->stripNewlines($doorCode), ENT_QUOTES, 'UTF-8');
-        $safePrimaryEmail = htmlspecialchars($this->stripNewlines($submission->primaryGuestEmail), ENT_QUOTES, 'UTF-8');
+        $maskedPrimaryEmail = (string) PiiMasker::maskEmail($this->stripNewlines($submission->primaryGuestEmail));
+        $safePrimaryEmail = htmlspecialchars($maskedPrimaryEmail, ENT_QUOTES, 'UTF-8');
         $safeIp = htmlspecialchars($submission->ipAddress ?: 'Unknown', ENT_QUOTES, 'UTF-8');
         $safeTimestamp = htmlspecialchars($timestamp, ENT_QUOTES, 'UTF-8');
+
+        $reservationCode = $this->stripNewlines(trim($submission->reservationCode));
+        $reservationRow = '';
+        $adminLinkSection = '';
+        if ($reservationCode !== '') {
+            $safeCode = htmlspecialchars($reservationCode, ENT_QUOTES, 'UTF-8');
+            $safeAdminUrl = htmlspecialchars(
+                self::ADMIN_RESERVATIONS_BASE_URL . rawurlencode($reservationCode),
+                ENT_QUOTES,
+                'UTF-8'
+            );
+            $reservationRow = "<div class=\"row\"><span>Reservation UID</span><strong><code>{$safeCode}</code></strong></div>";
+            $adminLinkSection = <<<HTML
+      <div class="cta-container">
+        <a href="{$safeAdminUrl}" class="btn">View Reservation in Admin Console</a>
+      </div>
+HTML;
+        }
 
         $vehicleSection = '';
         if ($this->hasVehicleInfo($submission)) {
@@ -134,7 +162,8 @@ HTML;
             $safeIndex = $g->index;
             $emailSnippet = '';
             if ($g->index === 1 && $g->email !== null) {
-                $safeEmail = htmlspecialchars($this->stripNewlines($g->email), ENT_QUOTES, 'UTF-8');
+                $maskedGuestEmail = (string) PiiMasker::maskEmail($this->stripNewlines($g->email));
+                $safeEmail = htmlspecialchars($maskedGuestEmail, ENT_QUOTES, 'UTF-8');
                 $emailSnippet = "<span>Email: <code>{$safeEmail}</code></span>";
             }
 
@@ -188,6 +217,8 @@ HTML;
     .pin-box-title { font-weight: 800; font-size: 13px; text-transform: uppercase; color: #0369a1; letter-spacing: 1px; margin-bottom: 8px; }
     .pin-display { font-size: 32px; font-weight: 800; font-family: monospace; letter-spacing: 4px; color: #0284c7; margin: 8px 0; }
     .pin-instructions { font-size: 13px; color: #0369a1; background-color: #e0f2fe; padding: 8px 12px; border-radius: 6px; display: inline-block; }
+    .cta-container { text-align: center; margin: 20px 0; }
+    .btn { display: inline-block; padding: 12px 24px; background-color: #0f172a; color: #ffffff !important; text-decoration: none; border-radius: 8px; font-weight: 700; font-size: 14px; }
     .footer { text-align: center; padding: 20px; font-size: 12px; color: #94a3b8; border-top: 1px solid #e2e8f0; }
   </style>
 </head>
@@ -201,6 +232,7 @@ HTML;
       <div class="card">
         <div class="card-title">Stay Information</div>
         <div class="row"><span>Property</span><strong>{$safeProperty}</strong></div>
+        {$reservationRow}
         <div class="row"><span>Check-in</span><strong>{$safeCheckIn}</strong></div>
         <div class="row"><span>Check-out</span><strong>{$safeCheckOut}</strong></div>
         <div class="row"><span>Total Guests</span><strong>{$safeGuestCount}</strong></div>
@@ -221,6 +253,8 @@ HTML;
           Program this 7-digit code (ending in #) into the apartment smart lock companion app.
         </div>
       </div>
+
+      {$adminLinkSection}
 
       <div class="card">
         <div class="card-title">System Logs</div>

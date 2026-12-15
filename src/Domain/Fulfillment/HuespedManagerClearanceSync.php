@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Domain\Fulfillment;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use InvalidArgumentException;
 use LogicException;
 use OceanViewFlats\Admin\Audit\AuditLogger;
+use OceanViewFlats\Domain\Notifications\AdminNotificationServiceInterface;
+use OceanViewFlats\Domain\Notifications\FulfillmentAlertEmailRenderer;
+use OceanViewFlats\Domain\Notifications\NotificationCategory;
 use OceanViewFlats\Domain\Reservation\PdoReservationRepository;
 use OceanViewFlats\Domain\Reservation\Reservation;
 use OceanViewFlats\Domain\Reservation\ReservationNotFoundException;
@@ -34,6 +39,7 @@ final class HuespedManagerClearanceSync implements CondominiumClearanceSyncInter
     private readonly string $baseUrl;
     private readonly string $token1707;
     private readonly string $token1606;
+    private readonly FulfillmentAlertEmailRenderer $alertRenderer;
 
     public function __construct(
         private readonly CondominiumClearanceRepositoryInterface $repository,
@@ -44,6 +50,9 @@ final class HuespedManagerClearanceSync implements CondominiumClearanceSyncInter
         ?string $baseUrl = null,
         ?string $token1707 = null,
         ?string $token1606 = null,
+        private readonly ?AdminNotificationServiceInterface $notificationService = null,
+        ?FulfillmentAlertEmailRenderer $alertRenderer = null,
+        private readonly ?DateTimeImmutable $now = null,
     ) {
         $this->baseUrl = $baseUrl
             ?? $_ENV['HUESPED_MANAGER_BASE_URL']
@@ -62,16 +71,24 @@ final class HuespedManagerClearanceSync implements CondominiumClearanceSyncInter
             ?? $_SERVER['HUESPED_MANAGER_1606_CHECK']
             ?? (getenv('HUESPED_MANAGER_1606_CHECK') ?: null)
             ?: self::DEFAULT_1606_CHECK;
+
+        $this->alertRenderer = $alertRenderer ?? new FulfillmentAlertEmailRenderer();
     }
 
-    public static function createDefault(PDO $pdo, ?HttpTransportInterface $transport = null): self
-    {
+    public static function createDefault(
+        PDO $pdo,
+        ?HttpTransportInterface $transport = null,
+        ?AdminNotificationServiceInterface $notificationService = null,
+        ?DateTimeImmutable $now = null
+    ): self {
         return new self(
             repository: new PdoCondominiumClearanceRepository($pdo),
             reservationRepository: new PdoReservationRepository($pdo),
             searchAdapter: new PdoReservationSearchAdapter($pdo),
             transport: $transport ?? new CurlHttpTransport(),
-            auditLogger: new AuditLogger($pdo)
+            auditLogger: new AuditLogger($pdo),
+            notificationService: $notificationService,
+            now: $now
         );
     }
 
@@ -200,7 +217,10 @@ final class HuespedManagerClearanceSync implements CondominiumClearanceSyncInter
             guests: $guests,
             carPlates: $carPlates,
             notes: $notes,
-            admin: $admin
+            admin: $admin,
+            primaryGuestName: $reservation->guestName,
+            primaryGuestEmail: $reservation->guestEmail,
+            primaryGuestPhone: $reservation->guestPhone
         );
     }
 
@@ -219,6 +239,12 @@ final class HuespedManagerClearanceSync implements CondominiumClearanceSyncInter
         }
 
         $notes = self::formatClearanceNotes($reservation->notes, $submission->carModel);
+        $primary = $submission->getPrimaryOccupant();
+        $primaryName = ($primary !== null && trim($primary->name) !== '') ? $primary->name : $reservation->guestName;
+        $primaryEmail = trim($submission->primaryGuestEmail) !== '' ? trim($submission->primaryGuestEmail) : $reservation->guestEmail;
+        $primaryPhone = ($primary !== null && $primary->phone !== null && trim($primary->phone) !== '')
+            ? $primary->phone
+            : $reservation->guestPhone;
 
         return $this->performSync(
             reservationUid: $reservation->reservationUid,
@@ -228,7 +254,10 @@ final class HuespedManagerClearanceSync implements CondominiumClearanceSyncInter
             guests: $submission->occupants,
             carPlates: $submission->carPlates,
             notes: $notes,
-            admin: $admin
+            admin: $admin,
+            primaryGuestName: $primaryName,
+            primaryGuestEmail: $primaryEmail,
+            primaryGuestPhone: $primaryPhone
         );
     }
 
@@ -245,7 +274,10 @@ final class HuespedManagerClearanceSync implements CondominiumClearanceSyncInter
         array $guests,
         ?string $carPlates = null,
         ?string $notes = null,
-        ?AdminContext $admin = null
+        ?AdminContext $admin = null,
+        ?string $primaryGuestName = null,
+        ?string $primaryGuestEmail = null,
+        ?string $primaryGuestPhone = null
     ): CondominiumClearance {
         $existing = $this->repository->findByReservationUid($reservationUid);
         $payloadBefore = $existing?->toArray();
@@ -254,18 +286,38 @@ final class HuespedManagerClearanceSync implements CondominiumClearanceSyncInter
             ? $existing->recordAttempt()
             : CondominiumClearance::createPending($reservationUid, $propertyId);
 
+        $alertContext = [
+            'check_in' => $checkIn,
+            'check_out' => $checkOut,
+            'primary_guest_name' => $primaryGuestName,
+            'primary_guest_email' => $primaryGuestEmail,
+            'primary_guest_phone' => $primaryGuestPhone,
+            'occupant_count' => count($guests),
+        ];
+
         // 1. Validate property check token
         $checkToken = $this->getCheckTokenForProperty($propertyId);
         if ($checkToken === null || trim($checkToken) === '') {
             $clearance = $clearance->markFailed(sprintf('No check token configured for property ID: %s', $propertyId));
-            return $this->finalizeClearance($clearance, $reservationUid, $payloadBefore, $admin);
+            return $this->finalizeClearance($clearance, $reservationUid, $payloadBefore, $admin, $alertContext);
         }
 
         // 2. Parse and normalize occupants
         $occupants = $this->normalizeOccupants($guests);
         if ($occupants === []) {
             $clearance = $clearance->markFailed('Occupant list is empty; at least 1 guest required for condominium clearance.');
-            return $this->finalizeClearance($clearance, $reservationUid, $payloadBefore, $admin);
+            return $this->finalizeClearance($clearance, $reservationUid, $payloadBefore, $admin, $alertContext);
+        }
+
+        $alertContext['occupant_count'] = count($occupants);
+        if ($alertContext['primary_guest_name'] === null || trim((string) $alertContext['primary_guest_name']) === '') {
+            $alertContext['primary_guest_name'] = $occupants[0]->name;
+        }
+        if ($alertContext['primary_guest_email'] === null || trim((string) $alertContext['primary_guest_email']) === '') {
+            $alertContext['primary_guest_email'] = $occupants[0]->email;
+        }
+        if ($alertContext['primary_guest_phone'] === null || trim((string) $alertContext['primary_guest_phone']) === '') {
+            $alertContext['primary_guest_phone'] = $occupants[0]->phone;
         }
 
         $primaryPhone = self::sanitizePortalPhone($occupants[0]->phone);
@@ -309,13 +361,13 @@ final class HuespedManagerClearanceSync implements CondominiumClearanceSyncInter
         } catch (Throwable $e) {
             $clearance = $clearance->withPayload(['step1' => $step1Payload])
                 ->markFailed('Step 1 transport exception: ' . $e->getMessage());
-            return $this->finalizeClearance($clearance, $reservationUid, $payloadBefore, $admin);
+            return $this->finalizeClearance($clearance, $reservationUid, $payloadBefore, $admin, $alertContext);
         }
 
         if ($response1['error'] !== null) {
             $clearance = $clearance->withPayload(['step1' => $step1Payload])
                 ->markFailed('Step 1 HTTP transport error: ' . $response1['error']);
-            return $this->finalizeClearance($clearance, $reservationUid, $payloadBefore, $admin);
+            return $this->finalizeClearance($clearance, $reservationUid, $payloadBefore, $admin, $alertContext);
         }
 
         if ($response1['statusCode'] < 200 || $response1['statusCode'] >= 300) {
@@ -325,14 +377,14 @@ final class HuespedManagerClearanceSync implements CondominiumClearanceSyncInter
                     $response1['statusCode'],
                     substr($response1['body'], 0, 250)
                 ));
-            return $this->finalizeClearance($clearance, $reservationUid, $payloadBefore, $admin);
+            return $this->finalizeClearance($clearance, $reservationUid, $payloadBefore, $admin, $alertContext);
         }
 
         $json1 = json_decode($response1['body'], true);
         if (!is_array($json1) || empty($json1['last_id']) || !is_numeric($json1['last_id']) || (int) $json1['last_id'] <= 0) {
             $clearance = $clearance->withPayload(['step1' => $step1Payload])
                 ->markFailed("Step 1 response missing valid 'last_id': " . substr($response1['body'], 0, 250));
-            return $this->finalizeClearance($clearance, $reservationUid, $payloadBefore, $admin);
+            return $this->finalizeClearance($clearance, $reservationUid, $payloadBefore, $admin, $alertContext);
         }
 
         $lastId = (int) $json1['last_id'];
@@ -423,7 +475,7 @@ final class HuespedManagerClearanceSync implements CondominiumClearanceSyncInter
         } catch (Throwable $e) {
             $clearance = $clearance->withPayload($fullPayload)
                 ->markFailed('Step 2 transport exception: ' . $e->getMessage());
-            return $this->finalizeClearance($clearance, $reservationUid, $payloadBefore, $admin);
+            return $this->finalizeClearance($clearance, $reservationUid, $payloadBefore, $admin, $alertContext);
         }
 
         // 5. Verify Step 2 outcome
@@ -483,17 +535,26 @@ final class HuespedManagerClearanceSync implements CondominiumClearanceSyncInter
                 ->markFailed($failureReason);
         }
 
-        return $this->finalizeClearance($clearance, $reservationUid, $payloadBefore, $admin);
+        return $this->finalizeClearance($clearance, $reservationUid, $payloadBefore, $admin, $alertContext);
     }
 
     /**
      * @param array<string, mixed>|null $payloadBefore
+     * @param array{
+     *     check_in: string,
+     *     check_out: string,
+     *     primary_guest_name: ?string,
+     *     primary_guest_email: ?string,
+     *     primary_guest_phone: ?string,
+     *     occupant_count: int
+     * } $alertContext
      */
     private function finalizeClearance(
         CondominiumClearance $clearance,
         string $reservationUid,
         ?array $payloadBefore,
-        ?AdminContext $admin
+        ?AdminContext $admin,
+        array $alertContext
     ): CondominiumClearance {
         $this->repository->save($clearance);
 
@@ -511,7 +572,88 @@ final class HuespedManagerClearanceSync implements CondominiumClearanceSyncInter
             );
         }
 
+        if ($clearance->isFailed() && $this->notificationService !== null) {
+            $this->dispatchClearanceFailureAlert(
+                clearance: $clearance,
+                alertContext: $alertContext,
+                isRetry: $payloadBefore !== null
+            );
+        }
+
         return $clearance;
+    }
+
+    /**
+     * Dispatches a deduplicated immediate operational alert when condominium clearance sync fails (ADR 0017).
+     * Never throws and never recurses if alert delivery itself fails.
+     *
+     * @param array{
+     *     check_in: string,
+     *     check_out: string,
+     *     primary_guest_name: ?string,
+     *     primary_guest_email: ?string,
+     *     primary_guest_phone: ?string,
+     *     occupant_count: int
+     * } $alertContext
+     */
+    private function dispatchClearanceFailureAlert(
+        CondominiumClearance $clearance,
+        array $alertContext,
+        bool $isRetry
+    ): void {
+        if ($this->notificationService === null) {
+            return;
+        }
+
+        try {
+            $effectiveNow = ($this->now ?? new DateTimeImmutable('now', new DateTimeZone('America/Bogota')))
+                ->setTimezone(new DateTimeZone('America/Bogota'));
+
+            $dedupeKey = sprintf(
+                'clearance_sync_failed:%s:attempt_%d',
+                $clearance->reservationUid,
+                max(1, $clearance->attempts)
+            );
+
+            $subject = $this->alertRenderer->renderClearanceFailureSubject(
+                propertyId: $clearance->propertyId,
+                reservationUid: $clearance->reservationUid,
+                isRetry: $isRetry
+            );
+            $ledgerSubject = $this->alertRenderer->renderClearanceFailureLedgerSubject(
+                propertyId: $clearance->propertyId,
+                reservationUid: $clearance->reservationUid,
+                attempts: $clearance->attempts,
+                isRetry: $isRetry
+            );
+            $htmlBody = $this->alertRenderer->renderClearanceFailureHtml(
+                clearance: $clearance,
+                checkIn: $alertContext['check_in'],
+                checkOut: $alertContext['check_out'],
+                primaryGuestName: $alertContext['primary_guest_name'],
+                primaryGuestEmail: $alertContext['primary_guest_email'],
+                primaryGuestPhone: $alertContext['primary_guest_phone'],
+                occupantCount: $alertContext['occupant_count'],
+                isRetry: $isRetry,
+                occurredAt: $effectiveNow
+            );
+
+            $this->notificationService->dispatch(
+                category: NotificationCategory::IMMEDIATE_OPERATIONAL_ALERTS,
+                eventType: 'clearance_sync_failed',
+                dedupeKey: $dedupeKey,
+                subject: $subject,
+                htmlBody: $htmlBody,
+                ledgerSubject: $ledgerSubject,
+                now: $effectiveNow
+            );
+        } catch (Throwable $e) {
+            error_log(sprintf(
+                '[HuespedManagerClearanceSync] Failed to dispatch clearance failure alert for %s: %s',
+                $clearance->reservationUid,
+                preg_replace('/[\r\n]+/', ' ', $e->getMessage()) ?? $e->getMessage()
+            ));
+        }
     }
 
     private function getProductionBaseUrl(): string

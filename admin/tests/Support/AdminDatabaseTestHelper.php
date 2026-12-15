@@ -240,6 +240,42 @@ final class AdminDatabaseTestHelper
             CREATE INDEX IF NOT EXISTS idx_pfs_due_date ON parafiscal_settlements (due_date);
             CREATE INDEX IF NOT EXISTS idx_pfs_expense_id ON parafiscal_settlements (operational_expense_id);
             CREATE INDEX IF NOT EXISTS idx_pfs_settled_by ON parafiscal_settlements (settled_by);
+
+            CREATE TABLE IF NOT EXISTS admin_notification_preferences (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                admin_user_id INTEGER NOT NULL,
+                category TEXT NOT NULL,
+                is_enabled INTEGER NOT NULL DEFAULT 1,
+                updated_by INTEGER DEFAULT NULL,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (admin_user_id, category),
+                FOREIGN KEY (admin_user_id) REFERENCES admin_users (id) ON DELETE CASCADE,
+                FOREIGN KEY (updated_by) REFERENCES admin_users (id) ON DELETE SET NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS uniq_anp_user_category ON admin_notification_preferences (admin_user_id, category);
+            CREATE INDEX IF NOT EXISTS idx_anp_category ON admin_notification_preferences (category);
+            CREATE INDEX IF NOT EXISTS idx_anp_updated_by ON admin_notification_preferences (updated_by);
+
+            CREATE TABLE IF NOT EXISTS admin_notification_deliveries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                dedupe_key TEXT NOT NULL,
+                recipient_scope TEXT NOT NULL,
+                category TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                recipient_user_id INTEGER DEFAULT NULL,
+                recipient_email_masked TEXT NOT NULL,
+                subject TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT "sent",
+                error_message TEXT DEFAULT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (dedupe_key, recipient_scope),
+                FOREIGN KEY (recipient_user_id) REFERENCES admin_users (id) ON DELETE SET NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS uniq_and_dedupe_recipient ON admin_notification_deliveries (dedupe_key, recipient_scope);
+            CREATE INDEX IF NOT EXISTS idx_and_category_created ON admin_notification_deliveries (category, created_at);
+            CREATE INDEX IF NOT EXISTS idx_and_event_created ON admin_notification_deliveries (event_type, created_at);
+            CREATE INDEX IF NOT EXISTS idx_and_recipient_user ON admin_notification_deliveries (recipient_user_id);
+            CREATE INDEX IF NOT EXISTS idx_and_status_created ON admin_notification_deliveries (status, created_at);
         ');
     }
 
