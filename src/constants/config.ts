@@ -897,6 +897,7 @@ export const PROPERTY_FAQ_ITEMS: Record<
 export interface PropertyReviewMeta {
 	id: string;
 	authorKey:
+		| "review1707_3Author"
 		| "review1707_2Author"
 		| "review1707Author"
 		| "review1Author"
@@ -904,6 +905,7 @@ export interface PropertyReviewMeta {
 		| "review3Author"
 		| "review4Author";
 	textKey:
+		| "review1707_3Text"
 		| "review1707_2Text"
 		| "review1707Text"
 		| "review1Text"
@@ -919,6 +921,13 @@ export const PROPERTY_REVIEWS: Record<
 	readonly PropertyReviewMeta[]
 > = {
 	"1707": [
+		{
+			id: "review-1707-3",
+			authorKey: "review1707_3Author",
+			textKey: "review1707_3Text",
+			datePublished: "2026-12-16",
+			ratingValue: 5,
+		},
 		{
 			id: "review-1707-2",
 			authorKey: "review1707_2Author",

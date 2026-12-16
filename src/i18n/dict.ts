@@ -94,6 +94,9 @@ export const dict = {
 		review1707_2Text:
 			'"A super comfortable apartment and a beautiful place, with great air conditioning. Comfortably furnished with lovely details throughout. I would gladly come back without hesitation. Thank you very much for everything."',
 		review1707_2Author: "Julian Alfredo",
+		review1707_3Text:
+			'"A beautiful apartment with an incredible ocean view. Bright, spotless, comfortable, and a very well-equipped kitchen. Manuel was very attentive. An incredible stay."',
+		review1707_3Author: "Natalia",
 		seo1606Title: "Playa Salguero, Santa Marta | OceanViewFlats 1606",
 		seo1606Description:
 			"Reserve Property 1606 in Playa Salguero, Santa Marta. 16th-floor beachfront stay for couples and families with Caribbean sunsets, pool, and 900 Mbps Wi-Fi.",
@@ -976,6 +979,9 @@ export const dict = {
 		review1707_2Text:
 			'"El apartamento súper confortable, hermoso lugar, los aires muy buenos. Amoblado confortable detalle muy lindo todo. Volvería sin ningún problema. Muchas gracias por todo"',
 		review1707_2Author: "Julian Alfredo",
+		review1707_3Text:
+			'"Apartamento hermoso con una vista increíble al mar. Iluminado, impecable, cómodo, la cocina muy equipada. Manuel estuvo muy atento. Una estadía increíble."',
+		review1707_3Author: "Natalia",
 		seo1606Title: "Vista al Mar 1606 | Playa Salguero, Santa Marta",
 		seo1606Description:
 			"Reserva directa en OceanViewFlats 1606, Playa Salguero, Santa Marta. Piso 16 frente al mar para parejas y familias con Wi-Fi 900 Mbps, piscina y atardeceres.",
@@ -1880,6 +1886,9 @@ export const dict = {
 		review1707_2Text:
 			'"Un appartement super confortable, un endroit magnifique et une très bonne climatisation. Bien meublé avec de très jolis détails partout. J\'y reviendrais sans aucune hésitation. Merci beaucoup pour tout."',
 		review1707_2Author: "Julian Alfredo",
+		review1707_3Text:
+			'"Magnifique appartement avec une vue incroyable sur la mer. Lumineux, impeccable, confortable et cuisine très bien équipée. Manuel a été très attentif. Un séjour incroyable."',
+		review1707_3Author: "Natalia",
 		seo1606Title: "Séjour Vue Mer 1606 | Playa Salguero, Santa Marta",
 		seo1606Description:
 			"Réservez en direct OceanViewFlats 1606 à Playa Salguero, Santa Marta. 16e étage face à la mer pour couples et familles : Wi-Fi 900 Mbps et piscine.",
@@ -2796,6 +2805,9 @@ export const dict = {
 		review1707_2Text:
 			'"Un appartamento super confortevole, un posto bellissimo e aria condizionata ottima. Arredato con gusto e comfort, con dettagli molto curati ovunque. Ci tornerei senza alcun dubbio. Grazie mille di tutto."',
 		review1707_2Author: "Julian Alfredo",
+		review1707_3Text:
+			'"Appartamento bellissimo con una vista incredibile sul mare. Luminoso, impeccabile, comodo e con una cucina molto attrezzata. Manuel è stato molto attento. Un soggiorno incredibile."',
+		review1707_3Author: "Natalia",
 		seo1606Title: "Fronte Mare 1606 | Playa Salguero, Santa Marta",
 		seo1606Description:
 			"Prenota diretto OceanViewFlats 1606 a Playa Salguero, Santa Marta. 16° piano fronte mare per coppie e famiglie con Wi-Fi 900 Mbps, piscina e tramonti.",
@@ -3699,6 +3711,9 @@ export const dict = {
 		review1707_2Text:
 			'"Eine super komfortable Wohnung, ein wunderschöner Ort und sehr gute Klimaanlagen. Komfortabel möbliert mit sehr schönen Details überall. Ich würde ohne zu zögern wiederkommen. Vielen Dank für alles."',
 		review1707_2Author: "Julian Alfredo",
+		review1707_3Text:
+			'"Wunderschönes Apartment mit einem unglaublichen Meerblick. Hell, makellos sauber, komfortabel und mit einer sehr gut ausgestatteten Küche. Manuel war sehr aufmerksam. Ein unglaublicher Aufenthalt."',
+		review1707_3Author: "Natalia",
 		seo1606Title: "Meerblick-Apartment 1606 | Playa Salguero, Santa Marta",
 		seo1606Description:
 			"Buchen Sie OceanViewFlats 1606 direkt in Playa Salguero, Santa Marta. 16. Etage am Strand für Paare und Familien mit 900-Mbps-WLAN, Pool und Meerblick.",
@@ -4611,6 +4626,9 @@ export const dict = {
 		review1707_2Text:
 			"「とても快適なアパートメントで、素晴らしい場所でした。エアコンの効きも非常に良かったです。家具も心地よく、細部まで素敵なこだわりが感じられました。また迷わず戻ってきたいと思います。いろいろと本当にありがとうございました。」",
 		review1707_2Author: "Julian Alfredo",
+		review1707_3Text:
+			"「素晴らしいオーシャンビューの美しいアパートメントでした。明るく清潔で快適、キッチンの設備もとても充実していました。マヌエルさんはとても親切で気配りが行き届いていました。最高の滞在でした。」",
+		review1707_3Author: "Natalia",
 		seo1606Title: "サンタマルタ・プラヤサルグエロ 1606 | OceanViewFlats",
 		seo1606Description:
 			"サンタマルタ・プラヤサルグエロのOceanViewFlats 1606を直接予約。16階ビーチフロントでカップルや家族に最適。900Mbps Wi-Fi、プール、美しい夕日。",

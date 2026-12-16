@@ -9,6 +9,7 @@ import {
 	type PropertyId,
 	type PropertyReviewMeta,
 } from "../../src/constants/config";
+import { THEMES } from "../../src/constants/theme";
 import { dict } from "../../src/i18n/dict";
 import type { Lang } from "../../src/types";
 import {
@@ -23,6 +24,7 @@ import {
 const DIST_DIR = path.join(process.cwd(), "dist");
 const LOCALES: readonly Lang[] = ["en", "es", "fr", "it", "de", "ja"];
 const STAR_EMOJI_PATTERN = /[⭐★☆]/u;
+const RAW_HTML_BREAK_PATTERN = /<br\s*\/?>/i;
 
 const HTML_ENTITY_MAP: Record<string, string> = {
 	"&#x27;": "'",
@@ -356,12 +358,12 @@ test("#306 both Properties render Guest Reviews with semantic markup, localized 
 	}
 });
 
-test("#307 Property 1707 renders 2 synced Airbnb Guest Reviews most-recent first with exact dates, verbatim Spanish copy, Latin-script authors, stripped star emojis, and matching JSON-LD across all 6 locales", () => {
+test("#307 #430 Property 1707 renders 3 synced Airbnb Guest Reviews most-recent first in a 3-column desktop grid with exact dates, verbatim Spanish copy, normalized plain text, Latin-script authors, stripped star emojis, and matching JSON-LD across all 6 locales", () => {
 	const reviews1707 = PROPERTY_REVIEWS["1707"];
 	assert.equal(
 		reviews1707.length,
-		2,
-		"Property 1707 must configure exactly 2 Airbnb Guest Reviews",
+		3,
+		"Property 1707 must configure exactly 3 Airbnb Guest Reviews",
 	);
 	assert.deepEqual(
 		reviews1707.map((review) => ({
@@ -372,6 +374,13 @@ test("#307 Property 1707 renders 2 synced Airbnb Guest Reviews most-recent first
 			ratingValue: review.ratingValue,
 		})),
 		[
+			{
+				id: "review-1707-3",
+				authorKey: "review1707_3Author",
+				textKey: "review1707_3Text",
+				datePublished: "2026-12-16",
+				ratingValue: 5,
+			},
 			{
 				id: "review-1707-2",
 				authorKey: "review1707_2Author",
@@ -390,6 +399,27 @@ test("#307 Property 1707 renders 2 synced Airbnb Guest Reviews most-recent first
 		"Property 1707 Guest Reviews must be ordered most-recent first with exact Airbnb publication dates",
 	);
 
+	// Centralized theme grid layout tokens: 3-column large desktop for 1707, preserved 2x2 for 1606
+	assert.ok(
+		THEMES["1707"].reviewGrid.includes("grid-cols-1") &&
+			THEMES["1707"].reviewGrid.includes("lg:grid-cols-3") &&
+			!THEMES["1707"].reviewGrid.includes("md:grid-cols-2"),
+		"THEMES['1707'].reviewGrid must use a balanced 3-column large-desktop grid (grid-cols-1 lg:grid-cols-3)",
+	);
+	assert.ok(
+		THEMES["1606"].reviewGrid.includes("grid-cols-1") &&
+			THEMES["1606"].reviewGrid.includes("md:grid-cols-2") &&
+			!THEMES["1606"].reviewGrid.includes("lg:grid-cols-3"),
+		"THEMES['1606'].reviewGrid must preserve its 2x2 desktop grid (grid-cols-1 md:grid-cols-2)",
+	);
+
+	// Verbatim normalized Spanish copy for Natalia (<br/> normalized to single space)
+	assert.equal(
+		dict.es.review1707_3Text,
+		'"Apartamento hermoso con una vista increíble al mar. Iluminado, impecable, cómodo, la cocina muy equipada. Manuel estuvo muy atento. Una estadía increíble."',
+		"Spanish copy for Natalia must match Airbnb verbatim with <br/> normalized to a single space",
+	);
+
 	// Verbatim Spanish copy for Julian Alfredo with trailing star emojis stripped
 	assert.equal(
 		dict.es.review1707_2Text,
@@ -397,12 +427,18 @@ test("#307 Property 1707 renders 2 synced Airbnb Guest Reviews most-recent first
 		"Spanish copy for Julian Alfredo must match Airbnb verbatim with trailing star emojis removed",
 	);
 
+	const nataliaCopies = new Set<string>();
 	const julianCopies = new Set<string>();
 
 	for (const lang of LOCALES) {
 		const t = dict[lang];
 
 		// Latin-script author names across all 6 locales (including ja)
+		assert.equal(
+			t.review1707_3Author,
+			"Natalia",
+			`${lang} review1707_3Author must use original Latin script`,
+		);
 		assert.equal(
 			t.review1707_2Author,
 			"Julian Alfredo",
@@ -414,26 +450,52 @@ test("#307 Property 1707 renders 2 synced Airbnb Guest Reviews most-recent first
 			`${lang} review1707Author must use original Latin script`,
 		);
 		assert.ok(
+			!RAW_HTML_BREAK_PATTERN.test(t.review1707_3Text),
+			`${lang} review1707_3Text must not contain raw <br/> markup`,
+		);
+		assert.ok(
+			!STAR_EMOJI_PATTERN.test(t.review1707_3Text),
+			`${lang} review1707_3Text must not contain trailing star emojis`,
+		);
+		assert.ok(
 			!STAR_EMOJI_PATTERN.test(t.review1707_2Text),
 			`${lang} review1707_2Text must not contain trailing star emojis`,
 		);
+		nataliaCopies.add(t.review1707_3Text);
 		julianCopies.add(t.review1707_2Text);
 
 		// Compiled Property 1707 HTML assertions
 		const propertyHtml = getPropertyHtml("1707", lang);
 		const section = extractSectionById(propertyHtml, "guest-reviews");
+		const listMatch = section.match(/<ol\b[^>]*role="list"[^>]*>/i);
+		assert.ok(
+			listMatch?.[0].includes("grid-cols-1") &&
+				listMatch[0].includes("lg:grid-cols-3") &&
+				!listMatch[0].includes("md:grid-cols-2"),
+			`Property 1707 (${lang}) Guest Reviews list must use centralized 3-column desktop grid classes`,
+		);
+
 		const renderedIds = Array.from(
 			section.matchAll(/<article\b[^>]*id="([^"]+)"/gi),
 			(match) => match[1],
 		);
 		assert.deepEqual(
 			renderedIds,
-			["review-1707-2", "review-1707-1"],
-			`Property 1707 (${lang}) must render Julian Alfredo before Karol Ximena`,
+			["review-1707-3", "review-1707-2", "review-1707-1"],
+			`Property 1707 (${lang}) must render Natalia, Julian Alfredo, and Karol Ximena in most-recent-first order`,
 		);
 
+		const nataliaArticle = extractArticleById(section, "review-1707-3");
 		const julianArticle = extractArticleById(section, "review-1707-2");
 		const karolArticle = extractArticleById(section, "review-1707-1");
+		assert.ok(
+			nataliaArticle.includes("Natalia") &&
+				nataliaArticle.includes(t.review1707_3Text) &&
+				!RAW_HTML_BREAK_PATTERN.test(nataliaArticle) &&
+				!STAR_EMOJI_PATTERN.test(nataliaArticle) &&
+				/<time[^>]*\bdatetime="2026-12-16"/i.test(nataliaArticle),
+			`Property 1707 (${lang}) review-1707-3 must render Natalia, normalized plain-text copy without <br/> or star emojis, and 2026-12-16`,
+		);
 		assert.ok(
 			julianArticle.includes("Julian Alfredo") &&
 				julianArticle.includes(t.review1707_2Text) &&
@@ -454,7 +516,7 @@ test("#307 Property 1707 renders 2 synced Airbnb Guest Reviews most-recent first
 			ratingValue: string;
 			reviewCount: string;
 		};
-		assert.equal(aggregateRating.reviewCount, "2");
+		assert.equal(aggregateRating.reviewCount, "3");
 		assert.equal(aggregateRating.ratingValue, "5.0");
 
 		const jsonLdReviews = rental.review as Array<{
@@ -468,7 +530,7 @@ test("#307 Property 1707 renders 2 synced Airbnb Guest Reviews most-recent first
 				worstRating: string;
 			};
 		}>;
-		assert.equal(jsonLdReviews.length, 2);
+		assert.equal(jsonLdReviews.length, 3);
 		assert.deepEqual(
 			jsonLdReviews.map((item) => ({
 				author: item.author.name,
@@ -480,6 +542,15 @@ test("#307 Property 1707 renders 2 synced Airbnb Guest Reviews most-recent first
 				worstRating: item.reviewRating.worstRating,
 			})),
 			[
+				{
+					author: "Natalia",
+					datePublished: "2026-12-16",
+					inLanguage: lang,
+					reviewBody: t.review1707_3Text,
+					ratingValue: "5",
+					bestRating: "5",
+					worstRating: "1",
+				},
 				{
 					author: "Julian Alfredo",
 					datePublished: "2026-10-11",
@@ -503,6 +574,11 @@ test("#307 Property 1707 renders 2 synced Airbnb Guest Reviews most-recent first
 		);
 	}
 
+	assert.equal(
+		nataliaCopies.size,
+		LOCALES.length,
+		"Natalia's Guest Review must have distinct localized copy across all 6 locales",
+	);
 	assert.equal(
 		julianCopies.size,
 		LOCALES.length,
@@ -784,7 +860,7 @@ test("#307 #308 #319 Homepage #properties showcase features verified 5-star cura
 		}
 	}
 
-	// Generated LLM discovery files must remain free of duplicated Guest Review bodies or authors across all 6 reviews
+	// Generated LLM discovery files must remain free of duplicated Guest Review bodies or authors across all 7 reviews
 	const distLlms = fs.readFileSync(path.join(DIST_DIR, "llms.txt"), "utf-8");
 	const distLlmsFull = fs.readFileSync(
 		path.join(DIST_DIR, "llms-full.txt"),
@@ -797,12 +873,15 @@ test("#307 #308 #319 Homepage #properties showcase features verified 5-star cura
 		["dist/llms-full.txt", distLlmsFull],
 	] as const) {
 		for (const forbidden of [
+			"Natalia",
 			"Julian Alfredo",
 			"Karol Ximena",
 			"Rubiela Rubina",
 			"Pedro",
 			"Lina Marcela",
 			"Sheyla",
+			"Apartamento hermoso con una vista increíble al mar",
+			"A beautiful apartment with an incredible ocean view",
 			"El apartamento súper confortable",
 			"Excelente ubicación y anfitrión",
 			"El apartamento super cómodo",

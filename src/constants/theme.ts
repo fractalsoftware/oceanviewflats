@@ -841,7 +841,7 @@ export const THEMES: Record<"1707" | "1606", PropertyTheme> = {
 		reviewContainer: "max-w-6xl mx-auto relative z-10",
 		reviewTitle:
 			"text-3xl font-bold mb-12 text-center text-slate-900 tracking-tight",
-		reviewGrid: "grid grid-cols-1 md:grid-cols-2 gap-8 list-none p-0 m-0",
+		reviewGrid: "grid grid-cols-1 lg:grid-cols-3 gap-8 list-none p-0 m-0",
 		reviewListItem: "flex",
 		reviewCard:
 			"bg-white/90 backdrop-blur-md p-8 rounded-2xl shadow-sm border border-slate-200/70 flex flex-col relative w-full",
