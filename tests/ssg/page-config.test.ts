@@ -2154,8 +2154,8 @@ test("Homepage aligns #why-book-direct Card 4 with Clearance Emerald, discloses 
 			expectedNomadAlt: "Digital Nomad Workspace",
 			expectedRomanticAlt: "Romantic Sunset Terrace",
 			expected1707ReviewSnippet:
-				"super comfortable apartment and a beautiful place",
-			expected1707ReviewAuthor: "Julian Alfredo",
+				"beautiful apartment with an incredible ocean view",
+			expected1707ReviewAuthor: "Natalia",
 			expected1606ReviewSnippet: "ideal for relaxation and family time",
 			expected1606ReviewAuthor: "Lina Marcela",
 		},
@@ -2166,8 +2166,9 @@ test("Homepage aligns #why-book-direct Card 4 with Clearance Emerald, discloses 
 			expectedFaq2Day: "martes",
 			expectedNomadAlt: "Espacio de trabajo para Nómadas Digitales",
 			expectedRomanticAlt: "Terraza Privada al Atardecer",
-			expected1707ReviewSnippet: "apartamento súper confortable, hermoso lugar",
-			expected1707ReviewAuthor: "Julian Alfredo",
+			expected1707ReviewSnippet:
+				"Apartamento hermoso con una vista increíble al mar",
+			expected1707ReviewAuthor: "Natalia",
 			expected1606ReviewSnippet:
 				"ideal para el descanso y compartir en familia",
 			expected1606ReviewAuthor: "Lina Marcela",
@@ -2180,8 +2181,8 @@ test("Homepage aligns #why-book-direct Card 4 with Clearance Emerald, discloses 
 			expectedNomadAlt: "Espace de travail pour Nomades Digitaux",
 			expectedRomanticAlt: "Terrasse Privée au Coucher du Soleil",
 			expected1707ReviewSnippet:
-				"appartement super confortable, un endroit magnifique",
-			expected1707ReviewAuthor: "Julian Alfredo",
+				"Magnifique appartement avec une vue incroyable sur la mer",
+			expected1707ReviewAuthor: "Natalia",
 			expected1606ReviewSnippet:
 				"idéal pour la détente et les moments en famille",
 			expected1606ReviewAuthor: "Lina Marcela",
@@ -2194,8 +2195,8 @@ test("Homepage aligns #why-book-direct Card 4 with Clearance Emerald, discloses 
 			expectedNomadAlt: "Spazio di lavoro per Nomadi Digitali",
 			expectedRomanticAlt: "Terrazza Privata al Tramonto",
 			expected1707ReviewSnippet:
-				"appartamento super confortevole, un posto bellissimo",
-			expected1707ReviewAuthor: "Julian Alfredo",
+				"Appartamento bellissimo con una vista incredibile sul mare",
+			expected1707ReviewAuthor: "Natalia",
 			expected1606ReviewSnippet: "ideale per il relax e il tempo in famiglia",
 			expected1606ReviewAuthor: "Lina Marcela",
 		},
@@ -2207,8 +2208,8 @@ test("Homepage aligns #why-book-direct Card 4 with Clearance Emerald, discloses 
 			expectedNomadAlt: "Arbeitsplatz für Digitale Nomaden",
 			expectedRomanticAlt: "Private Terrasse bei Sonnenuntergang",
 			expected1707ReviewSnippet:
-				"super komfortable Wohnung, ein wunderschöner Ort",
-			expected1707ReviewAuthor: "Julian Alfredo",
+				"Wunderschönes Apartment mit einem unglaublichen Meerblick",
+			expected1707ReviewAuthor: "Natalia",
 			expected1606ReviewSnippet: "ideal für Entspannung und Familienzeit",
 			expected1606ReviewAuthor: "Lina Marcela",
 		},
@@ -2219,8 +2220,9 @@ test("Homepage aligns #why-book-direct Card 4 with Clearance Emerald, discloses 
 			expectedFaq2Day: "火曜日",
 			expectedNomadAlt: "デジタルノマドのワークスペース",
 			expectedRomanticAlt: "サンセットを望むプライベートテラス",
-			expected1707ReviewSnippet: "とても快適なアパートメントで、素晴らしい場所",
-			expected1707ReviewAuthor: "Julian Alfredo",
+			expected1707ReviewSnippet:
+				"素晴らしいオーシャンビューの美しいアパートメント",
+			expected1707ReviewAuthor: "Natalia",
 			expected1606ReviewSnippet: "リラックスや家族との時間に最適な場所",
 			expected1606ReviewAuthor: "Lina Marcela",
 		},
@@ -2279,7 +2281,7 @@ test("Homepage aligns #why-book-direct Card 4 with Clearance Emerald, discloses 
 			`${locale.file} #faq-6 must structure check-in, Guest Registry (Law 1581 & Law 679), 0XXXXXX# PIN, and 20,000 COP reception fee as prose-only without public Guest Registry or Guest Guide links`,
 		);
 
-		// 3. #properties renders verified guest reviews (Julian Alfredo on 1707, Lina Marcela on 1606) and descriptive lifestyle image alts
+		// 3. #properties renders verified guest reviews (Natalia on 1707, Lina Marcela on 1606) and descriptive lifestyle image alts
 		const propMatch = html.match(
 			/<section[^>]*id="properties"[^>]*>[\s\S]*?<\/section>/,
 		);
@@ -2305,7 +2307,7 @@ test("Homepage aligns #why-book-direct Card 4 with Clearance Emerald, discloses 
 		assert.ok(
 			card1707Html.includes(locale.expected1707ReviewSnippet) &&
 				card1707Html.includes(locale.expected1707ReviewAuthor),
-			`${locale.file} #properties 1707 card must render Julian Alfredo's verified Guest Review`,
+			`${locale.file} #properties 1707 card must render Natalia's verified Guest Review`,
 		);
 
 		assert.ok(
