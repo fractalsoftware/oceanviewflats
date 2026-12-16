@@ -1050,7 +1050,7 @@ export const HOME_PROPERTY_CARDS: readonly HomePropertyCardConfig[] = [
 				descKey: "homeExp1707FamilyDesc",
 			},
 		],
-		curatedReview: getCuratedHomeReview("1707", "review-1707-2"),
+		curatedReview: getCuratedHomeReview("1707", "review-1707-3"),
 		airbnbUrl: AIRBNB_URLS["1707"],
 	},
 	{

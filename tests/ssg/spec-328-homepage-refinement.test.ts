@@ -1152,9 +1152,9 @@ test("#331 Homepage renders editorial tabular-nums Nightly Rates with localized 
 				badgeId: "home-rate-badge-1707",
 				expectedRate: t.homeCard1707Rate,
 				airbnbUrl: AIRBNB_URLS["1707"],
-				reviewId: "home-review-1707-2",
-				author: "Julian Alfredo",
-				datePublished: "2026-10-11",
+				reviewId: "home-review-1707-3",
+				author: "Natalia",
+				datePublished: "2026-12-16",
 			},
 			{
 				id: "1606",

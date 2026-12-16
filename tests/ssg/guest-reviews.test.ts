@@ -765,16 +765,18 @@ test("#308 Property 1606 renders all 4 synced Airbnb Guest Reviews most-recent f
 	}
 });
 
-test("#307 #308 #319 Homepage #properties showcase features verified 5-star curated Guest Reviews with dates and Airbnb links for both Properties while keeping homepage JSON-LD and llms.txt free of duplicated Guest Reviews across all 6 locales", () => {
+test("#307 #308 #319 #431 Homepage #properties showcase features verified 5-star curated Guest Reviews with dates and Airbnb links for both Properties while keeping homepage JSON-LD and llms.txt free of duplicated Guest Reviews across all 6 locales", () => {
 	// Explicit homepage curation config for both Properties
 	const card1707Config = HOME_PROPERTY_CARDS.find((card) => card.id === "1707");
 	assert.ok(card1707Config, "HOME_PROPERTY_CARDS must include Property 1707");
-	assert.equal(card1707Config.curatedReview.textKey, "review1707_2Text");
-	assert.equal(card1707Config.curatedReview.authorKey, "review1707_2Author");
-	assert.equal(card1707Config.curatedReview.datePublished, "2026-10-11");
+	assert.equal(card1707Config.curatedReview.id, "home-review-1707-3");
+	assert.equal(card1707Config.curatedReview.textKey, "review1707_3Text");
+	assert.equal(card1707Config.curatedReview.authorKey, "review1707_3Author");
+	assert.equal(card1707Config.curatedReview.datePublished, "2026-12-16");
 
 	const card1606Config = HOME_PROPERTY_CARDS.find((card) => card.id === "1606");
 	assert.ok(card1606Config, "HOME_PROPERTY_CARDS must include Property 1606");
+	assert.equal(card1606Config.curatedReview.id, "home-review-1606-1");
 	assert.equal(card1606Config.curatedReview.textKey, "review1Text");
 	assert.equal(card1606Config.curatedReview.authorKey, "review1Author");
 	assert.equal(card1606Config.curatedReview.datePublished, "2026-04-06");
@@ -796,14 +798,18 @@ test("#307 #308 #319 Homepage #properties showcase features verified 5-star cura
 			`Homepage ${homeFile} Property 1707 card must render 5 star icons`,
 		);
 		assert.ok(
-			card1707Html.includes(t.review1707_2Text) &&
-				card1707Html.includes("Julian Alfredo") &&
+			card1707Html.includes('id="home-review-1707-3"') &&
+				card1707Html.includes(t.review1707_3Text) &&
+				card1707Html.includes("Natalia") &&
 				card1707Html.includes(t.reviewVerifiedGuest) &&
-				/<time[^>]*\bdatetime="2026-10-11"/i.test(card1707Html) &&
+				/<time[^>]*\bdatetime="2026-12-16"/i.test(card1707Html) &&
 				card1707Html.includes(AIRBNB_URLS["1707"]) &&
 				card1707Html.includes(t.reviewViewOnAirbnb) &&
-				!STAR_EMOJI_PATTERN.test(card1707Html),
-			`Homepage ${homeFile} #properties Property 1707 card must feature Julian Alfredo's verified 5-star Guest Review, date, and Airbnb link without star emojis`,
+				!RAW_HTML_BREAK_PATTERN.test(card1707Html) &&
+				!RAW_HTML_BREAK_PATTERN.test(decodeHtmlEntities(card1707Html)) &&
+				!STAR_EMOJI_PATTERN.test(card1707Html) &&
+				!card1707Html.includes("Julian Alfredo"),
+			`Homepage ${homeFile} #properties Property 1707 card must feature Natalia's verified 5-star Guest Review (home-review-1707-3), date 2026-12-16, and Airbnb link without raw <br/> markup or star emojis`,
 		);
 
 		const card1606Html = extractArticleById(
