@@ -2,13 +2,7 @@ import type { PropertyId } from "../../constants/config";
 import type { Lang } from "../../types";
 
 export type DestinationGuideIconId =
-	| "waves"
-	| "wifi"
-	| "compass"
-	| "shield"
-	| "map-pin"
-	| "sparkles"
-	| "building";
+	"waves" | "wifi" | "compass" | "shield" | "map-pin" | "sparkles" | "building";
 
 export interface DestinationGuideComparisonTable {
 	readonly caption: string;
