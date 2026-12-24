@@ -13,6 +13,17 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 
 Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
 
+## Merging Pull Requests (Merge Queue)
+
+`main` enforces a GitHub **merge queue** ruleset with repository auto-merge disabled, so `gh pr merge <n> --squash --delete-branch` and `gh pr merge <n>` fail. To merge a PR once all required checks pass (`mergeStateStatus == "CLEAN"`):
+
+1. Fetch the PR's GraphQL node ID and confirm it is clean:
+   `gh pr view <n> --json id,mergeStateStatus,mergeable`
+2. Enqueue it directly via GraphQL:
+   `gh api graphql -f query='mutation($prId: ID!) { enqueuePullRequest(input: { pullRequestId: $prId }) { mergeQueueEntry { id position state } } }' -f prId="<PR_NODE_ID>"`
+3. Wait for merge completion reactively (no polling):
+   `gh event listen --resource https://github.com/fractalsoftware/oceanviewflats/pull/<n> --event com.github.pull_request.state.changed.v1 --timeout 5m`
+
 ## Pull requests as a triage surface
 
 **PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_
