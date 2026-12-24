@@ -32,6 +32,11 @@ Run the relevant verification suite before marking any task complete:
 - **Admin Console (Level 8)**: `composer admin:test && composer admin:phpstan`
 - **OpenAPI Spec** (when modifying `public/api/`): `composer generate-docs`
 
+### Worktree & CI Hygiene
+
+- **Git Worktrees with Composer (`vendor/`)**: Never symlink `vendor/` from the main checkout into a Git worktree—Composer's `autoload_psr4.php` resolves `dirname(__DIR__)` through the symlink target back to the main repo's `src/` and `public/cache/`. Clone `vendor/` via copy-on-write instead: `cp -cR <main-repo>/vendor vendor && composer dump-autoload --quiet`.
+- **Gitleaks Test Fixture Hygiene**: Avoid placing long (~20+ char) or high-entropy synthetic string literals inline next to `*_key`, `*_token`, or `*_secret` keys in tests (triggers Gitleaks `generic-api-key` across the PR commit range). Keep synthetic test tokens short/low-entropy and assign them via variables where appropriate.
+
 ## Context Pointers
 
 - **Domain Glossary**: Read [`CONTEXT.md`](CONTEXT.md) for canonical ubiquitous language and forbidden synonyms (`docs/agents/domain.md`).
