@@ -1344,23 +1344,211 @@ PHP;
     }
 
     /**
+     * @return array<string, array{0: array<string, mixed>}>
+     */
+    public static function nonScalarRegistryFieldProvider(): array
+    {
+        return [
+            'array lang' => [['lang' => ['en']]],
+            'array website_url' => [['website_url' => ['https://spam.example']]],
+            'array website_hp' => [['website_hp' => ['spam']]],
+            'array reservation_code' => [['reservation_code' => ['ovf_conf_100']]],
+            'boolean reservation_code' => [['reservation_code' => true]],
+            'array property' => [['property' => ['1606']]],
+            'array check_in' => [['check_in' => ['2026-08-01']]],
+            'array check_out' => [['check_out' => ['2026-08-05']]],
+            'array car_plates' => [['car_plates' => ['ABC-123']]],
+            'array car_model' => [['car_model' => ['Mazda CX-5']]],
+            'array privacy_consent' => [['privacy_consent' => ['1']]],
+            'array minor_guardian_consent' => [['minor_guardian_consent' => ['1']]],
+            'array privacy_policy_version' => [['privacy_policy_version' => ['2026-10']]],
+            'array captcha_challenge' => [['captcha_challenge' => ['3 + 4']]],
+            'array captcha_signature' => [['captcha_signature' => ['sig']]],
+            'array captcha_response' => [['captcha_response' => ['7']]],
+            'array guest_count' => [['guest_count' => ['2']]],
+            'array guest_email_1' => [['guest_email_1' => ['maria.gomez@example.com']]],
+            'array guest_name_1' => [['guest_name_1' => ['Maria Gomez']]],
+            'non-array guests' => [['guests' => 'not-an-array']],
+            'guests entry with array scalar field' => [[
+                'guests' => [
+                    [
+                        'name' => ['Maria Gomez'],
+                        'age' => 34,
+                        'doc_type' => 'Passport',
+                        'doc_num' => 'US12345678',
+                        'email' => 'maria.gomez@example.com',
+                    ],
+                ],
+            ]],
+        ];
+    }
+
+    /**
+     * @dataProvider nonScalarRegistryFieldProvider
+     * @param array<string, mixed> $overrides
+     */
+    public function testRegistryEndpointReturns400WithoutPhpErrorsOnNonScalarFields(array $overrides): void
+    {
+        $payload = $this->createValidRegistryData($overrides);
+
+        $res = $this->callRegistryEndpoint($payload);
+
+        $this->assertSame(0, $res['exitCode'], $res['stderr']);
+        $this->assertSame(400, $res['statusCode'], $res['stdout']);
+        $this->assertSame('', trim($res['stderr']), 'Expected zero PHP warnings or fatals on stderr.');
+        $this->assertIsArray($res['json']);
+        $this->assertFalse($res['json']['success']);
+        $this->assertIsString($res['json']['error'] ?? null);
+        $this->assertStringContainsString('Invalid parameter format', $res['json']['error']);
+    }
+
+    public function testRegistryEndpointReturns400WithoutPhpErrorsOnNonScalarFormPostFields(): void
+    {
+        $formPayload = $this->createValidRegistryData([
+            'reservation_code' => ['ovf_conf_100'],
+            'lang' => ['es'],
+        ]);
+
+        $res = $this->callRegistryEndpoint([], 'POST', [], '', $formPayload);
+
+        $this->assertSame(0, $res['exitCode'], $res['stderr']);
+        $this->assertSame(400, $res['statusCode'], $res['stdout']);
+        $this->assertSame('', trim($res['stderr']), 'Expected zero PHP warnings or fatals on stderr.');
+        $this->assertIsArray($res['json']);
+        $this->assertFalse($res['json']['success']);
+        $this->assertStringContainsString('Invalid parameter format', (string) ($res['json']['error'] ?? ''));
+    }
+
+    public function testRegistryEndpointRejectsNonScalarQueryLangEvenWhenBodyLangIsValidScalar(): void
+    {
+        $validPayload = $this->createValidRegistryData(['lang' => 'en']);
+
+        // POST JSON with ?lang[]=es and valid body lang="en"
+        $resJson = $this->callRegistryEndpoint($validPayload, 'POST', [], '', [], ['lang' => ['es']]);
+        $this->assertSame(0, $resJson['exitCode'], $resJson['stderr']);
+        $this->assertSame(400, $resJson['statusCode'], $resJson['stdout']);
+        $this->assertSame('', trim($resJson['stderr']), 'Expected zero PHP warnings or fatals on stderr.');
+        $this->assertIsArray($resJson['json']);
+        $this->assertFalse($resJson['json']['success'] ?? true);
+        $this->assertStringContainsString('Invalid parameter format', (string) ($resJson['json']['error'] ?? ''));
+
+        // POST form with ?lang[]=es and valid body lang="en"
+        $resForm = $this->callRegistryEndpoint([], 'POST', [], '', $validPayload, ['lang' => ['es']]);
+        $this->assertSame(0, $resForm['exitCode'], $resForm['stderr']);
+        $this->assertSame(400, $resForm['statusCode'], $resForm['stdout']);
+        $this->assertSame('', trim($resForm['stderr']), 'Expected zero PHP warnings or fatals on stderr.');
+        $this->assertIsArray($resForm['json']);
+        $this->assertFalse($resForm['json']['success'] ?? true);
+        $this->assertStringContainsString('Invalid parameter format', (string) ($resForm['json']['error'] ?? ''));
+    }
+
+    public function testValidMultiGuestSubmissionWithStructuredGuestsArrayAndMinorConsentSucceeds(): void
+    {
+        $basePayload = [
+            'reservation_code' => 'ovf_conf_100',
+            'property' => '1606',
+            'check_in' => $this->activeCheckIn,
+            'check_out' => $this->activeCheckOut,
+            'guests' => [
+                [
+                    'name' => 'Maria Gomez',
+                    'age' => 34,
+                    'doc_type' => 'Passport',
+                    'doc_num' => 'US12345678',
+                    'email' => 'maria.gomez@example.com',
+                    'phone' => '+573001234567',
+                ],
+                [
+                    'name' => 'Sofia Gomez',
+                    'age' => 10,
+                    'doc_type' => 'Tarjeta de Identidad',
+                    'doc_num' => 'TI99887766',
+                ],
+            ],
+            'car_plates' => 'XYZ-987',
+            'car_model' => 'Toyota Corolla',
+            'privacy_policy_version' => '2026-10',
+            'lang' => 'en',
+        ];
+
+        // 1. Missing Personal Data Authorization fails with 400 and zero PHP errors
+        $missingPrivacy = array_merge($basePayload, $this->createValidCaptcha());
+        $resNoPrivacy = $this->callRegistryEndpoint($missingPrivacy);
+        $this->assertSame(0, $resNoPrivacy['exitCode'], $resNoPrivacy['stderr']);
+        $this->assertSame(400, $resNoPrivacy['statusCode'], $resNoPrivacy['stdout']);
+        $this->assertSame('', trim($resNoPrivacy['stderr']));
+        $this->assertFalse($resNoPrivacy['json']['success'] ?? true);
+        $this->assertSame('Personal data processing authorization is required.', $resNoPrivacy['json']['error'] ?? null);
+
+        // 2. Missing Minor Guardian Attestation fails with 400 and zero PHP errors
+        $missingMinorConsent = array_merge($basePayload, $this->createValidCaptcha(), [
+            'privacy_consent' => '1',
+        ]);
+        $resNoMinor = $this->callRegistryEndpoint($missingMinorConsent);
+        $this->assertSame(0, $resNoMinor['exitCode'], $resNoMinor['stderr']);
+        $this->assertSame(400, $resNoMinor['statusCode'], $resNoMinor['stdout']);
+        $this->assertSame('', trim($resNoMinor['stderr']));
+        $this->assertFalse($resNoMinor['json']['success'] ?? true);
+        $this->assertSame(
+            'Parental authority or legal guardian attestation is required when registering minors under 18.',
+            $resNoMinor['json']['error'] ?? null
+        );
+
+        // 3. Complete multi-Guest `guests` array with both consents succeeds cleanly
+        $validPayload = array_merge($basePayload, $this->createValidCaptcha(), [
+            'privacy_consent' => '1',
+            'minor_guardian_consent' => '1',
+        ]);
+        $resOk = $this->callRegistryEndpoint($validPayload);
+        $this->assertSame(0, $resOk['exitCode'], $resOk['stderr']);
+        $this->assertSame(200, $resOk['statusCode'], $resOk['stdout']);
+        $this->assertStringNotContainsString('Warning:', $resOk['stderr']);
+        $this->assertStringNotContainsString('Fatal error:', $resOk['stderr']);
+        $this->assertStringNotContainsString('TypeError', $resOk['stderr']);
+        $this->assertStringNotContainsString('Array to string conversion', $resOk['stderr']);
+        $this->assertIsArray($resOk['json']);
+        $this->assertTrue($resOk['json']['success']);
+        $this->assertMatchesRegularExpression('/^0[1-9]\d{5}#$/', (string) ($resOk['json']['door_code'] ?? ''));
+
+        $stmt = $this->pdo->prepare('SELECT guest_count, guests_payload, minor_guardian_consent FROM guest_registries WHERE reservation_uid = :uid');
+        $stmt->execute([':uid' => 'ovf_conf_100']);
+        $reg = $stmt->fetch(PDO::FETCH_ASSOC);
+        $this->assertIsArray($reg);
+        $this->assertSame(2, (int) $reg['guest_count']);
+        $this->assertSame(1, (int) $reg['minor_guardian_consent']);
+        $occupants = \OceanViewFlats\Domain\Security\PayloadEncryptor::decrypt((string) $reg['guests_payload']);
+        $this->assertCount(2, $occupants);
+        $this->assertSame('Maria Gomez', $occupants[0]['name']);
+        $this->assertSame('Sofia Gomez', $occupants[1]['name']);
+    }
+
+    /**
      * Executes public/api/registry-processor.php via a sub-process to test HTTP guards in complete isolation.
      *
      * @param array<string, mixed> $bodyData
      * @param string $method
      * @param array<string, string> $serverVars
      * @param string $prependCode
+     * @param array<string, mixed> $postData
+     * @param array<string, mixed> $queryParams
      * @return array{exitCode: int, stdout: string, stderr: string, statusCode: int, json: ?array<string, mixed>}
      */
     private function callRegistryEndpoint(
         array $bodyData = [],
         string $method = 'POST',
         array $serverVars = [],
-        string $prependCode = ''
+        string $prependCode = '',
+        array $postData = [],
+        array $queryParams = []
     ): array {
         $rateLimitFile = sys_get_temp_dir() . '/ovf_registry_rate_limits.json';
         if (file_exists($rateLimitFile)) {
             @unlink($rateLimitFile);
+        }
+
+        $statusFile = tempnam(sys_get_temp_dir(), 'ovf_registry_status_');
+        if ($statusFile === false) {
+            $this->fail('Failed to allocate temporary status file for registry-processor endpoint test.');
         }
 
         $defaultServer = [
@@ -1371,7 +1559,7 @@ PHP;
         ];
         $mergedServer = array_merge($defaultServer, $serverVars);
 
-        $jsonInput = json_encode($bodyData);
+        $jsonInput = $bodyData !== [] ? json_encode($bodyData) : '';
 
         $dbInit = sprintf(
             '$GLOBALS["TEST_PDO"] = new PDO("sqlite:%s"); $GLOBALS["TEST_PDO"]->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION); $GLOBALS["TEST_PDO"]->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);',
@@ -1388,16 +1576,19 @@ PHP;
         );
 
         $fullPrepend = sprintf(
-            'register_shutdown_function(function() { fwrite(STDERR, "[STATUS:" . http_response_code() . "]"); }); %s; %s; %s',
+            'register_shutdown_function(function() { file_put_contents(%s, (string) (http_response_code() ?: 200)); }); %s; %s; %s',
+            var_export($statusFile, true),
             $dbInit,
             $defaultClearanceTransport,
             $prependCode
         );
 
         $phpCode = sprintf(
-            '%s; foreach (%s as $k => $v) { $_SERVER[$k] = $v; }; require %s;',
+            '%s; foreach (%s as $k => $v) { $_SERVER[$k] = $v; }; $_GET = %s; $_POST = %s; require %s;',
             $fullPrepend,
             var_export($mergedServer, true),
+            var_export($queryParams, true),
+            var_export($postData, true),
             var_export(dirname(__DIR__, 3) . '/public/api/registry-processor.php', true)
         );
 
@@ -1412,10 +1603,11 @@ PHP;
         );
 
         if (!is_resource($process)) {
+            @unlink($statusFile);
             $this->fail('Failed to spawn php process for registry-processor endpoint test.');
         }
 
-        if ($jsonInput !== false) {
+        if ($jsonInput !== false && $jsonInput !== '') {
             fwrite($pipes[0], $jsonInput);
         }
         fclose($pipes[0]);
@@ -1426,10 +1618,9 @@ PHP;
         fclose($pipes[2]);
         $exitCode = proc_close($process);
 
-        $statusCode = 200;
-        if (preg_match('/\[STATUS:(\d+)\]/', (string) $stderr, $matches)) {
-            $statusCode = (int) $matches[1];
-        }
+        $statusRaw = is_file($statusFile) ? trim((string) file_get_contents($statusFile)) : '';
+        @unlink($statusFile);
+        $statusCode = is_numeric($statusRaw) ? (int) $statusRaw : 0;
 
         return [
             'exitCode' => $exitCode,

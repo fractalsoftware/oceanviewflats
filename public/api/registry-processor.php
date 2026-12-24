@@ -75,15 +75,22 @@ foreach ($data as $key => $val) {
 }
 $data = $sanitizedData;
 
-// Validate language and load translations
-$lang = get_validated_lang((string) ($data['lang'] ?? ''));
+// Validate scalar fields up front (preserving the structured `guests` / `occupants` array)
+$invalidParamMsg = 'Invalid parameter format: expected scalar values.';
+$invalidParamExtra = ['errors' => [$invalidParamMsg]];
+
+$lang = ovf_require_request_lang($data, $invalidParamMsg, $invalidParamExtra);
+$websiteHp = ovf_require_scalar_param($data, 'website_hp', '', $invalidParamMsg, $invalidParamExtra);
+$websiteUrl = ovf_require_scalar_param($data, 'website_url', '', $invalidParamMsg, $invalidParamExtra);
+
+// Load translations for validated language
 $data['lang'] = $lang;
 $allTranslations = require __DIR__ . '/translations.php';
 $t = $allTranslations[$lang]['registry'] ?? $allTranslations['en']['registry'];
 $successMessage = $t['msg_success'] ?? 'Registration successfully processed.';
 
 // Honeypot check (Abuse prevention)
-if (!empty($data['website_hp']) || !empty($data['website_url'])) {
+if (!empty($websiteHp) || !empty($websiteUrl)) {
     send_json_response(true, $successMessage);
 }
 
@@ -94,12 +101,77 @@ const RATE_LIMIT_WINDOW = 600; // 10 minutes
 
 enforce_rate_limit(RATE_LIMIT_FILE, MAX_SUBMISSIONS, RATE_LIMIT_WINDOW, $t['err_rate_limit'] ?? 'Too many requests. Please wait a few minutes and try again.');
 
+// Validate all scalar stay metadata, consent, CAPTCHA, and guest fields before verification/domain execution
+$captchaChallenge = ovf_require_scalar_param($data, 'captcha_challenge', '', $invalidParamMsg, $invalidParamExtra);
+$captchaSignature = ovf_require_scalar_param($data, 'captcha_signature', '', $invalidParamMsg, $invalidParamExtra);
+$captchaResponse = ovf_require_scalar_param($data, 'captcha_response', '', $invalidParamMsg, $invalidParamExtra);
+
+ovf_require_scalar_param($data, ['reservation_code', 'reservationCode', 'code'], '', $invalidParamMsg, $invalidParamExtra);
+ovf_require_scalar_param($data, ['property', 'property_id', 'propertyId'], '', $invalidParamMsg, $invalidParamExtra);
+ovf_require_scalar_param($data, ['check_in', 'checkIn'], '', $invalidParamMsg, $invalidParamExtra);
+ovf_require_scalar_param($data, ['check_out', 'checkOut'], '', $invalidParamMsg, $invalidParamExtra);
+ovf_require_scalar_param($data, ['car_plates', 'carPlates'], '', $invalidParamMsg, $invalidParamExtra);
+ovf_require_scalar_param($data, ['car_model', 'carModel'], '', $invalidParamMsg, $invalidParamExtra);
+ovf_require_scalar_param($data, ['privacy_policy_version', 'privacyPolicyVersion'], '', $invalidParamMsg, $invalidParamExtra);
+ovf_require_scalar_param($data, 'guest_count', '', $invalidParamMsg, $invalidParamExtra);
+ovf_require_scalar_param($data, 'country', '', $invalidParamMsg, $invalidParamExtra);
+
+foreach (['privacy_consent', 'privacyConsent', 'minor_guardian_consent', 'minorGuardianConsent'] as $consentKey) {
+    if (array_key_exists($consentKey, $data) && $data[$consentKey] !== null && !is_bool($data[$consentKey])) {
+        ovf_require_scalar_param($data, $consentKey, '', $invalidParamMsg, $invalidParamExtra);
+    }
+}
+
+$topLevelEmail = ovf_require_scalar_param(
+    $data,
+    ['guest_email_1', 'guest_email', 'primary_email', 'primary_guest_email', 'primaryGuestEmail'],
+    '',
+    $invalidParamMsg,
+    $invalidParamExtra
+);
+$topLevelPhone = ovf_require_scalar_param(
+    $data,
+    ['guest_phone_1', 'guest_phone', 'phone'],
+    '',
+    $invalidParamMsg,
+    $invalidParamExtra
+);
+
+foreach (array_keys($data) as $fieldKey) {
+    if (
+        is_string($fieldKey)
+        && preg_match('/^guest_(name|first_name|middle_name|last_name|second_last_name|age|doc_type|doc_num|phone|country|email)_\d+$/', $fieldKey) === 1
+    ) {
+        ovf_require_scalar_param($data, $fieldKey, '', $invalidParamMsg, $invalidParamExtra);
+    }
+}
+
+// Preserve structured `occupants` / `guests` arrays while ensuring each occupant entry only contains scalar values
+foreach (['occupants', 'guests'] as $rosterKey) {
+    if (!array_key_exists($rosterKey, $data) || $data[$rosterKey] === null) {
+        continue;
+    }
+    if (!is_array($data[$rosterKey])) {
+        http_response_code(400);
+        send_json_response(false, $invalidParamMsg, $invalidParamExtra);
+    }
+    foreach ($data[$rosterKey] as $guestEntry) {
+        if (!is_array($guestEntry)) {
+            http_response_code(400);
+            send_json_response(false, $invalidParamMsg, $invalidParamExtra);
+        }
+        foreach (array_keys($guestEntry) as $entryKey) {
+            ovf_require_scalar_param($guestEntry, (string) $entryKey, '', $invalidParamMsg, $invalidParamExtra);
+        }
+    }
+}
+
 // Mathematical CAPTCHA Verification
 $captchaErrors = ovf_captcha_error_messages($allTranslations[$lang]['booking'] ?? $allTranslations['en']['booking'] ?? []);
 $captchaCheck = verify_captcha_challenge(
-    clean_input((string) ($data['captcha_challenge'] ?? '')),
-    clean_input((string) ($data['captcha_signature'] ?? '')),
-    clean_input((string) ($data['captcha_response'] ?? '')),
+    clean_input($captchaChallenge),
+    clean_input($captchaSignature),
+    clean_input($captchaResponse),
     $captchaSecret,
     $captchaErrors['sign'],
     $captchaErrors['invalid'],
@@ -113,13 +185,11 @@ if ($captchaCheck !== true) {
 }
 
 // Extract & validate primary guest email
-$primaryEmail = trim((string) (
-    $data['guest_email_1']
-    ?? $data['guest_email']
-    ?? $data['primary_email']
-    ?? $data['primary_guest_email']
-    ?? ($data['occupants'][0]['email'] ?? $data['guests'][0]['email'] ?? '')
-));
+$fallbackStructuredEmail = '';
+if ($topLevelEmail === '') {
+    $fallbackStructuredEmail = (string) ($data['occupants'][0]['email'] ?? $data['guests'][0]['email'] ?? '');
+}
+$primaryEmail = trim($topLevelEmail !== '' ? $topLevelEmail : $fallbackStructuredEmail);
 
 if ($primaryEmail === '' || !filter_var($primaryEmail, FILTER_VALIDATE_EMAIL) || mb_strlen($primaryEmail, 'UTF-8') > GuestRegistryInputValidator::MAX_EMAIL_CHARS) {
     http_response_code(400);
@@ -133,12 +203,11 @@ $data['primary_guest_email'] = $primaryEmail;
 
 // Extract & validate primary guest phone for modern structured form submissions
 $isStructuredSubmission = isset($data['guest_first_name_1']) || isset($data['guest_last_name_1']);
-$primaryPhone = trim((string) (
-    $data['guest_phone_1']
-    ?? $data['guest_phone']
-    ?? $data['phone']
-    ?? ($data['occupants'][0]['phone'] ?? $data['guests'][0]['phone'] ?? '')
-));
+$fallbackStructuredPhone = '';
+if ($topLevelPhone === '') {
+    $fallbackStructuredPhone = (string) ($data['occupants'][0]['phone'] ?? $data['guests'][0]['phone'] ?? '');
+}
+$primaryPhone = trim($topLevelPhone !== '' ? $topLevelPhone : $fallbackStructuredPhone);
 
 if ($isStructuredSubmission) {
     if (

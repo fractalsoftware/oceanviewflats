@@ -622,6 +622,15 @@ class WebhookEndpoints
                 content: new OA\JsonContent(ref: '#/components/schemas/ErrorResponse')
             ),
             new OA\Response(
+                response: 405,
+                description: 'Method Not Allowed (only POST and OPTIONS preflight requests are permitted)',
+                content: new OA\JsonContent(ref: '#/components/schemas/ErrorResponse')
+            ),
+            new OA\Response(
+                response: 429,
+                description: 'Rate limit exceeded'
+            ),
+            new OA\Response(
                 response: 500,
                 description: 'Database or configuration error',
                 content: new OA\JsonContent(ref: '#/components/schemas/ErrorResponse')

@@ -37,8 +37,12 @@ define('RECIPIENT_EMAIL', $_ENV['RECIPIENT_EMAIL'] ?? $_SERVER['RECIPIENT_EMAIL'
 // Enforce security headers & CORS policy dynamically
 enforce_security_headers_and_cors(['GET', 'POST', 'OPTIONS']);
 
+$invalidParamMsg = 'Invalid request parameter format: expected scalar values.';
+$action = ovf_require_scalar_param($_GET, 'action', '', $invalidParamMsg);
+
 // 1. Math Captcha Action (GET)
-if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['action']) && $_GET['action'] === 'captcha') {
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && $action === 'captcha') {
+    ovf_require_request_lang([], $invalidParamMsg);
     $captchaSecret = require_captcha_secret();
     $captcha = generate_captcha_challenge($captchaSecret);
     header('Content-Type: application/json; charset=utf-8');
@@ -60,21 +64,32 @@ enforce_referer_check();
 $captchaSecret = require_captcha_secret();
 
 // 2. Honeypot check (anti-spam)
-$honeypot = $_POST['website_url'] ?? '';
+$honeypot = ovf_require_scalar_param($_POST, 'website_url', '', $invalidParamMsg);
 if ($honeypot !== '') {
     send_json_response(true, 'Your reservation inquiry has been received (honeypot triggered).');
 }
 
 // 3. Multi-language Localization Dictionary Setup
-$lang = get_validated_lang();
+$lang = ovf_require_request_lang($_POST, $invalidParamMsg);
 
 $all_translations = require __DIR__ . '/translations.php';
 $t = $all_translations[$lang]['booking'] ?? $all_translations['en']['booking'];
 
-// 4. Captcha Verification
-$captcha_challenge = $_POST['captcha_challenge'] ?? '';
-$captcha_signature = $_POST['captcha_signature'] ?? '';
-$captcha_response = $_POST['captcha_response'] ?? '';
+// 4. Scalar Input & Captcha Verification
+$captcha_challenge = ovf_require_scalar_param($_POST, 'captcha_challenge', '', $invalidParamMsg);
+$captcha_signature = ovf_require_scalar_param($_POST, 'captcha_signature', '', $invalidParamMsg);
+$captcha_response = ovf_require_scalar_param($_POST, 'captcha_response', '', $invalidParamMsg);
+
+$propertyIdRaw = ovf_require_scalar_param($_POST, 'property_id', '', $invalidParamMsg);
+$checkInRaw = ovf_require_scalar_param($_POST, 'check_in', '', $invalidParamMsg);
+$checkOutRaw = ovf_require_scalar_param($_POST, 'check_out', '', $invalidParamMsg);
+$guestNameRaw = ovf_require_scalar_param($_POST, 'guest_name', '', $invalidParamMsg);
+$guestEmailRaw = ovf_require_scalar_param($_POST, 'guest_email', '', $invalidParamMsg);
+$guestPhoneRaw = ovf_require_scalar_param($_POST, 'guest_phone', '', $invalidParamMsg);
+$totalPriceCopRaw = ovf_require_scalar_param($_POST, 'total_price_cop', '0', $invalidParamMsg);
+$privacyConsentRaw = ovf_require_scalar_param($_POST, 'privacy_consent', '', $invalidParamMsg);
+$privacyPolicyVersionParam = ovf_require_scalar_param($_POST, 'privacy_policy_version', PRIVACY_POLICY_VERSION, $invalidParamMsg);
+
 $captchaErrors = ovf_captcha_error_messages($t);
 
 $captcha_check = verify_captcha_challenge(
@@ -101,15 +116,14 @@ const RATE_LIMIT_WINDOW = 600; // 10 minutes (600 seconds)
 enforce_rate_limit(RATE_LIMIT_FILE, MAX_SUBMISSIONS, RATE_LIMIT_WINDOW, $t['err_rate_limit']);
 
 // 5. Gather & Validate Core Input Details
-$propertyId = clean_input($_POST['property_id'] ?? '');
-$checkInStr = clean_input($_POST['check_in'] ?? '');
-$checkOutStr = clean_input($_POST['check_out'] ?? '');
-$guestName = clean_input($_POST['guest_name'] ?? '');
-$guestEmail = clean_input($_POST['guest_email'] ?? '');
-$guestPhone = clean_input($_POST['guest_phone'] ?? '');
-$clientPriceCop = (float)($_POST['total_price_cop'] ?? 0);
-$privacyConsentRaw = $_POST['privacy_consent'] ?? '';
-$privacyPolicyVersionRaw = clean_input((string) ($_POST['privacy_policy_version'] ?? PRIVACY_POLICY_VERSION));
+$propertyId = clean_input($propertyIdRaw);
+$checkInStr = clean_input($checkInRaw);
+$checkOutStr = clean_input($checkOutRaw);
+$guestName = clean_input($guestNameRaw);
+$guestEmail = clean_input($guestEmailRaw);
+$guestPhone = clean_input($guestPhoneRaw);
+$clientPriceCop = (float) $totalPriceCopRaw;
+$privacyPolicyVersionRaw = clean_input($privacyPolicyVersionParam);
 
 $hasPrivacyConsent = PiiMasker::isTruthyConsent($privacyConsentRaw);
 if (!$hasPrivacyConsent) {

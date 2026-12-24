@@ -29,6 +29,14 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
 // Enforce rate limiting to avoid denial-of-service or scraping abuse
 enforce_rate_limit('ovf_quote_rate_limits.json', 60, 600, 'Too many requests. Please wait a few minutes and try again.');
 
+// Extract and sanitize scalar query parameters before opening any DB connection
+$invalidParamMsg = 'Invalid query parameter format: expected scalar string values.';
+$action = clean_input(ovf_require_scalar_param($_GET, 'action', '', $invalidParamMsg));
+$summary = clean_input(ovf_require_scalar_param($_GET, 'summary', '', $invalidParamMsg));
+$propertyId = clean_input(ovf_require_scalar_param($_GET, ['property_id', 'property'], '', $invalidParamMsg));
+$checkIn = clean_input(ovf_require_scalar_param($_GET, 'check_in', '', $invalidParamMsg));
+$checkOut = clean_input(ovf_require_scalar_param($_GET, 'check_out', '', $invalidParamMsg));
+
 $pdo = $GLOBALS['TEST_PDO'] ?? null;
 if ($pdo === null && !empty($config['db']['host']) && !empty($config['db']['dbname'])) {
     try {
@@ -37,13 +45,6 @@ if ($pdo === null && !empty($config['db']['host']) && !empty($config['db']['dbna
         error_log('Quote API MySQL connection failed: ' . $e->getMessage());
     }
 }
-
-// Extract and sanitize query parameters
-$action = clean_input($_GET['action'] ?? '');
-$summary = clean_input($_GET['summary'] ?? '');
-$propertyId = clean_input($_GET['property_id'] ?? $_GET['property'] ?? '');
-$checkIn = clean_input($_GET['check_in'] ?? '');
-$checkOut = clean_input($_GET['check_out'] ?? '');
 
 if ($action === 'rates' || $summary === '1') {
     try {

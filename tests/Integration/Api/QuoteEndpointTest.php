@@ -29,6 +29,7 @@ final class QuoteEndpointTest extends TestCase
         ]);
 
         $this->assertSame(0, $res['exitCode'], $res['stderr']);
+        $this->assertSame(200, $res['statusCode']);
         $this->assertIsArray($res['json']);
         $this->assertTrue($res['json']['success']);
 
@@ -52,6 +53,7 @@ final class QuoteEndpointTest extends TestCase
         ]);
 
         $this->assertSame(0, $res['exitCode'], $res['stderr']);
+        $this->assertSame(200, $res['statusCode']);
         $this->assertIsArray($res['json']);
         $this->assertTrue($res['json']['success']);
 
@@ -73,6 +75,7 @@ final class QuoteEndpointTest extends TestCase
         ]);
 
         $this->assertSame(0, $res['exitCode']);
+        $this->assertSame(400, $res['statusCode']);
         $this->assertIsArray($res['json']);
         $this->assertFalse($res['json']['success']);
         $this->assertStringContainsString('Missing required parameters', $res['json']['error']);
@@ -87,6 +90,7 @@ final class QuoteEndpointTest extends TestCase
         ]);
 
         $this->assertSame(0, $res['exitCode']);
+        $this->assertSame(400, $res['statusCode']);
         $this->assertIsArray($res['json']);
         $this->assertFalse($res['json']['success']);
         $this->assertStringContainsString('must be after check-in date', $res['json']['error']);
@@ -101,6 +105,7 @@ final class QuoteEndpointTest extends TestCase
         ]);
 
         $this->assertSame(0, $res['exitCode']);
+        $this->assertSame(400, $res['statusCode']);
         $this->assertIsArray($res['json']);
         $this->assertFalse($res['json']['success']);
         $this->assertStringContainsString("Unknown property identifier", $res['json']['error']);
@@ -115,6 +120,7 @@ final class QuoteEndpointTest extends TestCase
         ], 'POST');
 
         $this->assertSame(0, $res['exitCode']);
+        $this->assertSame(405, $res['statusCode']);
         $this->assertIsArray($res['json']);
         $this->assertFalse($res['json']['success']);
         $this->assertSame('Method Not Allowed', $res['json']['error']);
@@ -230,6 +236,7 @@ PHP;
         $res = $this->callEndpoint(['action' => 'rates'], 'GET', $prependCode);
 
         $this->assertSame(0, $res['exitCode'], $res['stderr']);
+        $this->assertSame(200, $res['statusCode']);
         $this->assertIsArray($res['json']);
         $this->assertTrue($res['json']['success']);
 
@@ -261,13 +268,88 @@ PHP;
     }
 
     /**
-     * @param array<string, string> $params
-     * @return array{exitCode: int, stdout: string, stderr: string, json: ?array<string, mixed>}
+     * @return array<string, array{0: array<string, mixed>}>
+     */
+    public static function nonScalarQueryParameterProvider(): array
+    {
+        return [
+            'array action' => [[
+                'action' => ['rates'],
+                'property_id' => '1606',
+                'check_in' => '2026-06-01',
+                'check_out' => '2026-06-04',
+            ]],
+            'array summary' => [[
+                'summary' => ['1'],
+                'property_id' => '1606',
+                'check_in' => '2026-06-01',
+                'check_out' => '2026-06-04',
+            ]],
+            'array property_id' => [[
+                'property_id' => ['1606'],
+                'check_in' => '2026-06-01',
+                'check_out' => '2026-06-04',
+            ]],
+            'array property alias' => [[
+                'property' => ['1707'],
+                'check_in' => '2026-06-01',
+                'check_out' => '2026-06-04',
+            ]],
+            'mixed scalar property_id with array property alias' => [[
+                'property_id' => '1606',
+                'property' => ['1707'],
+                'check_in' => '2026-06-01',
+                'check_out' => '2026-06-04',
+            ]],
+            'array check_in' => [[
+                'property_id' => '1606',
+                'check_in' => ['2026-06-01'],
+                'check_out' => '2026-06-04',
+            ]],
+            'array check_out' => [[
+                'property_id' => '1606',
+                'check_in' => '2026-06-01',
+                'check_out' => ['2026-06-04'],
+            ]],
+            'boolean non-scalar property_id' => [[
+                'property_id' => true,
+                'check_in' => '2026-06-01',
+                'check_out' => '2026-06-04',
+            ]],
+        ];
+    }
+
+    /**
+     * @dataProvider nonScalarQueryParameterProvider
+     * @param array<string, mixed> $params
+     */
+    public function testQuoteEndpointReturns400WithoutPhpErrorsOnNonScalarQueryParameters(array $params): void
+    {
+        $res = $this->callEndpoint($params);
+
+        $this->assertSame(0, $res['exitCode'], $res['stderr']);
+        $this->assertSame(400, $res['statusCode'], $res['stdout']);
+        $this->assertSame('', trim($res['stderr']), 'Expected zero PHP warnings or fatals on stderr.');
+        $this->assertIsArray($res['json']);
+        $this->assertFalse($res['json']['success']);
+        $this->assertIsString($res['json']['error']);
+        $this->assertStringContainsString('Invalid query parameter format', $res['json']['error']);
+    }
+
+    /**
+     * @param array<string, mixed> $params
+     * @return array{exitCode: int, statusCode: int, stdout: string, stderr: string, json: ?array<string, mixed>}
      */
     private function callEndpoint(array $params = [], string $method = 'GET', string $prependCode = ''): array
     {
+        $statusFile = tempnam(sys_get_temp_dir(), 'ovf_quote_status_');
+        if ($statusFile === false) {
+            $this->fail('Failed to allocate temporary status file for quote endpoint test.');
+        }
+
         $phpCode = sprintf(
-            '%s; $_SERVER["REQUEST_METHOD"] = %s; $_GET = %s; require %s;',
+            'register_shutdown_function(function () { file_put_contents(%s, (string) (http_response_code() ?: 200)); }); %s; $_SERVER["REQUEST_METHOD"] = %s; $_GET = %s; require %s;',
+            var_export($statusFile, true),
             $prependCode,
             var_export($method, true),
             var_export($params, true),
@@ -284,6 +366,7 @@ PHP;
         );
 
         if (!is_resource($process)) {
+            @unlink($statusFile);
             $this->fail('Failed to spawn php process for quote endpoint test.');
         }
 
@@ -293,8 +376,13 @@ PHP;
         fclose($pipes[2]);
         $exitCode = proc_close($process);
 
+        $statusRaw = is_file($statusFile) ? trim((string) file_get_contents($statusFile)) : '';
+        @unlink($statusFile);
+        $statusCode = is_numeric($statusRaw) ? (int) $statusRaw : 0;
+
         return [
             'exitCode' => $exitCode,
+            'statusCode' => $statusCode,
             'stdout' => (string) $stdout,
             'stderr' => (string) $stderr,
             'json' => json_decode((string) $stdout, true),

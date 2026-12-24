@@ -225,8 +225,50 @@ PHP, [
     }
 
     /**
+     * @return array<string, array{0: array<string, mixed>}>
+     */
+    public static function nonScalarQueryParameterProvider(): array
+    {
+        return [
+            'array code' => [['code' => ['res-man-123456789abc']]],
+            'array reservation_code' => [['reservation_code' => ['res-man-123456789abc']]],
+            'array token' => [['token' => ['res-man-123456789abc']]],
+            'mixed scalar code with array token alias' => [[
+                'code' => 'res-man-123456789abc',
+                'token' => ['evil'],
+            ]],
+            'array lang' => [[
+                'code' => 'res-man-123456789abc',
+                'lang' => ['en'],
+            ]],
+            'boolean code' => [['code' => true]],
+            'boolean lang' => [[
+                'code' => 'res-man-123456789abc',
+                'lang' => false,
+            ]],
+        ];
+    }
+
+    /**
+     * @dataProvider nonScalarQueryParameterProvider
      * @param array<string, mixed> $params
-     * @return array{exitCode: int, stdout: string, stderr: string, json: mixed}
+     */
+    public function testRegistryLookupReturns400WithoutPhpErrorsOnNonScalarQueryParameters(array $params): void
+    {
+        $res = $this->callEndpoint($params, $this->getSqliteSetupCode());
+
+        $this->assertSame(0, $res['exitCode'], $res['stderr']);
+        $this->assertSame(400, $res['statusCode'], $res['stdout']);
+        $this->assertSame('', trim($res['stderr']), 'Expected zero PHP warnings or fatals on stderr.');
+        $this->assertIsArray($res['json']);
+        $this->assertFalse($res['json']['success']);
+        $this->assertSame('invalid_request', $res['json']['status'] ?? null);
+        $this->assertIsString($res['json']['error'] ?? null);
+    }
+
+    /**
+     * @param array<string, mixed> $params
+     * @return array{exitCode: int, statusCode: int, stdout: string, stderr: string, json: mixed}
      */
     private function callEndpoint(array $params = [], string $prependCode = '', string $method = 'GET'): array
     {
@@ -235,8 +277,14 @@ PHP, [
             @unlink($rateLimitFile);
         }
 
+        $statusFile = tempnam(sys_get_temp_dir(), 'ovf_reg_lookup_status_');
+        if ($statusFile === false) {
+            $this->fail('Failed to allocate temporary status file for registry-lookup endpoint test.');
+        }
+
         $phpCode = sprintf(
-            '%s; $_SERVER["REQUEST_METHOD"] = %s; $_GET = %s; require %s;',
+            'register_shutdown_function(function () { file_put_contents(%s, (string) (http_response_code() ?: 200)); }); %s; $_SERVER["REQUEST_METHOD"] = %s; $_GET = %s; require %s;',
+            var_export($statusFile, true),
             $prependCode,
             var_export($method, true),
             var_export($params, true),
@@ -254,6 +302,7 @@ PHP, [
         );
 
         if (!is_resource($process)) {
+            @unlink($statusFile);
             $this->fail('Failed to spawn php process for registry-lookup endpoint test.');
         }
 
@@ -264,10 +313,14 @@ PHP, [
         fclose($pipes[2]);
 
         $exitCode = proc_close($process);
+        $statusRaw = is_file($statusFile) ? trim((string) file_get_contents($statusFile)) : '';
+        @unlink($statusFile);
+        $statusCode = is_numeric($statusRaw) ? (int) $statusRaw : 0;
         $json = json_decode((string)$stdout, true);
 
         return [
             'exitCode' => $exitCode,
+            'statusCode' => $statusCode,
             'stdout' => (string)$stdout,
             'stderr' => (string)$stderr,
             'json' => is_array($json) ? $json : null,

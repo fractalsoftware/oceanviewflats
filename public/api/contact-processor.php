@@ -18,12 +18,6 @@ use OceanViewFlats\Domain\Notifications\NotificationCategory;
 use OceanViewFlats\Domain\Security\PiiMasker;
 use OceanViewFlats\Domain\Support\AppEnvironment;
 
-// Load Unified Translations
-$all_translations = require __DIR__ . '/translations.php';
-$lang = get_validated_lang();
-$t = $all_translations[$lang]['contact'];
-$bookingT = $all_translations[$lang]['booking'] ?? $all_translations['en']['booking'];
-
 // Configuration from Environment Variables ($_ENV)
 if (!defined('RECIPIENT_EMAIL')) {
     $initialRecipient = $_ENV['RECIPIENT_EMAIL'] ?? $_SERVER['RECIPIENT_EMAIL'] ?? getenv('RECIPIENT_EMAIL');
@@ -40,8 +34,12 @@ const RATE_LIMIT_WINDOW = 600; // 10 minutes (600 seconds)
 // Enforce security headers & CORS policy dynamically
 enforce_security_headers_and_cors(['GET', 'POST', 'OPTIONS']);
 
+$invalidParamMsg = 'Invalid request parameter format: expected scalar values.';
+$action = ovf_require_scalar_param($_GET, 'action', '', $invalidParamMsg);
+
 // 2. Check if the request is for generating a new captcha challenge
-if (isset($_GET['action']) && $_GET['action'] === 'captcha') {
+if ($action === 'captcha') {
+    ovf_require_request_lang([], $invalidParamMsg);
     $captchaSecret = require_captcha_secret();
     $captcha = generate_captcha_challenge($captchaSecret);
     header('Content-Type: application/json; charset=utf-8');
@@ -62,10 +60,16 @@ enforce_referer_check();
 // Fail closed if CAPTCHA_SECRET is not configured outside explicit local/test environments
 $captchaSecret = require_captcha_secret();
 
+// Load Unified Translations after validating scalar locale input
+$all_translations = require __DIR__ . '/translations.php';
+$lang = ovf_require_request_lang($_POST, $invalidParamMsg);
+$t = $all_translations[$lang]['contact'];
+$bookingT = $all_translations[$lang]['booking'] ?? $all_translations['en']['booking'];
+
 $is_ajax = is_ajax_request();
 
 // 4. Honeypot check (Abuse prevention)
-$honeypot = $_POST['website_url'] ?? '';
+$honeypot = ovf_require_scalar_param($_POST, 'website_url', '', $invalidParamMsg);
 if ($honeypot !== '') {
     if ($is_ajax) {
         send_json_response(true, $t['msg_success']);
@@ -79,20 +83,20 @@ if ($honeypot !== '') {
 enforce_rate_limit(RATE_LIMIT_FILE, MAX_SUBMISSIONS, RATE_LIMIT_WINDOW, $t['err_send_failed']);
 
 // 6. Input Validation & Sanitization
-$name = $_POST['name'] ?? '';
-$email = $_POST['email'] ?? '';
-$phone_country_code = $_POST['phone_country_code'] ?? '';
-$phone_number = $_POST['phone_number'] ?? '';
-$check_in = $_POST['check_in'] ?? '';
-$check_out = $_POST['check_out'] ?? '';
-$message = $_POST['message'] ?? '';
-$privacy_consent_raw = $_POST['privacy_consent'] ?? '';
-$privacy_policy_version_raw = $_POST['privacy_policy_version'] ?? PRIVACY_POLICY_VERSION;
+$name = ovf_require_scalar_param($_POST, 'name', '', $invalidParamMsg);
+$email = ovf_require_scalar_param($_POST, 'email', '', $invalidParamMsg);
+$phone_country_code = ovf_require_scalar_param($_POST, 'phone_country_code', '', $invalidParamMsg);
+$phone_number = ovf_require_scalar_param($_POST, 'phone_number', '', $invalidParamMsg);
+$check_in = ovf_require_scalar_param($_POST, 'check_in', '', $invalidParamMsg);
+$check_out = ovf_require_scalar_param($_POST, 'check_out', '', $invalidParamMsg);
+$message = ovf_require_scalar_param($_POST, 'message', '', $invalidParamMsg);
+$privacy_consent_raw = ovf_require_scalar_param($_POST, 'privacy_consent', '', $invalidParamMsg);
+$privacy_policy_version_raw = ovf_require_scalar_param($_POST, 'privacy_policy_version', PRIVACY_POLICY_VERSION, $invalidParamMsg);
 
 // Captcha inputs
-$captcha_challenge = $_POST['captcha_challenge'] ?? '';
-$captcha_signature = $_POST['captcha_signature'] ?? '';
-$captcha_response = $_POST['captcha_response'] ?? '';
+$captcha_challenge = ovf_require_scalar_param($_POST, 'captcha_challenge', '', $invalidParamMsg);
+$captcha_signature = ovf_require_scalar_param($_POST, 'captcha_signature', '', $invalidParamMsg);
+$captcha_response = ovf_require_scalar_param($_POST, 'captcha_response', '', $invalidParamMsg);
 
 // Verify Captcha
 $captchaErrors = ovf_captcha_error_messages($bookingT);
@@ -122,8 +126,8 @@ if (!$has_privacy_consent) {
 // Sanitize inputs using shared utils
 $name = clean_input($name);
 $email = filter_var(trim($email), FILTER_VALIDATE_EMAIL);
-$phone_country_code = preg_replace('/[^\+\d]/', '', $phone_country_code);
-$phone_number = preg_replace('/[^\d\s\-\(\)]/', '', $phone_number);
+$phone_country_code = preg_replace('/[^\+\d]/', '', $phone_country_code) ?? '';
+$phone_number = preg_replace('/[^\d\s\-\(\)]/', '', $phone_number) ?? '';
 $message = clean_input($message);
 
 if (empty($name) || strlen($name) < 2 || strlen($name) > 100) {

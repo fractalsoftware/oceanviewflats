@@ -19,7 +19,18 @@ use OceanViewFlats\Domain\Support\AppEnvironment;
 use OceanViewFlats\Infrastructure\Reservation\ReservationLifecycleEngineFactory;
 
 // Enforce security headers & CORS policy dynamically
-enforce_security_headers_and_cors(['GET', 'POST', 'OPTIONS']);
+enforce_security_headers_and_cors(['POST', 'OPTIONS']);
+
+// Reject non-POST requests before rate-limiting, DB access, HMAC verification, or ADR 0017 alerts
+$rawRequestMethod = isset($_SERVER['REQUEST_METHOD']) && is_string($_SERVER['REQUEST_METHOD'])
+    ? $_SERVER['REQUEST_METHOD']
+    : '';
+if ($rawRequestMethod !== 'POST') {
+    http_response_code(405);
+    send_json_response(false, 'Method Not Allowed');
+}
+
+$requestMethod = 'POST';
 
 // Enforce rate-limit to prevent webhook flooding or IPN bruteforcing
 enforce_rate_limit('ovf_webhook_rate_limits.json', 150, 600, 'Too many requests. Please wait a few minutes and try again.');
@@ -139,7 +150,7 @@ $evaluatePreHmacThrottleGuard = static function (
 $notifyWebhookSecurityAnomaly = static function (
     string $anomalyType,
     array $context = []
-) use ($config, $clientIp, $testNow, $webhookEmailSender, $evaluatePreHmacThrottleGuard): void {
+) use ($config, $clientIp, $requestMethod, $testNow, $webhookEmailSender, $evaluatePreHmacThrottleGuard): void {
     try {
         $pdo = null;
         $explicitIncidentCount = null;
@@ -188,7 +199,7 @@ $notifyWebhookSecurityAnomaly = static function (
         $alertService = new PaymentSecurityAnomalyAlertService($dispatcher, now: $testNow);
         $alertService->notifyWebhookAnomaly(
             anomalyType: $anomalyType,
-            context: array_merge(['client_ip' => $clientIp], $context),
+            context: array_merge(['client_ip' => $clientIp, 'http_method' => $requestMethod], $context),
             explicitIncidentCount: $explicitIncidentCount,
             now: $testNow
         );
@@ -204,22 +215,67 @@ if (($rawInput === false || $rawInput === '') && PHP_SAPI === 'cli' && defined('
 }
 $data = !empty($rawInput) ? json_decode((string) $rawInput, true) : null;
 
-$paymentId = is_array($data) ? ($data['data']['id'] ?? $data['id'] ?? null) : null;
-if (empty($paymentId)) {
-    $paymentId = $_GET['id'] ?? $_GET['data_id'] ?? null;
+$resolvedPaymentId = '';
+if (is_array($data)) {
+    if (isset($data['data']) && is_array($data['data'])) {
+        $resolvedPaymentId = trim(ovf_get_scalar_param($data['data'], 'id') ?? '');
+    }
+    if ($resolvedPaymentId === '') {
+        $resolvedPaymentId = trim(ovf_get_scalar_param($data, 'id') ?? '');
+    }
 }
-
-$resolvedPaymentId = (string) ($paymentId ?? '');
+if ($resolvedPaymentId === '') {
+    $resolvedPaymentId = trim(ovf_get_scalar_param($_GET, ['id', 'data_id']) ?? '');
+}
+$safeLogPaymentId = preg_replace('/[\r\n\t\x00-\x1F\x7F]+/', '', $resolvedPaymentId) ?? '';
 
 // Validate cryptographic webhook signature (x-signature & x-request-id) before settlement processing;
 // rejected requests trigger at most one guarded, file-throttled lazy DB lookup per anomaly type per hour
 // for privileged ADR 0017 security alerts without ever blocking the HTTP 403 response.
-$headers = function_exists('getallheaders') ? array_change_key_case((array) getallheaders(), CASE_LOWER) : [];
-$xSignature = trim((string) ($_SERVER['HTTP_X_SIGNATURE'] ?? $headers['x-signature'] ?? ''));
-$xRequestId = trim((string) ($_SERVER['HTTP_X_REQUEST_ID'] ?? $headers['x-request-id'] ?? ''));
+$fetchedHeaders = function_exists('getallheaders') ? getallheaders() : false;
+$headers = [];
+if (is_array($fetchedHeaders)) {
+    foreach ($fetchedHeaders as $headerName => $headerValue) {
+        if (is_string($headerName)) {
+            $headers[strtolower($headerName)] = $headerValue;
+        }
+    }
+}
+
+/**
+ * Resolves a webhook HTTP header by falling through unset or empty/whitespace-only
+ * candidates across $_SERVER['HTTP_*'], $_SERVER['REDIRECT_HTTP_*'], and getallheaders().
+ *
+ * @param list<string> $serverKeys
+ */
+$resolveWebhookHeader = static function (array $serverKeys, string $headerKey) use ($headers): string {
+    $candidates = [];
+    foreach ($serverKeys as $serverKey) {
+        if (array_key_exists($serverKey, $_SERVER)) {
+            $candidates[] = $_SERVER[$serverKey];
+        }
+    }
+    if (array_key_exists($headerKey, $headers)) {
+        $candidates[] = $headers[$headerKey];
+    }
+
+    foreach ($candidates as $candidate) {
+        if (is_string($candidate) || is_int($candidate) || is_float($candidate)) {
+            $trimmed = trim((string) $candidate);
+            if ($trimmed !== '') {
+                return $trimmed;
+            }
+        }
+    }
+
+    return '';
+};
+
+$xSignature = $resolveWebhookHeader(['HTTP_X_SIGNATURE', 'REDIRECT_HTTP_X_SIGNATURE'], 'x-signature');
+$xRequestId = $resolveWebhookHeader(['HTTP_X_REQUEST_ID', 'REDIRECT_HTTP_X_REQUEST_ID'], 'x-request-id');
 
 if ($xSignature === '' || $xRequestId === '') {
-    error_log('[MercadoPago Webhook Security] Missing required x-signature or x-request-id header.');
+    error_log(sprintf('[MercadoPago Webhook Security] Missing required x-signature or x-request-id header (method=%s).', $requestMethod));
     $notifyWebhookSecurityAnomaly(PaymentSecurityAnomalyAlertService::ANOMALY_HMAC_MISSING, [
         'payment_id' => $resolvedPaymentId,
         'reason' => 'Missing required x-signature or x-request-id header.',
@@ -256,7 +312,7 @@ $manifest = "id:{$resolvedPaymentId};request-id:{$xRequestId};ts:{$ts};";
 $expectedSignature = $webhookSecret !== '' ? hash_hmac('sha256', $manifest, $webhookSecret) : '';
 
 if ($ts === '' || $v1 === '' || $webhookSecret === '' || !hash_equals($expectedSignature, $v1)) {
-    error_log('[MercadoPago Webhook Security] Invalid webhook signature for payment ID: ' . $resolvedPaymentId);
+    error_log(sprintf('[MercadoPago Webhook Security] Invalid webhook signature for payment ID: %s (method=%s)', $safeLogPaymentId, $requestMethod));
     $notifyWebhookSecurityAnomaly(PaymentSecurityAnomalyAlertService::ANOMALY_HMAC_INVALID, [
         'payment_id' => $resolvedPaymentId,
         'reason' => 'HMAC-SHA256 signature verification failed.',
@@ -267,7 +323,7 @@ if ($ts === '' || $v1 === '' || $webhookSecret === '' || !hash_equals($expectedS
 
 // Enforce ±5 minute replay window on webhook signature timestamp
 if (!ctype_digit($ts)) {
-    error_log('[MercadoPago Webhook Security] Malformed webhook timestamp for payment ID: ' . $resolvedPaymentId);
+    error_log(sprintf('[MercadoPago Webhook Security] Malformed webhook timestamp for payment ID: %s (method=%s)', $safeLogPaymentId, $requestMethod));
     $notifyWebhookSecurityAnomaly(PaymentSecurityAnomalyAlertService::ANOMALY_HMAC_INVALID, [
         'payment_id' => $resolvedPaymentId,
         'reason' => 'Malformed x-signature timestamp.',
@@ -278,7 +334,7 @@ if (!ctype_digit($ts)) {
 $tsSeconds = strlen($ts) >= 13 ? intdiv((int) $ts, 1000) : (int) $ts;
 $nowEpoch = $testNow !== null ? $testNow->getTimestamp() : time();
 if (abs($nowEpoch - $tsSeconds) > 300) {
-    error_log('[MercadoPago Webhook Security] Expired webhook signature timestamp for payment ID: ' . $resolvedPaymentId);
+    error_log(sprintf('[MercadoPago Webhook Security] Expired webhook signature timestamp for payment ID: %s (method=%s)', $safeLogPaymentId, $requestMethod));
     $notifyWebhookSecurityAnomaly(PaymentSecurityAnomalyAlertService::ANOMALY_HMAC_EXPIRED, [
         'payment_id' => $resolvedPaymentId,
         'reason' => 'Webhook signature timestamp outside ±5 minute replay window.',
@@ -287,7 +343,7 @@ if (abs($nowEpoch - $tsSeconds) > 300) {
     send_json_response(false, 'Forbidden: Expired webhook signature.');
 }
 
-if (empty($paymentId)) {
+if ($resolvedPaymentId === '') {
     http_response_code(200);
     header('Content-Type: application/json; charset=UTF-8');
     echo json_encode(['success' => true, 'message' => 'Waiting for payment data.'], JSON_UNESCAPED_SLASHES);
@@ -315,7 +371,7 @@ try {
         : null;
 
     $engine = ReservationLifecycleEngineFactory::create($pdo, $engineOptions);
-    $result = $engine->reconcileWebhookPayment((string) $paymentId, ActorContext::webhook($clientIp, $ua));
+    $result = $engine->reconcileWebhookPayment($resolvedPaymentId, ActorContext::webhook($clientIp, $ua));
 
     http_response_code($result->httpStatusCode);
     header('Content-Type: application/json; charset=UTF-8');

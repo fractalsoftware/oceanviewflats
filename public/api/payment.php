@@ -41,26 +41,90 @@ if (!is_array($data)) {
 }
 
 // Validate language and load translations
-$lang = get_validated_lang($data['lang'] ?? '');
+$invalidParamMsg = 'Invalid request parameter format: expected scalar values.';
+$lang = ovf_require_request_lang($data, $invalidParamMsg);
 $allTranslations = require __DIR__ . '/translations.php';
 $t = $allTranslations[$lang]['booking'] ?? $allTranslations['en']['booking'];
 
 // Honeypot check
-if (!empty($data['website_url'])) {
+$honeypot = ovf_require_scalar_param($data, 'website_url', '', $invalidParamMsg);
+if ($honeypot !== '') {
     send_json_response(true, 'Booking request received.');
 }
 
 // Enforce rate limiting
 enforce_rate_limit('ovf_payments_rate_limits.json', 5, 600, $t['err_rate_limit']);
 
+// Validate scalar checkout & CAPTCHA parameters before verification or domain delegation
+$paymentToken = clean_input(ovf_require_scalar_param($data, 'payment_token', '', $invalidParamMsg));
+$reservationUidInput = clean_input(ovf_require_scalar_param($data, 'reservation_uid', '', $invalidParamMsg));
+$propertyIdInput = clean_input(ovf_require_scalar_param($data, 'property_id', '', $invalidParamMsg));
+$checkInInput = clean_input(ovf_require_scalar_param($data, 'check_in', '', $invalidParamMsg));
+$checkOutInput = clean_input(ovf_require_scalar_param($data, 'check_out', '', $invalidParamMsg));
+$captchaChallengeInput = clean_input(ovf_require_scalar_param($data, 'captcha_challenge', '', $invalidParamMsg));
+$captchaSignatureInput = clean_input(ovf_require_scalar_param($data, 'captcha_signature', '', $invalidParamMsg));
+$captchaResponseInput = clean_input(ovf_require_scalar_param($data, 'captcha_response', '', $invalidParamMsg));
+
+foreach ([
+    'guest_name',
+    'guest_email',
+    'guest_phone',
+    'payment_method_id',
+    'token',
+    'installments',
+    'issuer_id',
+    'identification_type',
+    'identification_number',
+    'financial_institution',
+    'client_ip',
+    'idempotency_key',
+] as $scalarField) {
+    ovf_require_scalar_param($data, $scalarField, '', $invalidParamMsg);
+}
+ovf_require_scalar_param($data, ['privacy_policy_version', 'privacyPolicyVersion'], '', $invalidParamMsg);
+
+foreach (['privacy_consent', 'privacyConsent'] as $consentKey) {
+    if (array_key_exists($consentKey, $data) && $data[$consentKey] !== null && !is_bool($data[$consentKey])) {
+        ovf_require_scalar_param($data, $consentKey, '', $invalidParamMsg);
+    }
+}
+
+/**
+ * Validates an optional associative-array nested JSON object and returns it, or null when absent/null.
+ *
+ * @param array<string|int, mixed> $source
+ * @return array<string|int, mixed>|null
+ */
+$requireOptionalObject = static function (array $source, string $key) use ($invalidParamMsg): ?array {
+    if (!array_key_exists($key, $source) || $source[$key] === null) {
+        return null;
+    }
+    $value = $source[$key];
+    if (!is_array($value) || ($value !== [] && array_is_list($value))) {
+        http_response_code(400);
+        send_json_response(false, $invalidParamMsg);
+    }
+
+    return $value;
+};
+
+$payer = $requireOptionalObject($data, 'payer');
+if ($payer !== null) {
+    ovf_require_scalar_param($payer, 'email', '', $invalidParamMsg);
+    $payerIdentification = $requireOptionalObject($payer, 'identification');
+    if ($payerIdentification !== null) {
+        ovf_require_scalar_param($payerIdentification, 'type', '', $invalidParamMsg);
+        ovf_require_scalar_param($payerIdentification, 'number', '', $invalidParamMsg);
+    }
+}
+
+$transactionDetails = $requireOptionalObject($data, 'transaction_details');
+if ($transactionDetails !== null) {
+    ovf_require_scalar_param($transactionDetails, 'financial_institution', '', $invalidParamMsg);
+}
+
 // Mathematical CAPTCHA or single-use stay-bound payment continuation token verification
 $captchaErrors = ovf_captcha_error_messages($t);
-$paymentToken = clean_input((string) ($data['payment_token'] ?? ''));
-$reservationUidInput = clean_input((string) ($data['reservation_uid'] ?? ''));
-$propertyIdInput = clean_input((string) ($data['property_id'] ?? ''));
-$checkInInput = clean_input((string) ($data['check_in'] ?? ''));
-$checkOutInput = clean_input((string) ($data['check_out'] ?? ''));
-
 if ($paymentToken !== '') {
     $captchaCheck = verify_payment_captcha_token(
         $paymentToken,
@@ -75,9 +139,9 @@ if ($paymentToken !== '') {
     );
 } else {
     $captchaCheck = verify_captcha_challenge(
-        clean_input((string) ($data['captcha_challenge'] ?? '')),
-        clean_input((string) ($data['captcha_signature'] ?? '')),
-        clean_input((string) ($data['captcha_response'] ?? '')),
+        $captchaChallengeInput,
+        $captchaSignatureInput,
+        $captchaResponseInput,
         $captchaSecret,
         $captchaErrors['sign'],
         $captchaErrors['invalid'],

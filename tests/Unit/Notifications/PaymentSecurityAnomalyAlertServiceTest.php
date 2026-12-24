@@ -337,4 +337,42 @@ final class PaymentSecurityAnomalyAlertServiceTest extends TestCase
         $this->assertSame(0, $r2->sentCount);
         $this->assertCount(2, $this->emailSender->getSentMessages());
     }
+
+    public function testWebhookAnomalyRendersOptionalHttpMethodAndOmitsWhenAbsent(): void
+    {
+        $now = new DateTimeImmutable('2026-10-15 17:00:00', $this->tz);
+        $service = $this->createService($now);
+
+        // 1. With http_method provided (including lowercase / control characters to verify sanitization)
+        $rWithMethod = $service->notifyWebhookAnomaly(
+            PaymentSecurityAnomalyAlertService::ANOMALY_HMAC_MISSING,
+            [
+                'http_method' => "post\r\n",
+                'client_ip' => '198.51.100.77',
+            ],
+            null,
+            $now
+        );
+        $this->assertNotNull($rWithMethod);
+        $this->assertSame(2, $rWithMethod->sentCount);
+        $withMethodHtml = $this->emailSender->getSentMessages()[0]['htmlBody'];
+        $this->assertStringContainsString('HTTP Method', $withMethodHtml);
+        $this->assertStringContainsString('>POST<', $withMethodHtml);
+
+        // 2. Without http_method (e.g., domain-layer currency mismatch) -> HTTP Method row omitted
+        $rWithoutMethod = $service->notifyWebhookAnomaly(
+            PaymentSecurityAnomalyAlertService::ANOMALY_CURRENCY_MISMATCH,
+            [
+                'payment_id' => 'pay_no_method',
+                'expected_currency' => 'COP',
+                'observed_currency' => 'USD',
+            ],
+            null,
+            $now
+        );
+        $this->assertNotNull($rWithoutMethod);
+        $this->assertSame(2, $rWithoutMethod->sentCount);
+        $withoutMethodHtml = $this->emailSender->getSentMessages()[2]['htmlBody'];
+        $this->assertStringNotContainsString('HTTP Method', $withoutMethodHtml);
+    }
 }

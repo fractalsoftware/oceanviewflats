@@ -532,6 +532,85 @@ final class ContactProcessorTest extends TestCase
     }
 
     /**
+     * @return array<string, array{0: array<string, mixed>}>
+     */
+    public static function nonScalarContactPostProvider(): array
+    {
+        $base = [
+            'name' => 'Ana Maria Lopez',
+            'email' => 'ana@example.com',
+            'phone_country_code' => '+57',
+            'phone_number' => '3001234567',
+            'check_in' => '2026-11-10',
+            'check_out' => '2026-11-15',
+            'message' => 'Hello, I would like to inquire about availability in November.',
+            'privacy_consent' => '1',
+            'privacy_policy_version' => '2026-10',
+            'lang' => 'en',
+        ];
+
+        return [
+            'array lang' => [array_merge($base, ['lang' => ['es']])],
+            'array website_url' => [array_merge($base, ['website_url' => ['https://spam.example']])],
+            'array name' => [array_merge($base, ['name' => ['Ana Maria Lopez']])],
+            'boolean name' => [array_merge($base, ['name' => true])],
+            'array email' => [array_merge($base, ['email' => ['ana@example.com']])],
+            'array phone_country_code' => [array_merge($base, ['phone_country_code' => ['+57']])],
+            'array phone_number' => [array_merge($base, ['phone_number' => ['3001234567']])],
+            'array check_in' => [array_merge($base, ['check_in' => ['2026-11-10']])],
+            'array check_out' => [array_merge($base, ['check_out' => ['2026-11-15']])],
+            'array message' => [array_merge($base, ['message' => ['Hello availability inquiry']])],
+            'array privacy_consent' => [array_merge($base, ['privacy_consent' => ['1']])],
+            'array privacy_policy_version' => [array_merge($base, ['privacy_policy_version' => ['2026-10']])],
+            'array captcha_challenge' => [array_merge($base, ['captcha_challenge' => ['3 + 4']])],
+            'array captcha_signature' => [array_merge($base, ['captcha_signature' => ['v2.sig']])],
+            'array captcha_response' => [array_merge($base, ['captcha_response' => ['7']])],
+        ];
+    }
+
+    /**
+     * @dataProvider nonScalarContactPostProvider
+     * @param array<string, mixed> $postData
+     */
+    public function testContactProcessorReturns400WithoutPhpErrorsOnNonScalarPostParameters(array $postData): void
+    {
+        $res = $this->callContactProcessor($postData);
+
+        $this->assertSame(0, $res['exitCode'], $res['stderr']);
+        $this->assertSame(400, $res['httpCode'], $res['stdout']);
+        $this->assertSame('', trim($res['stderr']), 'Expected zero PHP warnings or fatals on stderr.');
+        $this->assertIsArray($res['json']);
+        $this->assertFalse($res['json']['success']);
+        $this->assertIsString($res['json']['error'] ?? null);
+        $this->assertStringContainsString('Invalid request parameter format', (string) $res['json']['error']);
+        $this->assertNull($res['mail']);
+    }
+
+    public function testContactProcessorGetCaptchaHandlesValidAndNonScalarQueryParameters(): void
+    {
+        $valid = $this->callContactProcessorGet(['action' => 'captcha']);
+        $this->assertSame(0, $valid['exitCode'], $valid['stderr']);
+        $this->assertSame(200, $valid['httpCode'], $valid['stdout']);
+        $this->assertSame('', trim($valid['stderr']), 'Expected zero PHP warnings or fatals on stderr.');
+        $this->assertIsArray($valid['json']);
+        $this->assertIsString($valid['json']['challenge'] ?? null);
+        $this->assertIsString($valid['json']['signature'] ?? null);
+
+        foreach ([
+            ['action' => ['captcha']],
+            ['action' => 'captcha', 'lang' => ['es']],
+        ] as $malformedGet) {
+            $res = $this->callContactProcessorGet($malformedGet);
+            $this->assertSame(0, $res['exitCode'], $res['stderr']);
+            $this->assertSame(400, $res['httpCode'], $res['stdout']);
+            $this->assertSame('', trim($res['stderr']), 'Expected zero PHP warnings or fatals on stderr.');
+            $this->assertIsArray($res['json']);
+            $this->assertFalse($res['json']['success']);
+            $this->assertStringContainsString('Invalid request parameter format', (string) ($res['json']['error'] ?? ''));
+        }
+    }
+
+    /**
      * Sends a real non-AJAX HTTP POST to contact-processor.php over a short-lived local PHP built-in server
      * so emitted HTTP Location redirect headers are captured verbatim.
      *
@@ -830,7 +909,7 @@ final class ContactProcessorTest extends TestCase
     }
 
     /**
-     * @param array<string, string> $postData
+     * @param array<string, mixed> $postData
      * @param array<string, string> $serverVars
      * @return array{exitCode: int, httpCode: int, stdout: string, stderr: string, json: ?array<string, mixed>, mail: ?array<string, mixed>}
      */
@@ -855,6 +934,22 @@ final class ContactProcessorTest extends TestCase
         $mail = $this->readAndRemoveJsonFile($mailCaptureFile);
 
         return array_merge($result, ['mail' => $mail]);
+    }
+
+    /**
+     * @param array<string, mixed> $getParams
+     * @return array{exitCode: int, httpCode: int, stdout: string, stderr: string, json: ?array<string, mixed>}
+     */
+    private function callContactProcessorGet(array $getParams): array
+    {
+        $statusCaptureFile = tempnam(sys_get_temp_dir(), 'ovf_status_');
+        $mergedServer = array_merge($this->defaultContactServerVars(), [
+            'REQUEST_METHOD' => 'GET',
+        ]);
+        $getPreamble = sprintf('$_GET = %s; ', var_export($getParams, true));
+        $phpCode = $this->buildContactBootstrapPhp($mergedServer, [], $statusCaptureFile, $getPreamble);
+
+        return $this->runPhpSubprocess(['php', '-r', $phpCode], $statusCaptureFile);
     }
 
     /**
@@ -915,7 +1010,7 @@ final class ContactProcessorTest extends TestCase
 
     /**
      * @param array<string, string> $mergedServer
-     * @param array<string, string> $mergedPost
+     * @param array<string, mixed> $mergedPost
      */
     private function buildContactBootstrapPhp(
         array $mergedServer,
@@ -948,8 +1043,8 @@ final class ContactProcessorTest extends TestCase
     }
 
     /**
-     * @param array<string, string> $postData
-     * @return array<string, string>
+     * @param array<string, mixed> $postData
+     * @return array<string, mixed>
      */
     private function withValidCaptcha(array $postData): array
     {
