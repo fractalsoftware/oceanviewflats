@@ -245,6 +245,175 @@ PHP, [
         $this->assertArrayNotHasKey('registry_url', $res['json']);
     }
 
+    /**
+     * @return array<string, array{0: array<string, mixed>}>
+     */
+    public static function nonScalarParameterProvider(): array
+    {
+        return [
+            'array code' => [['code' => ['ovf_completed_1']]],
+            'array reservation_code' => [['reservation_code' => ['ovf_completed_1']]],
+            'array token' => [['token' => ['ovf_completed_1']]],
+            'mixed scalar code with array token alias' => [[
+                'code' => 'ovf_completed_1',
+                'token' => ['evil'],
+            ]],
+            'array lang' => [[
+                'code' => 'ovf_completed_1',
+                'lang' => ['es'],
+            ]],
+            'nested object-like code' => [['code' => ['nested' => 'ovf_completed_1']]],
+            'boolean code' => [['code' => true]],
+            'boolean lang' => [[
+                'code' => 'ovf_completed_1',
+                'lang' => false,
+            ]],
+        ];
+    }
+
+    /**
+     * @dataProvider nonScalarParameterProvider
+     * @param array<string, mixed> $params
+     */
+    public function testGuideAccessGetReturns400WithoutPhpErrorsOnNonScalarParams(array $params): void
+    {
+        $res = $this->callEndpoint($params, $this->getSqliteSetupCode(), 'GET');
+
+        $this->assertSame(0, $res['exitCode'], $res['stderr']);
+        $this->assertSame(400, $res['statusCode'], $res['stdout']);
+        $this->assertSame('', trim($res['stderr']), 'Expected zero PHP warnings or fatals on stderr.');
+        $this->assertIsArray($res['json']);
+        $this->assertFalse($res['json']['success']);
+        $this->assertFalse($res['json']['verified'] ?? true);
+        $this->assertSame('invalid_request', $res['json']['status'] ?? null);
+        $this->assertIsString($res['json']['error'] ?? null);
+        $this->assertArrayNotHasKey('credentials', $res['json']);
+    }
+
+    /**
+     * @dataProvider nonScalarParameterProvider
+     * @param array<string, mixed> $payload
+     */
+    public function testGuideAccessPostJsonReturns400WithoutPhpErrorsOnNonScalarParams(array $payload): void
+    {
+        $jsonBody = json_encode($payload);
+        $this->assertIsString($jsonBody);
+
+        $res = $this->callEndpoint([], $this->getSqliteSetupCode(), 'POST', [], $jsonBody);
+
+        $this->assertSame(0, $res['exitCode'], $res['stderr']);
+        $this->assertSame(400, $res['statusCode'], $res['stdout']);
+        $this->assertSame('', trim($res['stderr']), 'Expected zero PHP warnings or fatals on stderr.');
+        $this->assertIsArray($res['json']);
+        $this->assertFalse($res['json']['success']);
+        $this->assertFalse($res['json']['verified'] ?? true);
+        $this->assertSame('invalid_request', $res['json']['status'] ?? null);
+        $this->assertIsString($res['json']['error'] ?? null);
+        $this->assertArrayNotHasKey('credentials', $res['json']);
+    }
+
+    /**
+     * @dataProvider nonScalarParameterProvider
+     * @param array<string, mixed> $postParams
+     */
+    public function testGuideAccessPostFormReturns400WithoutPhpErrorsOnNonScalarParams(array $postParams): void
+    {
+        $res = $this->callEndpoint([], $this->getSqliteSetupCode(), 'POST', $postParams);
+
+        $this->assertSame(0, $res['exitCode'], $res['stderr']);
+        $this->assertSame(400, $res['statusCode'], $res['stdout']);
+        $this->assertSame('', trim($res['stderr']), 'Expected zero PHP warnings or fatals on stderr.');
+        $this->assertIsArray($res['json']);
+        $this->assertFalse($res['json']['success']);
+        $this->assertFalse($res['json']['verified'] ?? true);
+        $this->assertSame('invalid_request', $res['json']['status'] ?? null);
+        $this->assertIsString($res['json']['error'] ?? null);
+        $this->assertArrayNotHasKey('credentials', $res['json']);
+    }
+
+    public function testGuideAccessPostRejectsNonScalarQueryLangEvenWhenBodyLangIsValidScalar(): void
+    {
+        // POST JSON with ?lang[]=es and valid body lang="en"
+        $resJson = $this->callEndpoint(
+            ['lang' => ['es']],
+            $this->getSqliteSetupCode(),
+            'POST',
+            [],
+            (string) json_encode(['code' => 'ovf_completed_1', 'lang' => 'en'])
+        );
+        $this->assertSame(0, $resJson['exitCode'], $resJson['stderr']);
+        $this->assertSame(400, $resJson['statusCode'], $resJson['stdout']);
+        $this->assertSame('', trim($resJson['stderr']), 'Expected zero PHP warnings or fatals on stderr.');
+        $this->assertIsArray($resJson['json']);
+        $this->assertFalse($resJson['json']['success'] ?? true);
+        $this->assertFalse($resJson['json']['verified'] ?? true);
+        $this->assertSame('invalid_request', $resJson['json']['status'] ?? null);
+        $this->assertArrayNotHasKey('credentials', $resJson['json']);
+
+        // POST form with ?lang[]=es and valid body lang="en"
+        $resForm = $this->callEndpoint(
+            ['lang' => ['es']],
+            $this->getSqliteSetupCode(),
+            'POST',
+            ['code' => 'ovf_completed_1', 'lang' => 'en']
+        );
+        $this->assertSame(0, $resForm['exitCode'], $resForm['stderr']);
+        $this->assertSame(400, $resForm['statusCode'], $resForm['stdout']);
+        $this->assertSame('', trim($resForm['stderr']), 'Expected zero PHP warnings or fatals on stderr.');
+        $this->assertIsArray($resForm['json']);
+        $this->assertFalse($resForm['json']['success'] ?? true);
+        $this->assertFalse($resForm['json']['verified'] ?? true);
+        $this->assertSame('invalid_request', $resForm['json']['status'] ?? null);
+        $this->assertArrayNotHasKey('credentials', $resForm['json']);
+    }
+
+    public function testGuideAccessPostJsonAndFormPreserveAdr0001AndAdr0009Invariants(): void
+    {
+        // Valid POST JSON releases credentials when registry is completed
+        $resVerified = $this->callEndpoint(
+            [],
+            $this->getSqliteSetupCode(),
+            'POST',
+            [],
+            (string) json_encode(['code' => 'ovf_completed_1', 'lang' => 'es'])
+        );
+        $this->assertSame(0, $resVerified['exitCode'], $resVerified['stderr']);
+        $this->assertSame(200, $resVerified['statusCode'], $resVerified['stdout']);
+        $this->assertSame('', trim($resVerified['stderr']));
+        $this->assertTrue($resVerified['json']['verified'] ?? false);
+        $this->assertSame('0111707#', $resVerified['json']['credentials']['door_code'] ?? null);
+
+        // Valid POST form enforces ADR 0001 gating when registry is not completed
+        $resUnreg = $this->callEndpoint(
+            [],
+            $this->getSqliteSetupCode(),
+            'POST',
+            ['token' => 'ovf_unregistered_1', 'lang' => 'en']
+        );
+        $this->assertSame(0, $resUnreg['exitCode'], $resUnreg['stderr']);
+        $this->assertSame(200, $resUnreg['statusCode'], $resUnreg['stdout']);
+        $this->assertSame('', trim($resUnreg['stderr']));
+        $this->assertFalse($resUnreg['json']['verified'] ?? true);
+        $this->assertSame('registry_required', $resUnreg['json']['status'] ?? null);
+        $this->assertArrayNotHasKey('credentials', $resUnreg['json']);
+
+        // Valid POST JSON enforces ADR 0009 concluded reservation redaction
+        $resConcluded = $this->callEndpoint(
+            [],
+            $this->getSqliteSetupCode(),
+            'POST',
+            [],
+            (string) json_encode(['reservation_code' => 'ovf_concluded_1', 'lang' => 'en'])
+        );
+        $this->assertSame(0, $resConcluded['exitCode'], $resConcluded['stderr']);
+        $this->assertSame(403, $resConcluded['statusCode'], $resConcluded['stdout']);
+        $this->assertSame('', trim($resConcluded['stderr']));
+        $this->assertFalse($resConcluded['json']['success'] ?? true);
+        $this->assertSame('concluded', $resConcluded['json']['status'] ?? null);
+        $this->assertArrayNotHasKey('credentials', $resConcluded['json']);
+        $this->assertArrayNotHasKey('reservation', $resConcluded['json']);
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -256,26 +425,40 @@ PHP, [
 
     /**
      * @param array<string, mixed> $params
-     * @return array{exitCode: int, stdout: string, stderr: string, json: mixed}
+     * @param array<string, mixed> $postParams
+     * @return array{exitCode: int, statusCode: int, stdout: string, stderr: string, json: mixed}
      */
-    private function callEndpoint(array $params = [], string $prependCode = '', string $method = 'GET'): array
-    {
+    private function callEndpoint(
+        array $params = [],
+        string $prependCode = '',
+        string $method = 'GET',
+        array $postParams = [],
+        ?string $rawBody = null
+    ): array {
         $rateLimitFile = sys_get_temp_dir() . '/ovf_guide_access_rate_limits.json';
         if (file_exists($rateLimitFile)) {
             @unlink($rateLimitFile);
         }
 
+        $statusFile = tempnam(sys_get_temp_dir(), 'ovf_guide_access_status_');
+        if ($statusFile === false) {
+            $this->fail('Failed to allocate temporary status file for guide-access endpoint test.');
+        }
+
         $phpCode = sprintf(
-            '%s; $_SERVER["REQUEST_METHOD"] = %s; $_GET = %s; require %s;',
+            'register_shutdown_function(function () { file_put_contents(%s, (string) (http_response_code() ?: 200)); }); %s; $_SERVER["REQUEST_METHOD"] = %s; $_GET = %s; $_POST = %s; require %s;',
+            var_export($statusFile, true),
             $prependCode,
             var_export($method, true),
             var_export($params, true),
+            var_export($postParams, true),
             var_export(dirname(__DIR__, 3) . '/public/api/guide-access.php', true)
         );
 
         $process = proc_open(
             ['php', '-r', $phpCode],
             [
+                0 => ['pipe', 'r'],
                 1 => ['pipe', 'w'],
                 2 => ['pipe', 'w'],
             ],
@@ -283,8 +466,14 @@ PHP, [
         );
 
         if (!is_resource($process)) {
+            @unlink($statusFile);
             $this->fail('Failed to spawn php process for guide-access endpoint test.');
         }
+
+        if ($rawBody !== null) {
+            fwrite($pipes[0], $rawBody);
+        }
+        fclose($pipes[0]);
 
         $stdout = stream_get_contents($pipes[1]);
         fclose($pipes[1]);
@@ -292,8 +481,13 @@ PHP, [
         fclose($pipes[2]);
         $exitCode = proc_close($process);
 
+        $statusRaw = is_file($statusFile) ? trim((string) file_get_contents($statusFile)) : '';
+        @unlink($statusFile);
+        $statusCode = is_numeric($statusRaw) ? (int) $statusRaw : 0;
+
         return [
             'exitCode' => $exitCode,
+            'statusCode' => $statusCode,
             'stdout' => (string) $stdout,
             'stderr' => (string) $stderr,
             'json' => json_decode((string) $stdout, true),

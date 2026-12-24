@@ -1231,6 +1231,17 @@ final class ReservationLifecycleEngineTest extends TestCase
         $this->assertSame($heldUid, $result->reservationUid);
         $this->assertCount(1, $this->persistenceAdapter->all());
 
+        $intents = $this->paymentGateway->getRecordedIntents();
+        $this->assertCount(1, $intents);
+        $this->assertSame(
+            'https://www.oceanviewflats.com/api/mercadopago-webhook.php?source_news=webhooks',
+            $intents[0]->notificationUrl
+        );
+        $this->assertSame(
+            'https://www.oceanviewflats.com/api/mercadopago-webhook.php?source_news=webhooks',
+            $intents[0]->toArray()['notification_url'] ?? null
+        );
+
         $persisted = $this->persistenceAdapter->getReservation($heldUid);
         $this->assertNotNull($persisted);
         $this->assertSame(ReservationStatus::CONFIRMED, $persisted->status);
@@ -1335,6 +1346,18 @@ final class ReservationLifecycleEngineTest extends TestCase
         $this->assertSame($heldUid, $res->reservationUid);
         $this->assertSame('https://mp.example/voucher/888', $res->extra['printable_voucher_url'] ?? null);
         $this->assertSame('888000111', $res->extra['barcode'] ?? null);
+
+        $intents = $this->paymentGateway->getRecordedIntents();
+        $this->assertCount(1, $intents);
+        $this->assertSame('efecty', $intents[0]->paymentMethodId);
+        $this->assertSame(
+            'https://www.oceanviewflats.com/api/mercadopago-webhook.php?source_news=webhooks',
+            $intents[0]->notificationUrl
+        );
+        $this->assertSame(
+            'https://www.oceanviewflats.com/api/mercadopago-webhook.php?source_news=webhooks',
+            $intents[0]->toArray()['notification_url'] ?? null
+        );
 
         $persisted = $this->persistenceAdapter->getReservation($heldUid);
         $this->assertNotNull($persisted);
@@ -1556,6 +1579,110 @@ final class ReservationLifecycleEngineTest extends TestCase
         $this->assertTrue($replay->success);
         $this->assertSame('Payment already processed.', $replay->message);
         $this->assertCount(1, $this->paymentGateway->getRecordedIntents());
+    }
+
+    public function testSettleDirectCheckoutAppendsSignedWebhookQueryParamForCardPseAndCashVoucher(): void
+    {
+        $engineWithTrailingSlash = new ReservationLifecycleEngine(
+            persistencePort: $this->persistenceAdapter,
+            paymentGateway: $this->paymentGateway,
+            eventPublisherPort: $this->eventPublisherAdapter,
+            auditPort: $this->auditAdapter,
+            ledger: $this->ledger,
+            quoteEngine: $this->quoteEngine,
+            publicSiteUrl: 'https://www.oceanviewflats.com/'
+        );
+
+        $expectedNotificationUrl = 'https://www.oceanviewflats.com/api/mercadopago-webhook.php?source_news=webhooks';
+
+        // 1. Credit/Debit Card (Instant Settlement)
+        [$cardIn, $cardOut] = RelativeStayDates::future(45, 3);
+        $cardReq = BookingPaymentRequest::fromArray([
+            'property_id' => '1606',
+            'check_in' => $cardIn,
+            'check_out' => $cardOut,
+            'guest_name' => 'Card Webhook Guest',
+            'guest_email' => 'card.wh@example.com',
+            'guest_phone' => '+573001112233',
+            'payment_method_id' => 'visa',
+            'token' => 'tok_card_wh_1',
+            'idempotency_key' => 'idem_wh_card_1',
+            'privacy_consent' => true,
+        ], 'en', '190.1.2.3');
+        $cardResult = $engineWithTrailingSlash->settleDirectCheckout($cardReq);
+        $this->assertTrue($cardResult->success);
+        $this->assertSame('confirmed', $cardResult->status);
+
+        // 2. PSE (Asynchronous Settlement)
+        [$pseIn, $pseOut] = RelativeStayDates::future(55, 3);
+        $this->paymentGateway->stageCreateResult(new PaymentGatewayResult(
+            success: true,
+            paymentId: 'pay_pse_wh_2',
+            status: 'pending',
+            statusDetail: 'pending_waiting_transfer',
+            paymentMethodId: 'pse',
+            transactionAmount: 1450000.0,
+            externalResourceUrl: 'https://mercadopago.com/pse/redirect/wh2'
+        ));
+        $pseReq = BookingPaymentRequest::fromArray([
+            'property_id' => '1606',
+            'check_in' => $pseIn,
+            'check_out' => $pseOut,
+            'guest_name' => 'PSE Webhook Guest',
+            'guest_email' => 'pse.wh@example.com',
+            'guest_phone' => '+573004445566',
+            'payment_method_id' => 'pse',
+            'identification_type' => 'CC',
+            'identification_number' => '1020304050',
+            'financial_institution' => '1077',
+            'idempotency_key' => 'idem_wh_pse_2',
+            'privacy_consent' => true,
+        ], 'es', '190.1.2.4');
+        $pseResult = $engineWithTrailingSlash->settleDirectCheckout($pseReq);
+        $this->assertTrue($pseResult->success);
+        $this->assertSame('pending_payment', $pseResult->status);
+
+        // 3. Cash Voucher (Efecty Asynchronous Settlement)
+        [$cashIn, $cashOut] = RelativeStayDates::future(65, 3);
+        $this->paymentGateway->stageCreateResult(new PaymentGatewayResult(
+            success: true,
+            paymentId: 'pay_efecty_wh_3',
+            status: 'pending',
+            statusDetail: 'pending_waiting_payment',
+            paymentMethodId: 'efecty',
+            transactionAmount: 1450000.0,
+            externalResourceUrl: 'https://mercadopago.com/ticket/wh3',
+            barcode: '333444555',
+            verificationCode: 'VCH333'
+        ));
+        $cashReq = BookingPaymentRequest::fromArray([
+            'property_id' => '1606',
+            'check_in' => $cashIn,
+            'check_out' => $cashOut,
+            'guest_name' => 'Cash Webhook Guest',
+            'guest_email' => 'cash.wh@example.com',
+            'guest_phone' => '+573007778899',
+            'payment_method_id' => 'efecty',
+            'idempotency_key' => 'idem_wh_efecty_3',
+            'privacy_consent' => true,
+        ], 'es', '190.1.2.5');
+        $cashResult = $engineWithTrailingSlash->settleDirectCheckout($cashReq);
+        $this->assertTrue($cashResult->success);
+        $this->assertSame('pending_payment', $cashResult->status);
+
+        $intents = $this->paymentGateway->getRecordedIntents();
+        $this->assertCount(3, $intents);
+        $this->assertSame(['visa', 'pse', 'efecty'], array_map(
+            static fn (PaymentIntent $intent): string => $intent->paymentMethodId,
+            $intents
+        ));
+
+        foreach ($intents as $intent) {
+            $this->assertSame($expectedNotificationUrl, $intent->notificationUrl);
+            $this->assertSame($expectedNotificationUrl, $intent->toArray()['notification_url'] ?? null);
+        }
+
+        $this->assertSame('individual', $intents[1]->payerEntityType);
     }
 
     // =========================================================================

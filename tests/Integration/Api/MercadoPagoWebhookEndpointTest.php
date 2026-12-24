@@ -762,6 +762,9 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
         $this->assertSame(['admin@oceanviewflats.com', 'super@oceanviewflats.com'], $recipients);
         $this->assertStringContainsString('Missing HMAC Signature Headers', $resMissing['emails'][0]['subject']);
         $this->assertStringContainsString('198.51.100.44', $resMissing['emails'][0]['htmlBody']);
+        $this->assertStringContainsString('HTTP Method', $resMissing['emails'][0]['htmlBody']);
+        $this->assertStringContainsString('>POST<', $resMissing['emails'][0]['htmlBody']);
+        $this->assertStringContainsString('method=POST', $resMissing['stderr']);
 
         // 2. Invalid HMAC at 14:11 -> separate anomaly type, sends immediately (1 incident)
         $resInvalid1 = $this->callWebhookHttpEndpoint(
@@ -781,6 +784,9 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
         $this->assertSame(403, $resInvalid1['statusCode']);
         $this->assertCount(2, $resInvalid1['emails']);
         $this->assertStringContainsString('Invalid HMAC Signature (1 incident)', $resInvalid1['emails'][0]['subject']);
+        $this->assertStringContainsString('HTTP Method', $resInvalid1['emails'][0]['htmlBody']);
+        $this->assertStringContainsString('>POST<', $resInvalid1['emails'][0]['htmlBody']);
+        $this->assertStringContainsString('method=POST', $resInvalid1['stderr']);
         $this->assertStringNotContainsString($secret, $resInvalid1['emails'][0]['htmlBody']);
 
         // 3. Second & third invalid HMAC in same hour (14:15 & 14:25) -> throttled (0 emails)
@@ -836,6 +842,9 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
         $this->assertSame(403, $resExpired['statusCode']);
         $this->assertCount(2, $resExpired['emails']);
         $this->assertStringContainsString('Expired Signature Timestamp', $resExpired['emails'][0]['subject']);
+        $this->assertStringContainsString('HTTP Method', $resExpired['emails'][0]['htmlBody']);
+        $this->assertStringContainsString('>POST<', $resExpired['emails'][0]['htmlBody']);
+        $this->assertStringContainsString('method=POST', $resExpired['stderr']);
 
         // 5. Invalid HMAC in next rolling hour (15:15, >60m after 14:11) -> sends with 3 incidents!
         $resInvalidNextHour = $this->callWebhookHttpEndpoint(
@@ -1038,6 +1047,245 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
         $this->assertCount(0, $resPartial2['emails']);
     }
 
+    /**
+     * Ticket #437: HTTP GET (and non-POST/OPTIONS methods) must fail immediately with 405 Method Not Allowed
+     * before rate-limiting, DB access, HMAC verification, or privileged ADR 0017 alert dispatch.
+     */
+    public function testWebhookHttpEndpointRejectsNonPostMethodsWith405AndZeroAlertsOrDbConnections(): void
+    {
+        $this->seedNotificationSchemaAndUsers();
+        $secret = 'test_mp_webhook_secret_key_2026';
+
+        // 1. GET probe with injected PDO + email capture -> 405, zero emails, zero delivery rows, zero security logs
+        $resGet = $this->callWebhookHttpEndpoint(
+            body: [],
+            query: ['id' => '99887700', 'topic' => 'payment'],
+            server: [
+                'REQUEST_METHOD' => 'GET',
+                'MERCADOPAGO_WEBHOOK_SECRET' => $secret,
+                'REMOTE_ADDR' => '13.212.243.9',
+            ],
+            stagedPayment: null,
+            injectTestPdo: true,
+            testNow: '2026-10-15T14:30:00-05:00',
+            captureEmails: true
+        );
+        $this->assertSame(405, $resGet['statusCode'], $resGet['stderr']);
+        $this->assertIsArray($resGet['json']);
+        $this->assertFalse($resGet['json']['success'] ?? true);
+        $this->assertSame('Method Not Allowed', $resGet['json']['error'] ?? null);
+        $this->assertCount(0, $resGet['emails']);
+        $this->assertStringNotContainsString('[MercadoPago Webhook Security]', $resGet['stderr']);
+
+        $deliveryCount = (int) $this->assertQuery(
+            $this->pdo,
+            'SELECT COUNT(*) FROM admin_notification_deliveries'
+        )->fetchColumn();
+        $this->assertSame(0, $deliveryCount);
+
+        // 2. GET & PUT probes without TEST_PDO and unreachable DB_HOST -> 405, zero DB attempts, no throttle file created
+        foreach (['GET', 'PUT', 'HEAD'] as $method) {
+            $resOther = $this->callWebhookHttpEndpoint(
+                body: [],
+                query: ['id' => '99887701'],
+                server: [
+                    'REQUEST_METHOD' => $method,
+                    'MERCADOPAGO_WEBHOOK_SECRET' => $secret,
+                    'DB_HOST' => 'unreachable.invalid.local',
+                ],
+                stagedPayment: null,
+                injectTestPdo: false,
+                captureEmails: true
+            );
+            $this->assertSame(405, $resOther['statusCode'], "Method {$method}: {$resOther['stderr']}");
+            $this->assertCount(0, $resOther['emails']);
+            $this->assertStringNotContainsString('[MercadoPago Webhook Security]', $resOther['stderr']);
+            $this->assertStringNotContainsString('[MercadoPago Webhook Security Alert Skipped]', $resOther['stderr']);
+        }
+        $this->assertFileDoesNotExist(sys_get_temp_dir() . '/ovf_webhook_anomaly_throttle.json');
+
+        // 3. OPTIONS preflight returns 200 with zero emails
+        $resOptions = $this->callWebhookHttpEndpoint(
+            body: [],
+            query: [],
+            server: [
+                'REQUEST_METHOD' => 'OPTIONS',
+                'DB_HOST' => 'unreachable.invalid.local',
+            ],
+            stagedPayment: null,
+            injectTestPdo: false,
+            captureEmails: true
+        );
+        $this->assertSame(200, $resOptions['statusCode'], $resOptions['stderr']);
+        $this->assertCount(0, $resOptions['emails']);
+    }
+
+    /**
+     * Ticket #437: Signed POST webhooks must resolve x-signature and x-request-id by falling through
+     * empty/whitespace $_SERVER['HTTP_X_*'] values to $_SERVER['REDIRECT_HTTP_X_*'] and getallheaders().
+     */
+    public function testWebhookHttpEndpointResolvesSignatureHeadersThroughEmptyServerVarsRedirectAndRequestHeaders(): void
+    {
+        [$checkIn1, $checkOut1] = RelativeStayDates::future(62, 3);
+        [$checkIn2, $checkOut2] = RelativeStayDates::future(67, 3);
+        [$checkIn3, $checkOut3] = RelativeStayDates::future(72, 3);
+        $this->pdo->exec("
+            INSERT INTO reservations (reservation_uid, property_id, guest_name, guest_email, guest_phone, check_in, check_out, total_price, status, payment_status)
+            VALUES
+                ('ovf-hdr-empty-fallback', '1606', 'Empty Fallback Guest', 'emptyfb@example.com', '+573001112233', '{$checkIn1}', '{$checkOut1}', 750000.00, 'pending_payment', 'pending'),
+                ('ovf-hdr-redirect-only', '1707', 'Redirect Header Guest', 'redirect@example.com', '+573001112234', '{$checkIn2}', '{$checkOut2}', 850000.00, 'pending_payment', 'pending'),
+                ('ovf-hdr-getallheaders', '1606', 'AllHeaders Guest', 'allhdr@example.com', '+573001112235', '{$checkIn3}', '{$checkOut3}', 900000.00, 'pending_payment', 'pending');
+        ");
+
+        $secret = 'test_mp_webhook_secret_key_2026';
+        $ts = (string) time();
+
+        // Case 1: Standard HTTP_X_* are empty strings, valid values supplied via REDIRECT_HTTP_X_*
+        $payId1 = '77889961';
+        $reqId1 = 'req-empty-fallback-1';
+        $v1_1 = hash_hmac('sha256', "id:{$payId1};request-id:{$reqId1};ts:{$ts};", $secret);
+
+        $res1 = $this->callWebhookHttpEndpoint(
+            body: ['type' => 'payment', 'data' => ['id' => $payId1]],
+            query: [],
+            server: [
+                'HTTP_X_SIGNATURE' => '',
+                'HTTP_X_REQUEST_ID' => '',
+                'REDIRECT_HTTP_X_SIGNATURE' => "ts={$ts},v1={$v1_1}",
+                'REDIRECT_HTTP_X_REQUEST_ID' => $reqId1,
+                'MERCADOPAGO_WEBHOOK_SECRET' => $secret,
+            ],
+            stagedPayment: [
+                'id' => $payId1,
+                'status' => 'approved',
+                'status_detail' => 'accredited',
+                'external_reference' => 'ovf-hdr-empty-fallback',
+                'transaction_amount' => 750000.00,
+                'transaction_amount_refunded' => 0.0,
+                'currency_id' => 'COP',
+                'payment_method_id' => 'visa',
+            ],
+            injectTestPdo: true
+        );
+        $this->assertSame(200, $res1['statusCode'], $res1['stderr']);
+        $this->assertSame('confirmed', $res1['json']['status'] ?? null);
+
+        // Case 2: Standard HTTP_X_* unset, valid values supplied strictly via REDIRECT_HTTP_X_*
+        $payId2 = '77889962';
+        $reqId2 = 'req-redirect-only-2';
+        $v1_2 = hash_hmac('sha256', "id:{$payId2};request-id:{$reqId2};ts:{$ts};", $secret);
+
+        $res2 = $this->callWebhookHttpEndpoint(
+            body: ['type' => 'payment', 'data' => ['id' => $payId2]],
+            query: [],
+            server: [
+                'REDIRECT_HTTP_X_SIGNATURE' => "ts={$ts},v1={$v1_2}",
+                'REDIRECT_HTTP_X_REQUEST_ID' => $reqId2,
+                'MERCADOPAGO_WEBHOOK_SECRET' => $secret,
+            ],
+            stagedPayment: [
+                'id' => $payId2,
+                'status' => 'approved',
+                'status_detail' => 'accredited',
+                'external_reference' => 'ovf-hdr-redirect-only',
+                'transaction_amount' => 850000.00,
+                'transaction_amount_refunded' => 0.0,
+                'currency_id' => 'COP',
+                'payment_method_id' => 'pse',
+            ],
+            injectTestPdo: true
+        );
+        $this->assertSame(200, $res2['statusCode'], $res2['stderr']);
+        $this->assertSame('confirmed', $res2['json']['status'] ?? null);
+
+        // Case 3: Both HTTP_X_* and REDIRECT_HTTP_X_* are empty/whitespace, resolved via mixed-case getallheaders()
+        $payId3 = '77889963';
+        $reqId3 = 'req-getallheaders-3';
+        $v1_3 = hash_hmac('sha256', "id:{$payId3};request-id:{$reqId3};ts:{$ts};", $secret);
+
+        $res3 = $this->callWebhookHttpEndpoint(
+            body: ['type' => 'payment', 'data' => ['id' => $payId3]],
+            query: [],
+            server: [
+                'HTTP_X_SIGNATURE' => '   ',
+                'HTTP_X_REQUEST_ID' => '',
+                'REDIRECT_HTTP_X_SIGNATURE' => '',
+                'REDIRECT_HTTP_X_REQUEST_ID' => '  ',
+                'MERCADOPAGO_WEBHOOK_SECRET' => $secret,
+            ],
+            stagedPayment: [
+                'id' => $payId3,
+                'status' => 'approved',
+                'status_detail' => 'accredited',
+                'external_reference' => 'ovf-hdr-getallheaders',
+                'transaction_amount' => 900000.00,
+                'transaction_amount_refunded' => 0.0,
+                'currency_id' => 'COP',
+                'payment_method_id' => 'visa',
+            ],
+            injectTestPdo: true,
+            requestHeaders: [
+                'X-Signature' => "ts={$ts},v1={$v1_3}",
+                'X-Request-Id' => $reqId3,
+            ]
+        );
+        $this->assertSame(200, $res3['statusCode'], $res3['stderr']);
+        $this->assertSame('confirmed', $res3['json']['status'] ?? null);
+    }
+
+    /**
+     * Spec #435 regression: Boolean data.id ({"data":{"id":true}}) must not be coerced to payment ID "1"
+     * in fail-closed 403 logs or privileged ADR 0017 security anomaly alerts.
+     */
+    public function testWebhookHttpEndpointDoesNotCoerceBooleanPaymentIdToOneInLogsOrAlerts(): void
+    {
+        $this->seedNotificationSchemaAndUsers();
+        $secret = 'test_mp_webhook_secret_key_2026';
+
+        // 1. Missing HMAC headers with {"data":{"id":true}} -> 403 + alert without Payment ID "1"
+        $resMissing = $this->callWebhookHttpEndpoint(
+            body: ['type' => 'payment', 'data' => ['id' => true]],
+            query: [],
+            server: [
+                'MERCADOPAGO_WEBHOOK_SECRET' => $secret,
+                'REMOTE_ADDR' => '198.51.100.77',
+            ],
+            stagedPayment: null,
+            injectTestPdo: true,
+            testNow: '2026-10-15T14:40:00-05:00',
+            captureEmails: true
+        );
+        $this->assertSame(403, $resMissing['statusCode'], $resMissing['stderr']);
+        $this->assertIsArray($resMissing['json']);
+        $this->assertFalse($resMissing['json']['success'] ?? true);
+        $this->assertCount(2, $resMissing['emails']);
+        $this->assertStringNotContainsString('Payment ID', $resMissing['emails'][0]['htmlBody']);
+        $this->assertStringNotContainsString('>1<', $resMissing['emails'][0]['htmlBody']);
+
+        // 2. Invalid HMAC signature with {"data":{"id":true}} -> 403 + log/alert without Payment ID "1"
+        $tEpoch = (new \DateTimeImmutable('2026-10-15T14:41:00-05:00'))->getTimestamp();
+        $resInvalid = $this->callWebhookHttpEndpoint(
+            body: ['type' => 'payment', 'data' => ['id' => true]],
+            query: [],
+            server: [
+                'HTTP_X_SIGNATURE' => "ts={$tEpoch},v1=deadbeef9999",
+                'HTTP_X_REQUEST_ID' => 'req-bool-id-435',
+                'MERCADOPAGO_WEBHOOK_SECRET' => $secret,
+                'REMOTE_ADDR' => '198.51.100.78',
+            ],
+            stagedPayment: null,
+            injectTestPdo: true,
+            testNow: '2026-10-15T14:41:00-05:00',
+            captureEmails: true
+        );
+        $this->assertSame(403, $resInvalid['statusCode'], $resInvalid['stderr']);
+        $this->assertIsArray($resInvalid['json']);
+        $this->assertFalse($resInvalid['json']['success'] ?? true);
+        $this->assertCount(2, $resInvalid['emails']);
+        $this->assertStringNotContainsString('Payment ID', $resInvalid['emails'][0]['htmlBody']);
+        $this->assertStringNotContainsString('payment ID: 1', $resInvalid['stderr']);
+    }
+
     private function seedNotificationSchemaAndUsers(): void
     {
         $this->pdo->exec("
@@ -1096,6 +1344,7 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
      * @param array<string, string> $server
      * @param array<string, mixed>|null $stagedPayment
      * @param bool $injectTestPdo
+     * @param array<string, string> $requestHeaders Optional mixed-case headers returned by a stub getallheaders() in CLI
      * @return array{exitCode: int, statusCode: int, stdout: string, stderr: string, json: ?array<string, mixed>, emails: list<array{to: string, subject: string, htmlBody: string, headers: array<string, string>}>}
      */
     private function callWebhookHttpEndpoint(
@@ -1105,7 +1354,8 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
         ?array $stagedPayment = null,
         bool $injectTestPdo = true,
         ?string $testNow = null,
-        bool $captureEmails = false
+        bool $captureEmails = false,
+        array $requestHeaders = []
     ): array {
         $rateLimitFile = sys_get_temp_dir() . '/ovf_webhook_rate_limits.json';
         if (file_exists($rateLimitFile)) {
@@ -1165,6 +1415,13 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
             $prependLines[] = '$gateway = new \OceanViewFlats\Domain\Payment\InMemoryPaymentGateway();';
             $prependLines[] = sprintf('$gateway->stagePaymentArray(%s);', var_export($stagedPayment, true));
             $prependLines[] = '$GLOBALS["TEST_PAYMENT_GATEWAY"] = $gateway;';
+        }
+
+        if ($requestHeaders !== []) {
+            $prependLines[] = sprintf(
+                'if (!function_exists("getallheaders")) { function getallheaders(): array { return %s; } }',
+                var_export($requestHeaders, true)
+            );
         }
 
         $prependLines[] = sprintf('require %s;', var_export(dirname(__DIR__, 3) . '/public/api/mercadopago-webhook.php', true));

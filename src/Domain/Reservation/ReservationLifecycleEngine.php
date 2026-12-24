@@ -639,7 +639,7 @@ final class ReservationLifecycleEngine implements ReservationLifecycleEngineInte
             identificationNumber: $request->identificationNumber,
             financialInstitution: $request->financialInstitution,
             description: 'Reserva OceanViewFlats Apto ' . $propertyId,
-            notificationUrl: rtrim($this->publicSiteUrl, '/') . '/api/mercadopago-webhook.php',
+            notificationUrl: rtrim($this->publicSiteUrl, '/') . '/api/mercadopago-webhook.php?source_news=webhooks',
             idempotencyKey: $effectiveIdempotencyKey,
             ipAddress: $request->clientIp,
             payerEntityType: ($paymentMethodId === 'pse' ? 'individual' : null)

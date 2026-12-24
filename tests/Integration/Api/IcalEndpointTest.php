@@ -8,11 +8,25 @@ use PHPUnit\Framework\TestCase;
 
 final class IcalEndpointTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+        @unlink(sys_get_temp_dir() . '/ovf_ical_rate_limits.json');
+    }
+
+    protected function tearDown(): void
+    {
+        @unlink(sys_get_temp_dir() . '/ovf_ical_rate_limits.json');
+        parent::tearDown();
+    }
+
     public function testIcalEndpointRejectsInvalidProperty(): void
     {
         $res = $this->callEndpoint(['property' => 'invalid_prop']);
 
         $this->assertSame(0, $res['exitCode']);
+        $this->assertSame(400, $res['statusCode']);
+        $this->assertSame('', trim($res['stderr']));
         $this->assertStringContainsString('Bad Request: Invalid or missing property parameter', $res['stdout']);
     }
 
@@ -21,6 +35,35 @@ final class IcalEndpointTest extends TestCase
         $res = $this->callEndpoint([]);
 
         $this->assertSame(0, $res['exitCode']);
+        $this->assertSame(400, $res['statusCode']);
+        $this->assertSame('', trim($res['stderr']));
+        $this->assertStringContainsString('Bad Request: Invalid or missing property parameter', $res['stdout']);
+    }
+
+    /**
+     * @return array<string, array{0: array<string, mixed>}>
+     */
+    public static function nonScalarPropertyParameterProvider(): array
+    {
+        return [
+            'array property' => [['property' => ['1606']]],
+            'array prop alias' => [['prop' => ['1707']]],
+            'mixed scalar property with array prop alias' => [['property' => '1606', 'prop' => ['evil']]],
+            'boolean property' => [['property' => true]],
+        ];
+    }
+
+    /**
+     * @dataProvider nonScalarPropertyParameterProvider
+     * @param array<string, mixed> $params
+     */
+    public function testIcalEndpointRejectsNonScalarPropertyParametersWith400AndNoWarnings(array $params): void
+    {
+        $res = $this->callEndpoint($params);
+
+        $this->assertSame(0, $res['exitCode'], $res['stderr']);
+        $this->assertSame(400, $res['statusCode'], $res['stdout']);
+        $this->assertSame('', trim($res['stderr']), 'Expected zero PHP warnings or fatals on stderr.');
         $this->assertStringContainsString('Bad Request: Invalid or missing property parameter', $res['stdout']);
     }
 
@@ -72,6 +115,8 @@ PHP;
         $res = $this->callEndpoint(['property' => '1606'], $setupPdoCode);
 
         $this->assertSame(0, $res['exitCode'], $res['stderr']);
+        $this->assertSame(200, $res['statusCode']);
+        $this->assertSame('', trim($res['stderr']));
         $this->assertStringContainsString('BEGIN:VCALENDAR', $res['stdout']);
         // ADR 0014: Opaque HMAC-derived UID is emitted instead of raw reservation_uid
         $this->assertMatchesRegularExpression('/UID:ovf-evt-[a-f0-9]{32}@oceanviewflats\.com/', $res['stdout']);
@@ -80,6 +125,13 @@ PHP;
         $this->assertStringContainsString('DTEND;VALUE=DATE:20260805', $res['stdout']);
         $this->assertStringContainsString('SUMMARY:Blocked - OceanViewFlats Direct Booking', $res['stdout']);
         $this->assertStringContainsString('END:VCALENDAR', $res['stdout']);
+
+        // Also verify the `prop` alias continues returning HTTP 200 cleanly
+        $aliasRes = $this->callEndpoint(['prop' => '1606'], $setupPdoCode);
+        $this->assertSame(0, $aliasRes['exitCode'], $aliasRes['stderr']);
+        $this->assertSame(200, $aliasRes['statusCode']);
+        $this->assertSame('', trim($aliasRes['stderr']));
+        $this->assertStringContainsString('BEGIN:VCALENDAR', $aliasRes['stdout']);
     }
 
     public function testIcalEndpointIgnoresCancelledReservations(): void
@@ -270,13 +322,19 @@ PHP;
     }
 
     /**
-     * @param array<string, string> $params
-     * @return array{exitCode: int, stdout: string, stderr: string}
+     * @param array<string, mixed> $params
+     * @return array{exitCode: int, statusCode: int, stdout: string, stderr: string}
      */
     private function callEndpoint(array $params = [], string $prependCode = ''): array
     {
+        $statusFile = tempnam(sys_get_temp_dir(), 'ovf_ical_status_');
+        if ($statusFile === false) {
+            $this->fail('Failed to allocate temporary status file for ical endpoint test.');
+        }
+
         $phpCode = sprintf(
-            '$_ENV["ICAL_UID_SECRET"] = "test_ical_hmac_secret"; %s; $_SERVER["REQUEST_METHOD"] = "GET"; $_GET = %s; require %s;',
+            'register_shutdown_function(function () { file_put_contents(%s, (string) (http_response_code() ?: 200)); }); $_ENV["ICAL_UID_SECRET"] = "test_ical_hmac_secret"; %s; $_SERVER["REQUEST_METHOD"] = "GET"; $_GET = %s; require %s;',
+            var_export($statusFile, true),
             $prependCode,
             var_export($params, true),
             var_export(dirname(__DIR__, 3) . '/public/api/ical.php', true)
@@ -292,6 +350,7 @@ PHP;
         );
 
         if (!is_resource($process)) {
+            @unlink($statusFile);
             $this->fail('Failed to spawn php process for ical endpoint test.');
         }
 
@@ -301,8 +360,13 @@ PHP;
         fclose($pipes[2]);
         $exitCode = proc_close($process);
 
+        $statusRaw = is_file($statusFile) ? trim((string) file_get_contents($statusFile)) : '';
+        @unlink($statusFile);
+        $statusCode = is_numeric($statusRaw) ? (int) $statusRaw : 0;
+
         return [
             'exitCode' => $exitCode,
+            'statusCode' => $statusCode,
             'stdout' => (string) $stdout,
             'stderr' => (string) $stderr,
         ];

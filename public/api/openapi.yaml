@@ -503,6 +503,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '405':
+          description: 'Method Not Allowed (only POST and OPTIONS preflight requests are permitted)'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: 'Rate limit exceeded'
         '500':
           description: 'Database or configuration error'
           content:

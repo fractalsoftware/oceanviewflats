@@ -239,6 +239,14 @@ final class PaymentSecurityAnomalyEmailRenderer
             'Rolling Window (COT)' => AdminAlertEmailLayout::escape($hourWindowLabel),
         ];
 
+        $rawHttpMethod = isset($context['http_method']) && is_scalar($context['http_method'])
+            ? AdminAlertEmailLayout::sanitizeSingleLine((string) $context['http_method'], 32)
+            : '';
+        $httpMethod = strtoupper(trim((string) (preg_replace('/[^A-Za-z0-9_-]+/', '', $rawHttpMethod) ?? '')));
+        if ($httpMethod !== '') {
+            $rowsData['HTTP Method'] = AdminAlertEmailLayout::escape($httpMethod);
+        }
+
         $paymentId = isset($context['payment_id']) && is_scalar($context['payment_id'])
             ? trim((string) $context['payment_id'])
             : '';

@@ -201,6 +201,14 @@ final class BookingPaymentEndpointTest extends TestCase
         $this->assertCount(1, $intents);
         $this->assertSame('visa', $intents[0]->paymentMethodId);
         $this->assertSame('carlos@example.com', $intents[0]->payerEmail);
+        $this->assertSame(
+            'https://oceanviewflats.com/api/mercadopago-webhook.php?source_news=webhooks',
+            $intents[0]->notificationUrl
+        );
+        $this->assertSame(
+            'https://oceanviewflats.com/api/mercadopago-webhook.php?source_news=webhooks',
+            $intents[0]->toArray()['notification_url'] ?? null
+        );
 
         // Verify reservation in database
         $stmt = $this->pdo->prepare('SELECT * FROM reservations WHERE reservation_uid = :uid');
@@ -273,6 +281,19 @@ final class BookingPaymentEndpointTest extends TestCase
         $this->assertSame('pay_pse_pending_202', $result->extra['payment_id'] ?? null);
         $this->assertSame($result->reservationUid, $result->extra['reservation_code'] ?? null);
 
+        // Verify PSE gateway intent includes signed v2 webhook notification URL
+        $intents = $this->gateway->getRecordedIntents();
+        $this->assertCount(1, $intents);
+        $this->assertSame('pse', $intents[0]->paymentMethodId);
+        $this->assertSame(
+            'https://oceanviewflats.com/api/mercadopago-webhook.php?source_news=webhooks',
+            $intents[0]->notificationUrl
+        );
+        $this->assertSame(
+            'https://oceanviewflats.com/api/mercadopago-webhook.php?source_news=webhooks',
+            $intents[0]->toArray()['notification_url'] ?? null
+        );
+
         // Verify reservation in database is pending_payment
         $stmt = $this->pdo->prepare('SELECT * FROM reservations WHERE reservation_uid = :uid');
         $stmt->execute(['uid' => $result->reservationUid]);
@@ -304,6 +325,64 @@ final class BookingPaymentEndpointTest extends TestCase
         $this->assertNotFalse($auditStmt);
         $auditCount = (int) $auditStmt->fetchColumn();
         $this->assertSame(1, $auditCount);
+    }
+
+    /**
+     * Cash voucher (Efecty) pending payment sends signed v2 webhook notification_url and preserves voucher hold flow.
+     */
+    public function testPendingCashVoucherPaymentSendsSignedWebhookNotificationUrl(): void
+    {
+        $this->gateway->stageCreateResult(new PaymentGatewayResult(
+            success: true,
+            paymentId: 'pay_efecty_pending_303',
+            status: 'pending',
+            statusDetail: 'pending_waiting_payment',
+            paymentMethodId: 'efecty',
+            transactionAmount: 1610000.0,
+            externalResourceUrl: 'https://mercadopago.com/efecty/ticket/303',
+            barcode: '303000999',
+            verificationCode: 'VCH303',
+            rawResponse: ['id' => 'pay_efecty_pending_303', 'status' => 'pending']
+        ));
+
+        $idempotencyKey = 'idem_efecty_303';
+        $request = $this->createValidRequest([
+            'payment_method_id' => 'efecty',
+            'token' => null,
+            'idempotency_key' => $idempotencyKey,
+            'lang' => 'es',
+        ]);
+
+        $result = $this->engine->settleDirectCheckout($request);
+
+        $this->assertTrue($result->success);
+        $this->assertSame(200, $result->httpStatusCode);
+        $this->assertSame('pending_payment', $result->status);
+        $this->assertNotNull($result->reservationUid);
+        $this->assertSame('https://mercadopago.com/efecty/ticket/303', $result->extra['printable_voucher_url'] ?? null);
+        $this->assertSame('303000999', $result->extra['barcode'] ?? null);
+        $this->assertSame('pay_efecty_pending_303', $result->extra['payment_id'] ?? null);
+
+        $intents = $this->gateway->getRecordedIntents();
+        $this->assertCount(1, $intents);
+        $this->assertSame('efecty', $intents[0]->paymentMethodId);
+        $this->assertSame(
+            'https://oceanviewflats.com/api/mercadopago-webhook.php?source_news=webhooks',
+            $intents[0]->notificationUrl
+        );
+        $this->assertSame(
+            'https://oceanviewflats.com/api/mercadopago-webhook.php?source_news=webhooks',
+            $intents[0]->toArray()['notification_url'] ?? null
+        );
+
+        $stmt = $this->pdo->prepare('SELECT status, payment_method_id, payment_status, mercadopago_payment_id FROM reservations WHERE reservation_uid = :uid');
+        $stmt->execute(['uid' => $result->reservationUid]);
+        $row = $stmt->fetch();
+        $this->assertIsArray($row);
+        $this->assertSame(ReservationStatus::PENDING_PAYMENT->value, $row['status']);
+        $this->assertSame('efecty', $row['payment_method_id']);
+        $this->assertSame('pending', $row['payment_status']);
+        $this->assertSame('pay_efecty_pending_303', $row['mercadopago_payment_id']);
     }
 
     /**
@@ -976,28 +1055,42 @@ PHP;
     }
 
     /**
-     * @param array<string, string> $postData
+     * @param array<string, mixed> $postData
      * @param string $prependCode
-     * @return array{exitCode: int, stdout: string, stderr: string, json: ?array<string, mixed>}
+     * @param string $method
+     * @param array<string, mixed> $getParams
+     * @return array{exitCode: int, httpCode: int, stdout: string, stderr: string, json: ?array<string, mixed>}
      */
-    private function callBookRequestEndpoint(array $postData, string $prependCode = ''): array
-    {
+    private function callBookRequestEndpoint(
+        array $postData,
+        string $prependCode = '',
+        string $method = 'POST',
+        array $getParams = []
+    ): array {
         $rateLimitFile = sys_get_temp_dir() . '/ovf_booking_rate_limits.json';
         if (file_exists($rateLimitFile)) {
             @unlink($rateLimitFile);
         }
 
-        $generated = CaptchaChallengeService::generate(self::TEST_CAPTCHA_SECRET);
-        [$a, $b] = array_map('intval', explode('+', $generated['challenge']));
+        $statusFile = tempnam(sys_get_temp_dir(), 'ovf_book_status_');
+        if ($statusFile === false) {
+            $this->fail('Failed to allocate temporary status file for book-request endpoint test.');
+        }
 
-        $mergedPost = array_merge([
-            'captcha_challenge' => $generated['challenge'],
-            'captcha_signature' => $generated['signature'],
-            'captcha_response' => (string) ($a + $b),
-        ], $postData);
+        $mergedPost = [];
+        if ($method === 'POST') {
+            $generated = CaptchaChallengeService::generate(self::TEST_CAPTCHA_SECRET);
+            [$a, $b] = array_map('intval', explode('+', $generated['challenge']));
+
+            $mergedPost = array_merge([
+                'captcha_challenge' => $generated['challenge'],
+                'captcha_signature' => $generated['signature'],
+                'captcha_response' => (string) ($a + $b),
+            ], $postData);
+        }
 
         $mergedServer = [
-            'REQUEST_METHOD' => 'POST',
+            'REQUEST_METHOD' => $method,
             'HTTP_HOST' => 'oceanviewflats.com',
             'HTTP_REFERER' => 'https://oceanviewflats.com/Oceanview1606/index.html',
             'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest',
@@ -1005,12 +1098,16 @@ PHP;
         ];
 
         $phpCode = sprintf(
-            '$_ENV["CAPTCHA_SECRET"] = %s; $_SERVER["CAPTCHA_SECRET"] = %s; $_ENV["CAPTCHA_NONCE_STORE_PATH"] = %s; %s; $_SERVER = array_merge($_SERVER, %s); $_POST = %s; require %s;',
+            'register_shutdown_function(function () { file_put_contents(%s, (string) (http_response_code() ?: 200)); }); '
+            . '$_ENV["CAPTCHA_SECRET"] = %s; $_SERVER["CAPTCHA_SECRET"] = %s; $_ENV["CAPTCHA_NONCE_STORE_PATH"] = %s; '
+            . '%s; $_SERVER = array_merge($_SERVER, %s); $_GET = %s; $_POST = %s; require %s;',
+            var_export($statusFile, true),
             var_export(self::TEST_CAPTCHA_SECRET, true),
             var_export(self::TEST_CAPTCHA_SECRET, true),
             var_export($this->nonceStorePath, true),
             $prependCode,
             var_export($mergedServer, true),
+            var_export($getParams, true),
             var_export($mergedPost, true),
             var_export(dirname(__DIR__, 3) . '/public/api/book-request.php', true)
         );
@@ -1026,6 +1123,7 @@ PHP;
         );
 
         if (!is_resource($process)) {
+            @unlink($statusFile);
             $this->fail('Failed to spawn php process for book-request endpoint test.');
         }
 
@@ -1036,8 +1134,13 @@ PHP;
         fclose($pipes[2]);
         $exitCode = proc_close($process);
 
+        $statusRaw = is_file($statusFile) ? trim((string) file_get_contents($statusFile)) : '';
+        @unlink($statusFile);
+        $httpCode = is_numeric($statusRaw) ? (int) $statusRaw : 0;
+
         return [
             'exitCode' => $exitCode,
+            'httpCode' => $httpCode,
             'stdout' => (string) $stdout,
             'stderr' => (string) $stderr,
             'json' => json_decode((string) $stdout, true),
@@ -1051,17 +1154,24 @@ PHP;
      * @param string $method
      * @param array<string, string> $serverVars
      * @param string $prependCode
-     * @return array{exitCode: int, stdout: string, stderr: string, json: ?array<string, mixed>}
+     * @param array<string, mixed> $getParams
+     * @return array{exitCode: int, httpCode: int, stdout: string, stderr: string, json: ?array<string, mixed>}
      */
     private function callPaymentEndpoint(
         array $bodyData = [],
         string $method = 'POST',
         array $serverVars = [],
-        string $prependCode = ''
+        string $prependCode = '',
+        array $getParams = []
     ): array {
         $rateLimitFile = sys_get_temp_dir() . '/ovf_payments_rate_limits.json';
         if (file_exists($rateLimitFile)) {
             @unlink($rateLimitFile);
+        }
+
+        $statusFile = tempnam(sys_get_temp_dir(), 'ovf_payment_status_');
+        if ($statusFile === false) {
+            $this->fail('Failed to allocate temporary status file for payment endpoint test.');
         }
 
         $defaultServer = [
@@ -1075,11 +1185,15 @@ PHP;
         $jsonInput = json_encode($bodyData);
 
         $phpCode = sprintf(
-            '$_ENV["CAPTCHA_SECRET"] = %s; $_SERVER["CAPTCHA_SECRET"] = %s; $_ENV["CAPTCHA_NONCE_STORE_PATH"] = %s; %s; foreach (%s as $k => $v) { $_SERVER[$k] = $v; }; require %s;',
+            'register_shutdown_function(function () { file_put_contents(%s, (string) (http_response_code() ?: 200)); }); '
+            . '$_ENV["CAPTCHA_SECRET"] = %s; $_SERVER["CAPTCHA_SECRET"] = %s; $_ENV["CAPTCHA_NONCE_STORE_PATH"] = %s; '
+            . '%s; $_GET = %s; foreach (%s as $k => $v) { $_SERVER[$k] = $v; }; require %s;',
+            var_export($statusFile, true),
             var_export(self::TEST_CAPTCHA_SECRET, true),
             var_export(self::TEST_CAPTCHA_SECRET, true),
             var_export($this->nonceStorePath, true),
             $prependCode,
+            var_export($getParams, true),
             var_export($mergedServer, true),
             var_export(dirname(__DIR__, 3) . '/public/api/payment.php', true)
         );
@@ -1095,6 +1209,7 @@ PHP;
         );
 
         if (!is_resource($process)) {
+            @unlink($statusFile);
             $this->fail('Failed to spawn php process for payment endpoint test.');
         }
 
@@ -1109,8 +1224,13 @@ PHP;
         fclose($pipes[2]);
         $exitCode = proc_close($process);
 
+        $statusRaw = is_file($statusFile) ? trim((string) file_get_contents($statusFile)) : '';
+        @unlink($statusFile);
+        $httpCode = is_numeric($statusRaw) ? (int) $statusRaw : 0;
+
         return [
             'exitCode' => $exitCode,
+            'httpCode' => $httpCode,
             'stdout' => (string) $stdout,
             'stderr' => (string) $stderr,
             'json' => json_decode((string) $stdout, true),
@@ -1302,5 +1422,167 @@ PHP;
             @unlink($dbFile);
             @rmdir($tempDir);
         }
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: array<string, mixed>, 2: array<string, mixed>}>
+     */
+    public static function nonScalarBookRequestProvider(): array
+    {
+        $basePost = [
+            'property_id' => '1606',
+            'check_in' => '2026-11-10',
+            'check_out' => '2026-11-14',
+            'guest_name' => 'Carlos Rodriguez',
+            'guest_email' => 'carlos@example.com',
+            'guest_phone' => '+573001234567',
+            'total_price_cop' => '1480000',
+            'privacy_consent' => '1',
+            'privacy_policy_version' => '2026-10',
+            'lang' => 'en',
+        ];
+
+        return [
+            'GET array action' => ['GET', ['action' => ['captcha']], []],
+            'GET array lang' => ['GET', ['action' => 'captcha', 'lang' => ['es']], []],
+            'POST array lang' => ['POST', [], array_merge($basePost, ['lang' => ['es']])],
+            'POST array website_url' => ['POST', [], array_merge($basePost, ['website_url' => ['https://spam.example']])],
+            'POST array property_id' => ['POST', [], array_merge($basePost, ['property_id' => ['1606']])],
+            'POST boolean property_id' => ['POST', [], array_merge($basePost, ['property_id' => true])],
+            'POST array check_in' => ['POST', [], array_merge($basePost, ['check_in' => ['2026-11-10']])],
+            'POST array check_out' => ['POST', [], array_merge($basePost, ['check_out' => ['2026-11-14']])],
+            'POST array guest_name' => ['POST', [], array_merge($basePost, ['guest_name' => ['Carlos Rodriguez']])],
+            'POST array guest_email' => ['POST', [], array_merge($basePost, ['guest_email' => ['carlos@example.com']])],
+            'POST array guest_phone' => ['POST', [], array_merge($basePost, ['guest_phone' => ['+573001234567']])],
+            'POST array total_price_cop' => ['POST', [], array_merge($basePost, ['total_price_cop' => ['1480000']])],
+            'POST array privacy_consent' => ['POST', [], array_merge($basePost, ['privacy_consent' => ['1']])],
+            'POST array privacy_policy_version' => ['POST', [], array_merge($basePost, ['privacy_policy_version' => ['2026-10']])],
+            'POST array captcha_challenge' => ['POST', [], array_merge($basePost, ['captcha_challenge' => ['3 + 4']])],
+            'POST array captcha_signature' => ['POST', [], array_merge($basePost, ['captcha_signature' => ['v2.sig']])],
+            'POST array captcha_response' => ['POST', [], array_merge($basePost, ['captcha_response' => ['7']])],
+        ];
+    }
+
+    /**
+     * @dataProvider nonScalarBookRequestProvider
+     * @param array<string, mixed> $getParams
+     * @param array<string, mixed> $postData
+     */
+    public function testBookRequestEndpointReturns400WithoutPhpErrorsOnNonScalarParameters(
+        string $method,
+        array $getParams,
+        array $postData
+    ): void {
+        $res = $this->callBookRequestEndpoint($postData, '', $method, $getParams);
+
+        $this->assertSame(0, $res['exitCode'], $res['stderr']);
+        $this->assertSame(400, $res['httpCode'], $res['stdout']);
+        $this->assertSame('', trim($res['stderr']), 'Expected zero PHP warnings or fatals on stderr.');
+        $this->assertIsArray($res['json']);
+        $this->assertFalse($res['json']['success']);
+        $this->assertIsString($res['json']['error'] ?? null);
+        $this->assertStringContainsString('Invalid request parameter format', (string) $res['json']['error']);
+    }
+
+    public function testBookRequestEndpointGetCaptchaReturns200WithChallengePayload(): void
+    {
+        $res = $this->callBookRequestEndpoint([], '', 'GET', ['action' => 'captcha']);
+
+        $this->assertSame(0, $res['exitCode'], $res['stderr']);
+        $this->assertSame(200, $res['httpCode'], $res['stdout']);
+        $this->assertSame('', trim($res['stderr']), 'Expected zero PHP warnings or fatals on stderr.');
+        $this->assertIsArray($res['json']);
+        $this->assertIsString($res['json']['challenge'] ?? null);
+        $this->assertIsString($res['json']['signature'] ?? null);
+        $this->assertIsInt($res['json']['expires_at'] ?? null);
+    }
+
+    /**
+     * @return array<string, array{0: array<string, mixed>, 1?: array<string, mixed>}>
+     */
+    public static function nonScalarPaymentPayloadProvider(): array
+    {
+        $base = [
+            'property_id' => '1606',
+            'check_in' => '2026-11-10',
+            'check_out' => '2026-11-14',
+            'guest_name' => 'Carlos Rodriguez',
+            'guest_email' => 'carlos@example.com',
+            'guest_phone' => '+573001234567',
+            'payment_method_id' => 'visa',
+            'token' => 'tok_test_123',
+            'installments' => 1,
+            'lang' => 'en',
+            'privacy_consent' => true,
+            'privacy_policy_version' => '2026-10',
+        ];
+
+        return [
+            'query array lang' => [$base, ['lang' => ['es']]],
+            'body array lang' => [array_merge($base, ['lang' => ['es']])],
+            'body array website_url' => [array_merge($base, ['website_url' => ['http://spam.example']])],
+            'body array payment_token' => [array_merge($base, ['payment_token' => ['p1.token']])],
+            'body array reservation_uid' => [array_merge($base, ['reservation_uid' => ['ovf_123']])],
+            'body array property_id' => [array_merge($base, ['property_id' => ['1606']])],
+            'body nested object property_id' => [array_merge($base, ['property_id' => ['id' => '1606']])],
+            'body array check_in' => [array_merge($base, ['check_in' => ['2026-11-10']])],
+            'body array check_out' => [array_merge($base, ['check_out' => ['2026-11-14']])],
+            'body array captcha_challenge' => [array_merge($base, ['captcha_challenge' => ['3 + 4']])],
+            'body array captcha_signature' => [array_merge($base, ['captcha_signature' => ['v2.sig']])],
+            'body array captcha_response' => [array_merge($base, ['captcha_response' => ['7']])],
+            'body array guest_name' => [array_merge($base, ['guest_name' => ['Carlos Rodriguez']])],
+            'body nested object guest_email' => [array_merge($base, ['guest_email' => ['address' => 'carlos@example.com']])],
+            'body array guest_phone' => [array_merge($base, ['guest_phone' => ['+573001234567']])],
+            'body array payment_method_id' => [array_merge($base, ['payment_method_id' => ['visa']])],
+            'body array token' => [array_merge($base, ['token' => ['tok_123']])],
+            'body array installments' => [array_merge($base, ['installments' => [1]])],
+            'body boolean installments' => [array_merge($base, ['installments' => true])],
+            'body array issuer_id' => [array_merge($base, ['issuer_id' => ['25']])],
+            'body array identification_type' => [array_merge($base, ['identification_type' => ['CC']])],
+            'body array identification_number' => [array_merge($base, ['identification_number' => ['12345678']])],
+            'body array financial_institution' => [array_merge($base, ['financial_institution' => ['1007']])],
+            'body array client_ip' => [array_merge($base, ['client_ip' => ['127.0.0.1']])],
+            'body array idempotency_key' => [array_merge($base, ['idempotency_key' => ['idem_123']])],
+            'body array privacy_policy_version' => [array_merge($base, ['privacy_policy_version' => ['2026-10']])],
+            'body array privacyPolicyVersion' => [array_merge($base, ['privacyPolicyVersion' => ['2026-10']])],
+            'body array privacy_consent' => [array_merge($base, ['privacy_consent' => ['1']])],
+            'body nested object privacyConsent' => [array_merge($base, ['privacyConsent' => ['accepted' => true]])],
+            'body scalar payer' => [array_merge($base, ['payer' => 'not-an-object'])],
+            'body list payer' => [array_merge($base, ['payer' => ['carlos@example.com']])],
+            'body array payer.email' => [array_merge($base, ['payer' => ['email' => ['carlos@example.com']]])],
+            'body scalar payer.identification' => [array_merge($base, ['payer' => ['identification' => 'CC']])],
+            'body array payer.identification.type' => [array_merge($base, ['payer' => ['identification' => ['type' => ['CC']]]])],
+            'body nested object payer.identification.number' => [array_merge($base, ['payer' => ['identification' => ['number' => ['val' => '12345678']]]])],
+            'body scalar transaction_details' => [array_merge($base, ['transaction_details' => '1007'])],
+            'body array transaction_details.financial_institution' => [array_merge($base, ['transaction_details' => ['financial_institution' => ['1007']]])],
+        ];
+    }
+
+    /**
+     * @dataProvider nonScalarPaymentPayloadProvider
+     * @param array<string, mixed> $bodyData
+     * @param array<string, mixed> $getParams
+     */
+    public function testPaymentEndpointReturns400WithoutPhpErrorsOnNonScalarJsonParameters(
+        array $bodyData,
+        array $getParams = []
+    ): void {
+        $generated = CaptchaChallengeService::generate(self::TEST_CAPTCHA_SECRET);
+        [$a, $b] = array_map('intval', explode('+', $generated['challenge']));
+        $payload = array_merge([
+            'captcha_challenge' => $generated['challenge'],
+            'captcha_signature' => $generated['signature'],
+            'captcha_response' => (string) ($a + $b),
+        ], $bodyData);
+
+        $res = $this->callPaymentEndpoint($payload, 'POST', [], '', $getParams);
+
+        $this->assertSame(0, $res['exitCode'], $res['stderr']);
+        $this->assertSame(400, $res['httpCode'], $res['stdout']);
+        $this->assertSame('', trim($res['stderr']), 'Expected zero PHP warnings or fatals on stderr.');
+        $this->assertIsArray($res['json']);
+        $this->assertFalse($res['json']['success']);
+        $this->assertIsString($res['json']['error'] ?? null);
+        $this->assertStringContainsString('Invalid request parameter format', (string) $res['json']['error']);
     }
 }

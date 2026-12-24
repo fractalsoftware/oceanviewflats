@@ -46,13 +46,17 @@ final class BookingPaymentRequest implements JsonSerializable
      */
     public static function fromArray(array $data, string $lang = 'en', ?string $clientIp = null): self
     {
-        $propertyId = self::sanitize((string) ($data['property_id'] ?? ''));
-        $checkIn = self::sanitize((string) ($data['check_in'] ?? ''));
-        $checkOut = self::sanitize((string) ($data['check_out'] ?? ''));
-        $guestName = self::sanitize((string) ($data['guest_name'] ?? ''));
-        $guestEmail = self::sanitize((string) ($data['guest_email'] ?? ($data['payer']['email'] ?? '')));
-        $guestPhone = self::sanitize((string) ($data['guest_phone'] ?? ''));
-        $paymentMethodId = self::sanitize((string) ($data['payment_method_id'] ?? ''));
+        $propertyId = self::sanitize(self::scalarString($data['property_id'] ?? ''));
+        $checkIn = self::sanitize(self::scalarString($data['check_in'] ?? ''));
+        $checkOut = self::sanitize(self::scalarString($data['check_out'] ?? ''));
+        $guestName = self::sanitize(self::scalarString($data['guest_name'] ?? ''));
+        $payer = isset($data['payer']) && is_array($data['payer']) ? $data['payer'] : [];
+        $guestEmailRaw = array_key_exists('guest_email', $data) && $data['guest_email'] !== null
+            ? $data['guest_email']
+            : ($payer['email'] ?? '');
+        $guestEmail = self::sanitize(self::scalarString($guestEmailRaw));
+        $guestPhone = self::sanitize(self::scalarString($data['guest_phone'] ?? ''));
+        $paymentMethodId = self::sanitize(self::scalarString($data['payment_method_id'] ?? ''));
 
         $token = isset($data['token']) && is_string($data['token']) && trim($data['token']) !== ''
             ? self::sanitize($data['token'])
@@ -61,21 +65,22 @@ final class BookingPaymentRequest implements JsonSerializable
             $token = null;
         }
 
-        $installments = isset($data['installments']) ? (int) $data['installments'] : 1;
+        $installments = isset($data['installments']) && is_numeric($data['installments'])
+            ? (int) $data['installments']
+            : 1;
         if ($installments < 1) {
             $installments = 1;
         }
 
-        $issuerId = isset($data['issuer_id']) && (is_string($data['issuer_id']) || is_numeric($data['issuer_id']))
-            ? self::sanitize((string) $data['issuer_id'])
-            : null;
-        if ($issuerId === '') {
-            $issuerId = null;
-        }
+        $issuerId = self::optionalScalarString($data['issuer_id'] ?? null);
+
+        $payerIdentification = isset($payer['identification']) && is_array($payer['identification'])
+            ? $payer['identification']
+            : [];
 
         $idType = null;
-        if (isset($data['payer']['identification']['type']) && is_string($data['payer']['identification']['type'])) {
-            $idType = self::sanitize($data['payer']['identification']['type']);
+        if (isset($payerIdentification['type']) && is_string($payerIdentification['type'])) {
+            $idType = self::sanitize($payerIdentification['type']);
         } elseif (isset($data['identification_type']) && is_string($data['identification_type'])) {
             $idType = self::sanitize($data['identification_type']);
         }
@@ -83,19 +88,15 @@ final class BookingPaymentRequest implements JsonSerializable
             $idType = null;
         }
 
-        $idNumber = null;
-        if (isset($data['payer']['identification']['number']) && (is_string($data['payer']['identification']['number']) || is_numeric($data['payer']['identification']['number']))) {
-            $idNumber = self::sanitize((string) $data['payer']['identification']['number']);
-        } elseif (isset($data['identification_number']) && (is_string($data['identification_number']) || is_numeric($data['identification_number']))) {
-            $idNumber = self::sanitize((string) $data['identification_number']);
-        }
-        if ($idNumber === '') {
-            $idNumber = null;
-        }
+        $idNumber = self::optionalScalarString($payerIdentification['number'] ?? null)
+            ?? self::optionalScalarString($data['identification_number'] ?? null);
 
+        $transactionDetails = isset($data['transaction_details']) && is_array($data['transaction_details'])
+            ? $data['transaction_details']
+            : [];
         $financialInstitution = null;
-        if (isset($data['transaction_details']['financial_institution']) && is_string($data['transaction_details']['financial_institution'])) {
-            $financialInstitution = self::sanitize($data['transaction_details']['financial_institution']);
+        if (isset($transactionDetails['financial_institution']) && is_string($transactionDetails['financial_institution'])) {
+            $financialInstitution = self::sanitize($transactionDetails['financial_institution']);
         } elseif (isset($data['financial_institution']) && is_string($data['financial_institution'])) {
             $financialInstitution = self::sanitize($data['financial_institution']);
         }
@@ -162,6 +163,22 @@ final class BookingPaymentRequest implements JsonSerializable
             privacyPolicyVersion: $privacyPolicyVersion,
             reservationUid: $reservationUid
         );
+    }
+
+    private static function scalarString(mixed $value): string
+    {
+        if (is_string($value) || is_int($value) || is_float($value)) {
+            return (string) $value;
+        }
+
+        return '';
+    }
+
+    private static function optionalScalarString(mixed $value): ?string
+    {
+        $sanitized = self::sanitize(self::scalarString($value));
+
+        return $sanitized !== '' ? $sanitized : null;
     }
 
     private static function sanitize(string $value): string

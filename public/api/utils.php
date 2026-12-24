@@ -29,6 +29,94 @@ function get_db_connection(array $dbConfig): PDO {
 }
 
 /**
+ * Extracts a scalar string parameter from an associative input array (`$_GET`, `$_POST`, or decoded JSON).
+ *
+ * Accepts a single parameter key or an ordered list of alias keys (e.g., `['property_id', 'property']`).
+ * Returns `null` if ANY provided key is present with a non-scalar or boolean value (such as an array
+ * or object) so callers can fail closed with HTTP 400 Bad Request instead of triggering PHP TypeError
+ * fatals or `Array to string conversion` warnings.
+ *
+ * Missing keys and explicit `null` values fall through to the next alias or `$default`.
+ *
+ * @param array<string|int, mixed> $source Input source array (`$_GET`, `$_POST`, decoded JSON).
+ * @param string|list<string> $keys Parameter key or ordered alias keys.
+ * @param string $default Fallback value when no key is present (or all present keys are `null`).
+ * @return string|null String value when valid or defaulted, or `null` when a non-scalar value was supplied.
+ */
+function ovf_get_scalar_param(array $source, string|array $keys, string $default = ''): ?string {
+    $keyList = is_array($keys) ? $keys : [$keys];
+    $resolved = null;
+
+    foreach ($keyList as $key) {
+        if (!array_key_exists($key, $source)) {
+            continue;
+        }
+
+        $value = $source[$key];
+        if ($value === null) {
+            continue;
+        }
+
+        if (is_string($value) || is_int($value) || is_float($value)) {
+            if ($resolved === null) {
+                $resolved = (string) $value;
+            }
+            continue;
+        }
+
+        return null;
+    }
+
+    return $resolved ?? $default;
+}
+
+/**
+ * Extracts a scalar string parameter or terminates with an HTTP 400 JSON error when non-scalar.
+ *
+ * @param array<string|int, mixed> $source Input source array (`$_GET`, `$_POST`, decoded JSON).
+ * @param string|list<string> $keys Parameter key or ordered alias keys.
+ * @param string $default Fallback value when no key is present (or all present keys are `null`).
+ * @param string $errorMessage Error message returned in the HTTP 400 JSON payload.
+ * @param array<string, mixed> $extra Optional extra JSON keys merged into the HTTP 400 response.
+ * @return string Validated scalar string value.
+ */
+function ovf_require_scalar_param(
+    array $source,
+    string|array $keys,
+    string $default = '',
+    string $errorMessage = 'Invalid parameter format: expected scalar value.',
+    array $extra = []
+): string {
+    $value = ovf_get_scalar_param($source, $keys, $default);
+    if ($value === null) {
+        http_response_code(400);
+        send_json_response(false, $errorMessage, $extra);
+    }
+
+    return $value;
+}
+
+/**
+ * Unconditionally validates both query (`$_GET['lang']`) and body (`$bodySource['lang']`) locale inputs
+ * as scalars and returns the validated locale code.
+ *
+ * @param array<string|int, mixed> $bodySource Optional request body array (`$_POST` or decoded JSON).
+ * @param string $errorMessage Error message returned in the HTTP 400 JSON payload.
+ * @param array<string, mixed> $extra Optional extra JSON keys merged into the HTTP 400 response.
+ * @return string Validated locale code (`en`, `es`, `fr`, `it`, `de`, `ja`).
+ */
+function ovf_require_request_lang(
+    array $bodySource = [],
+    string $errorMessage = 'Invalid request parameter.',
+    array $extra = []
+): string {
+    $queryLang = ovf_require_scalar_param($_GET, 'lang', '', $errorMessage, $extra);
+    $bodyLang = ovf_require_scalar_param($bodySource, 'lang', '', $errorMessage, $extra);
+
+    return get_validated_lang($bodyLang !== '' ? $bodyLang : $queryLang);
+}
+
+/**
  * Cleans and sanitizes string inputs to prevent Cross-Site Scripting (XSS).
  * 
  * @param string $data Raw input string.
@@ -488,10 +576,10 @@ function enforce_referer_check(?array $allowedHosts = null): void {
  */
 function get_validated_lang(?string $explicitLang = null): string {
     $lang = ($explicitLang !== null && $explicitLang !== '') ? $explicitLang : ($_POST['lang'] ?? $_GET['lang'] ?? 'en');
-    if (is_array($lang)) {
+    if (!is_string($lang) && !is_int($lang) && !is_float($lang)) {
         return 'en';
     }
-    $langStr = htmlspecialchars(trim(stripslashes((string)$lang)), ENT_QUOTES, 'UTF-8');
+    $langStr = htmlspecialchars(trim(stripslashes((string) $lang)), ENT_QUOTES, 'UTF-8');
     if (!in_array($langStr, ['en', 'es', 'fr', 'it', 'de', 'ja'], true)) {
         return 'en';
     }

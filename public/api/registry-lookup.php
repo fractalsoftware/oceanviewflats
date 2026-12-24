@@ -34,12 +34,29 @@ enforce_rate_limit(
     'Too many requests. Please wait a few moments and try again.'
 );
 
+// Extract and validate scalar GET parameters before loading config or opening a DB connection
+$invalidParamMsg = 'Invalid query parameter format: expected scalar string values.';
+$invalidParamExtra = ['status' => 'invalid_request'];
+$rawCode = ovf_require_scalar_param(
+    $_GET,
+    ['code', 'reservation_code', 'token'],
+    '',
+    $invalidParamMsg,
+    $invalidParamExtra
+);
+$rawLang = ovf_require_scalar_param(
+    $_GET,
+    'lang',
+    '',
+    $invalidParamMsg,
+    $invalidParamExtra
+);
+
 // Load configuration
 $config = require __DIR__ . '/config.php';
 
-// Extract input from GET parameters
-$code = clean_input((string) ($_GET['code'] ?? $_GET['reservation_code'] ?? $_GET['token'] ?? ''));
-$lang = get_validated_lang((string) ($_GET['lang'] ?? ''));
+$code = clean_input($rawCode);
+$lang = get_validated_lang($rawLang !== '' ? $rawLang : 'en');
 
 $all_translations = require __DIR__ . '/translations.php';
 $guideTrans = $all_translations[$lang]['guide'] ?? $all_translations['en']['guide'];

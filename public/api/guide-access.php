@@ -33,25 +33,45 @@ enforce_rate_limit(
     'Too many requests. Please wait a few moments and try again.'
 );
 
-// Load configuration
-$config = require __DIR__ . '/config.php';
-
-// Extract input from POST JSON body or GET parameters
-$code = '';
-$lang = 'en';
+// Extract and validate scalar parameters from POST (JSON or form) or GET before loading config/DB
+$invalidParamMsg = 'Invalid parameter format: expected scalar string values.';
+$invalidParamExtra = [
+    'verified' => false,
+    'status' => 'invalid_request',
+];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $rawInput = file_get_contents('php://input');
-    $postData = $rawInput !== false ? json_decode($rawInput, true) : null;
+    if (($rawInput === false || $rawInput === '') && empty($_POST) && PHP_SAPI === 'cli' && defined('STDIN')) {
+        $rawInput = @stream_get_contents(STDIN);
+    }
+    $postData = ($rawInput !== false && trim($rawInput) !== '') ? json_decode($rawInput, true) : null;
     if (!is_array($postData)) {
         $postData = $_POST;
     }
-    $code = clean_input((string) ($postData['code'] ?? $postData['reservation_code'] ?? $postData['token'] ?? ''));
-    $lang = get_validated_lang((string) ($postData['lang'] ?? ''));
+    $rawCode = ovf_require_scalar_param(
+        $postData,
+        ['code', 'reservation_code', 'token'],
+        '',
+        $invalidParamMsg,
+        $invalidParamExtra
+    );
+    $lang = ovf_require_request_lang($postData, $invalidParamMsg, $invalidParamExtra);
 } else {
-    $code = clean_input((string) ($_GET['code'] ?? $_GET['reservation_code'] ?? $_GET['token'] ?? ''));
-    $lang = get_validated_lang((string) ($_GET['lang'] ?? ''));
+    $rawCode = ovf_require_scalar_param(
+        $_GET,
+        ['code', 'reservation_code', 'token'],
+        '',
+        $invalidParamMsg,
+        $invalidParamExtra
+    );
+    $lang = ovf_require_request_lang([], $invalidParamMsg, $invalidParamExtra);
 }
+
+// Load configuration
+$config = require __DIR__ . '/config.php';
+
+$code = clean_input($rawCode);
 
 $all_translations = require __DIR__ . '/translations.php';
 $t = $all_translations[$lang]['guide'] ?? $all_translations['en']['guide'];
