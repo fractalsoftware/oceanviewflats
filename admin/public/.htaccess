@@ -55,6 +55,14 @@ LimitRequestBody 65536
     RewriteCond %{CONTENT_TYPE} ^multipart/form-data [NC]
     RewriteRule ^ - [F,L]
 
+    # Block VCS, hidden config directories, and .env* files at any path depth (explicitly exempting /.well-known/ for cPanel AutoSSL)
+    RewriteCond %{REQUEST_URI} !^/\.well-known(?:/|$) [NC]
+    RewriteRule (?:^|/)\.(?:git|svn|hg|bzr|aws|env[^/]*)(?:/|$) - [NC,F,L]
+
+    # Block non-existent CMS and exploit scanner probes before front-controller PHP startup
+    RewriteCond %{REQUEST_URI} !^/\.well-known(?:/|$) [NC]
+    RewriteRule (?:^|/)(?:wp-login\.php|wp-admin|wp-content|wp-includes|xmlrpc\.php|phpmyadmin)(?:/|$) - [NC,F,L]
+
     # Route all non-file and non-directory requests to the front-controller
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d

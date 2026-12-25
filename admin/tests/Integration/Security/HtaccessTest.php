@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OceanViewFlats\Admin\Tests\Integration\Security;
 
+use OceanViewFlats\Tests\Support\HtaccessEarlyDenyAssertions;
 use OceanViewFlats\Tests\Support\HtaccessSecurityHeaderAssertions;
 use PHPUnit\Framework\TestCase;
 
@@ -265,6 +266,91 @@ final class HtaccessTest extends TestCase
             $this->htaccessContent,
             HtaccessSecurityHeaderAssertions::expectedAdminHeaders(),
             HtaccessSecurityHeaderAssertions::ADMIN_PHP_EMITTED_SECURITY_HEADERS
+        );
+    }
+
+    public function testAdminHtaccessEnforcesEarlyDenyRulesBeforeFrontControllerAndPreservesWellKnown(): void
+    {
+        $rewriteBlock = HtaccessEarlyDenyAssertions::extractRewriteBlock(
+            'admin/public/.htaccess',
+            $this->htaccessContent
+        );
+
+        $frontControllerCondPos = strpos($rewriteBlock, 'RewriteCond %{REQUEST_FILENAME} !-f');
+        $frontControllerRulePos = strpos($rewriteBlock, 'RewriteRule ^(.*)$ index.php [QSA,L]');
+
+        $this->assertNotFalse(
+            $frontControllerCondPos,
+            'admin/public/.htaccess must preserve front-controller !-f RewriteCond.'
+        );
+        $this->assertNotFalse(
+            $frontControllerRulePos,
+            'admin/public/.htaccess must preserve front-controller index.php RewriteRule.'
+        );
+        $this->assertLessThan($frontControllerRulePos, $frontControllerCondPos);
+
+        HtaccessEarlyDenyAssertions::assertEarlyDenyContract(
+            'admin/public/.htaccess',
+            $this->htaccessContent,
+            '/',
+            [
+                '/',
+                '/login',
+                '/logout',
+                '/dashboard',
+                '/reservations',
+                '/reservations/ovf_12345',
+                '/calendar',
+                '/rates',
+                '/expenses',
+                '/reports/financial',
+                '/audit-logs',
+                '/assets/admin.css',
+                '/assets/admin.js',
+                '/assets/htmx.min.js',
+                '/manifest.webmanifest',
+                '/.well-known/acme-challenge/sample',
+                '/.well-known/pki-validation/sample.txt',
+            ],
+            $frontControllerCondPos,
+            'Admin Console front-controller rewrite rule'
+        );
+    }
+
+    public function testEarlyDenyRulesAreEnforcedAcrossAllThreeApacheConfigurations(): void
+    {
+        $rootDir = dirname(__DIR__, 4);
+        $publicHtaccess = (string) file_get_contents($rootDir . '/public/.htaccess');
+        $apiHtaccess = (string) file_get_contents($rootDir . '/public/api/.htaccess');
+
+        $publicRewriteBlock = HtaccessEarlyDenyAssertions::extractRewriteBlock('public/.htaccess', $publicHtaccess);
+        $firstRedirectPos = strpos($publicRewriteBlock, 'RewriteCond %{THE_REQUEST}');
+        $this->assertNotFalse($firstRedirectPos);
+
+        HtaccessEarlyDenyAssertions::assertEarlyDenyContract(
+            'public/.htaccess',
+            $publicHtaccess,
+            '/',
+            [
+                '/',
+                '/Oceanview1707/',
+                '/registry/',
+                '/api/quote.php',
+                '/.well-known/acme-challenge/sample',
+            ],
+            $firstRedirectPos,
+            'canonical 301 redirects (ADR 0016)'
+        );
+
+        HtaccessEarlyDenyAssertions::assertEarlyDenyContract(
+            'public/api/.htaccess',
+            $apiHtaccess,
+            '/api/',
+            [
+                '/api/quote.php',
+                '/api/calendar.php',
+                '/api/mercadopago-webhook.php',
+            ]
         );
     }
 }
