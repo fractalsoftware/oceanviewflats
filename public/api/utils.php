@@ -118,6 +118,20 @@ function ovf_require_request_lang(
 }
 
 /**
+ * Validates that a Reservation UID lookup token adheres strictly to opaque ASCII token syntax
+ * (`^[A-Za-z0-9_-]{3,64}$`) before opening a database connection.
+ *
+ * Accepts Direct (`ovf_*`), Manual (`res-man-*`), and External (`res-abnb-*`) Reservation UIDs while
+ * rejecting SQL injection probes, path traversals, quotes, whitespace, and oversized strings.
+ *
+ * @param string $code Trimmed raw Reservation UID token.
+ * @return bool True when syntactically valid; false otherwise.
+ */
+function ovf_is_valid_reservation_uid_token(string $code): bool {
+    return preg_match('/^[A-Za-z0-9_-]{3,64}$/D', $code) === 1;
+}
+
+/**
  * Cleans and sanitizes string inputs to prevent Cross-Site Scripting (XSS).
  * 
  * @param string $data Raw input string.

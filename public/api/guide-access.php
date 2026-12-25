@@ -12,6 +12,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__, 2) . '/vendor/autoload.php';
 require_once __DIR__ . '/utils.php';
 
+use OceanViewFlats\Domain\Access\AccessVerificationResult;
 use OceanViewFlats\Domain\Access\ConfigPropertyCredentialsProvider;
 use OceanViewFlats\Domain\Access\GuideAccessService;
 use OceanViewFlats\Domain\Reservation\PdoReservationRepository;
@@ -68,15 +69,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $lang = ovf_require_request_lang([], $invalidParamMsg, $invalidParamExtra);
 }
 
-// Load configuration
-$config = require __DIR__ . '/config.php';
-
-$code = clean_input($rawCode);
+$trimmedCode = trim($rawCode);
 
 $all_translations = require __DIR__ . '/translations.php';
 $t = $all_translations[$lang]['guide'] ?? $all_translations['en']['guide'];
 
-if ($code === '') {
+if ($trimmedCode === '') {
     http_response_code(400);
     send_json_response(false, $t['err_missing_code'], [
         'verified' => false,
@@ -84,6 +82,21 @@ if ($code === '') {
         'reason' => 'missing_code'
     ]);
 }
+
+if (!ovf_is_valid_reservation_uid_token($trimmedCode)) {
+    ovf_record_abuse_strike('malformed_reservation_uid');
+    $notFoundMessage = is_string($t['err_not_found'] ?? null)
+        ? $t['err_not_found']
+        : 'No reservation found matching this code.';
+    $notFoundResult = AccessVerificationResult::notFound($notFoundMessage);
+    http_response_code(404);
+    send_json_response(false, $notFoundResult->message, $notFoundResult->toArray());
+}
+
+// Load configuration
+$config = require __DIR__ . '/config.php';
+
+$code = clean_input($trimmedCode);
 
 // Establish DB connection
 $pdo = $GLOBALS['TEST_PDO'] ?? null;
