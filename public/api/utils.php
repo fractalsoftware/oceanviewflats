@@ -487,6 +487,123 @@ function ovf_current_timestamp(): int {
 }
 
 /**
+ * Coerces a decoded JSON numeric value into an integer Unix timestamp, or returns null when invalid.
+ */
+function ovf_coerce_int_timestamp(mixed $value): ?int {
+    if (is_int($value) || is_float($value) || (is_string($value) && is_numeric($value))) {
+        return (int) $value;
+    }
+
+    return null;
+}
+
+/**
+ * Emits an HTTP 429 Too Many Requests JSON response with a Retry-After header and terminates execution.
+ *
+ * @return never
+ */
+function ovf_send_rate_limit_response(int $retryAfter, string $errorMessage): never {
+    http_response_code(429);
+    if (!headers_sent()) {
+        header('Retry-After: ' . max(1, $retryAfter));
+    }
+    send_json_response(false, $errorMessage);
+}
+
+/**
+ * Evicts lowest-priority entries from a bounded associative map until its size is at most $maxEntries,
+ * preserving $protectHash whenever possible.
+ *
+ * @template TEntry
+ * @param array<string, TEntry> $entries
+ * @param-out array<string, TEntry> $entries
+ * @param array<string, int> $priorityByHash Ascending eviction priority per key (lowest evicted first).
+ * @param int $maxEntries
+ * @param string $protectHash Key to retain unless $maxEntries is 1 and it is the only key.
+ */
+function ovf_evict_bounded_map(array &$entries, array $priorityByHash, int $maxEntries, string $protectHash): void {
+    if (count($entries) <= $maxEntries) {
+        return;
+    }
+
+    asort($priorityByHash, SORT_NUMERIC);
+
+    $evictCount = count($entries) - $maxEntries;
+    foreach (array_keys($priorityByHash) as $evictHash) {
+        if ($evictCount <= 0) {
+            break;
+        }
+        if ($evictHash === $protectHash && count($entries) > 1) {
+            continue;
+        }
+        if (array_key_exists($evictHash, $entries)) {
+            unset($entries[$evictHash]);
+            $evictCount--;
+        }
+    }
+
+    while (count($entries) > $maxEntries) {
+        $firstKey = array_key_first($entries);
+        if ($firstKey === null) {
+            break;
+        }
+        unset($entries[$firstKey]);
+    }
+}
+
+/**
+ * Atomically reads, mutates, and persists a JSON object file under an exclusive file lock (`flock(LOCK_EX)`).
+ *
+ * Rejects symlinked targets, enforces `0600` permissions, decodes existing JSON content (passing `mixed` to
+ * `$mutator`), writes the array returned by `$mutator` via `ftruncate` + `rewind` + `fwrite` + `fflush`,
+ * and always releases the lock and closes the file handle before returning.
+ *
+ * @param string $path Absolute path to the JSON storage file.
+ * @param callable(mixed): array<string, mixed> $mutator Receives decoded JSON data and returns updated state to persist.
+ * @param string $logPrefix Prefix used for error_log messages on I/O or lock failure.
+ */
+function ovf_with_locked_json_store(string $path, callable $mutator, string $logPrefix = '[API Store]'): void {
+    if (is_link($path)) {
+        error_log($logPrefix . ' Refusing to use symlinked storage file: ' . $path);
+        return;
+    }
+
+    $fp = @fopen($path, 'c+b');
+    if ($fp === false) {
+        error_log($logPrefix . ' Unable to open storage file: ' . $path);
+        return;
+    }
+
+    @chmod($path, 0600);
+
+    try {
+        if (!flock($fp, LOCK_EX)) {
+            error_log($logPrefix . ' Unable to acquire exclusive lock on storage file: ' . $path);
+            return;
+        }
+
+        try {
+            rewind($fp);
+            $raw = stream_get_contents($fp);
+            $decoded = ($raw !== false && trim($raw) !== '') ? json_decode($raw, true) : [];
+
+            $updated = $mutator($decoded);
+
+            $encoded = json_encode($updated);
+            if ($encoded !== false && ftruncate($fp, 0)) {
+                rewind($fp);
+                fwrite($fp, $encoded);
+                fflush($fp);
+            }
+        } finally {
+            flock($fp, LOCK_UN);
+        }
+    } finally {
+        fclose($fp);
+    }
+}
+
+/**
  * Enforces the ephemeral cross-endpoint abuse cooldown for the calling IP hash.
  *
  * Reads the shared `/tmp` strike/cooldown store under a shared lock (`flock(LOCK_SH)`),
@@ -531,10 +648,7 @@ function ovf_enforce_abuse_cooldown(
             $decoded = ($raw !== false && trim($raw) !== '') ? json_decode($raw, true) : [];
 
             if (is_array($decoded) && isset($decoded[$ipHash]) && is_array($decoded[$ipHash])) {
-                $rawCooldownUntil = $decoded[$ipHash]['cooldown_until'] ?? 0;
-                $cooldownUntil = (is_int($rawCooldownUntil) || is_float($rawCooldownUntil) || (is_string($rawCooldownUntil) && is_numeric($rawCooldownUntil)))
-                    ? (int) $rawCooldownUntil
-                    : 0;
+                $cooldownUntil = ovf_coerce_int_timestamp($decoded[$ipHash]['cooldown_until'] ?? null) ?? 0;
                 if ($cooldownUntil > $now) {
                     $retryAfter = max(1, $cooldownUntil - $now);
                 }
@@ -547,11 +661,7 @@ function ovf_enforce_abuse_cooldown(
     }
 
     if ($retryAfter > 0) {
-        http_response_code(429);
-        if (!headers_sent()) {
-            header('Retry-After: ' . $retryAfter);
-        }
-        send_json_response(false, $errorMessage);
+        ovf_send_rate_limit_response($retryAfter, $errorMessage);
     }
 }
 
@@ -569,6 +679,7 @@ function ovf_enforce_abuse_cooldown(
  * @param int $strikeWindowSeconds Rolling strike window in seconds.
  * @param int $cooldownSeconds Cross-endpoint cooldown duration in seconds.
  * @param int $maxEntries Maximum distinct IP hashes persisted in storage.
+ * @return int Remaining cooldown duration in seconds if cooldown is now active, or 0 otherwise.
  */
 function ovf_record_abuse_strike(
     string $reason = 'abuse',
@@ -577,22 +688,8 @@ function ovf_record_abuse_strike(
     int $strikeWindowSeconds = OVF_ABUSE_STRIKE_WINDOW_SECONDS,
     int $cooldownSeconds = OVF_ABUSE_COOLDOWN_SECONDS,
     int $maxEntries = OVF_ABUSE_MAX_ENTRIES
-): void {
+): int {
     $storagePath = rtrim(sys_get_temp_dir(), '/\\') . '/' . ltrim($filename, '/\\');
-
-    if (is_link($storagePath)) {
-        error_log('[Abuse Guard] Refusing to use symlinked abuse strikes storage file: ' . $storagePath);
-        return;
-    }
-
-    $fp = @fopen($storagePath, 'c+b');
-    if ($fp === false) {
-        error_log('[Abuse Guard] Unable to open abuse strikes storage file: ' . $storagePath);
-        return;
-    }
-
-    @chmod($storagePath, 0600);
-
     $ipHash = ovf_get_client_ip_hash();
     $now = ovf_current_timestamp();
     $effectiveThreshold = max(1, $strikeThreshold);
@@ -604,17 +701,20 @@ function ovf_record_abuse_strike(
         $safeReason = 'abuse';
     }
 
-    try {
-        if (!flock($fp, LOCK_EX)) {
-            error_log('[Abuse Guard] Unable to acquire exclusive lock on abuse strikes storage file: ' . $storagePath);
-            return;
-        }
+    $cooldownRemaining = 0;
 
-        try {
-            rewind($fp);
-            $raw = stream_get_contents($fp);
-            $decoded = ($raw !== false && trim($raw) !== '') ? json_decode($raw, true) : [];
-
+    ovf_with_locked_json_store(
+        $storagePath,
+        static function (mixed $decoded) use (
+            $ipHash,
+            $now,
+            $effectiveThreshold,
+            $effectiveWindow,
+            $effectiveCooldown,
+            $effectiveMaxEntries,
+            $safeReason,
+            &$cooldownRemaining
+        ): array {
             /** @var array<string, array{strikes: list<int>, cooldown_until: int, last_seen: int, last_reason: string}> $entries */
             $entries = [];
 
@@ -629,19 +729,14 @@ function ovf_record_abuse_strike(
                     $validStrikes = [];
                     if (isset($entry['strikes']) && is_array($entry['strikes'])) {
                         foreach ($entry['strikes'] as $ts) {
-                            if (is_int($ts) || is_float($ts) || (is_string($ts) && is_numeric($ts))) {
-                                $tsInt = (int) $ts;
-                                if (($now - $tsInt) < $effectiveWindow) {
-                                    $validStrikes[] = $tsInt;
-                                }
+                            $tsInt = ovf_coerce_int_timestamp($ts);
+                            if ($tsInt !== null && ($now - $tsInt) < $effectiveWindow) {
+                                $validStrikes[] = $tsInt;
                             }
                         }
                     }
 
-                    $rawCooldown = $entry['cooldown_until'] ?? 0;
-                    $cooldownUntil = (is_int($rawCooldown) || is_float($rawCooldown) || (is_string($rawCooldown) && is_numeric($rawCooldown)))
-                        ? (int) $rawCooldown
-                        : 0;
+                    $cooldownUntil = ovf_coerce_int_timestamp($entry['cooldown_until'] ?? null) ?? 0;
                     if ($cooldownUntil <= $now) {
                         $cooldownUntil = 0;
                     }
@@ -650,10 +745,8 @@ function ovf_record_abuse_strike(
                         continue;
                     }
 
-                    $rawLastSeen = $entry['last_seen'] ?? 0;
-                    $lastSeen = (is_int($rawLastSeen) || is_float($rawLastSeen) || (is_string($rawLastSeen) && is_numeric($rawLastSeen)))
-                        ? (int) $rawLastSeen
-                        : ($validStrikes !== [] ? max($validStrikes) : $now);
+                    $lastSeen = ovf_coerce_int_timestamp($entry['last_seen'] ?? null)
+                        ?? ($validStrikes !== [] ? max($validStrikes) : $now);
                     $entryReason = is_string($entry['last_reason'] ?? null) ? substr($entry['last_reason'], 0, 64) : 'abuse';
 
                     $entries[$hashKey] = [
@@ -677,11 +770,13 @@ function ovf_record_abuse_strike(
 
             if ($current['cooldown_until'] > $now) {
                 $current['strikes'] = [];
+                $cooldownRemaining = max(1, $current['cooldown_until'] - $now);
             } else {
                 $current['strikes'][] = $now;
                 if (count($current['strikes']) >= $effectiveThreshold) {
                     $current['cooldown_until'] = $now + $effectiveCooldown;
                     $current['strikes'] = [];
+                    $cooldownRemaining = $effectiveCooldown;
                 }
             }
 
@@ -700,38 +795,15 @@ function ovf_record_abuse_strike(
                         $priorityByHash[$hash] = $entry['last_seen'];
                     }
                 }
-                asort($priorityByHash, SORT_NUMERIC);
-
-                $evictCount = count($entries) - $effectiveMaxEntries;
-                foreach (array_keys($priorityByHash) as $evictHash) {
-                    if ($evictCount <= 0) {
-                        break;
-                    }
-                    if ($evictHash === $ipHash && count($entries) > 1) {
-                        continue;
-                    }
-                    unset($entries[$evictHash]);
-                    $evictCount--;
-                }
-
-                while (count($entries) > $effectiveMaxEntries) {
-                    $firstKey = array_key_first($entries);
-                    unset($entries[$firstKey]);
-                }
+                ovf_evict_bounded_map($entries, $priorityByHash, $effectiveMaxEntries, $ipHash);
             }
 
-            $encoded = json_encode($entries);
-            if ($encoded !== false && ftruncate($fp, 0)) {
-                rewind($fp);
-                fwrite($fp, $encoded);
-                fflush($fp);
-            }
-        } finally {
-            flock($fp, LOCK_UN);
-        }
-    } finally {
-        fclose($fp);
-    }
+            return $entries;
+        },
+        '[Abuse Guard]'
+    );
+
+    return $cooldownRemaining;
 }
 
 /**
@@ -767,33 +839,20 @@ function enforce_rate_limit(
     $now = ovf_current_timestamp();
     $effectiveMaxEntries = max(1, $maxEntries);
 
-    if (is_link($rateLimitPath)) {
-        error_log('[Rate Limit] Refusing to use symlinked rate limit storage file: ' . $rateLimitPath);
-        return;
-    }
-
-    $fp = @fopen($rateLimitPath, 'c+b');
-    if ($fp === false) {
-        error_log('[Rate Limit] Unable to open rate limit storage file: ' . $rateLimitPath);
-        return;
-    }
-
-    @chmod($rateLimitPath, 0600);
-
     $rateLimited = false;
     $retryAfter = 1;
 
-    try {
-        if (!flock($fp, LOCK_EX)) {
-            error_log('[Rate Limit] Unable to acquire exclusive lock on rate limit storage file: ' . $rateLimitPath);
-            return;
-        }
-
-        try {
-            rewind($fp);
-            $raw = stream_get_contents($fp);
-            $decoded = ($raw !== false && trim($raw) !== '') ? json_decode($raw, true) : [];
-
+    ovf_with_locked_json_store(
+        $rateLimitPath,
+        static function (mixed $decoded) use (
+            $ipHash,
+            $now,
+            $maxSubmissions,
+            $windowSeconds,
+            $effectiveMaxEntries,
+            &$rateLimited,
+            &$retryAfter
+        ): array {
             /** @var array<string, non-empty-list<int>> $limits */
             $limits = [];
 
@@ -808,11 +867,9 @@ function enforce_rate_limit(
                     /** @var list<int> $validTimestamps */
                     $validTimestamps = [];
                     foreach ($timestamps as $ts) {
-                        if (is_int($ts) || is_float($ts) || (is_string($ts) && is_numeric($ts))) {
-                            $tsInt = (int) $ts;
-                            if (($now - $tsInt) < $windowSeconds) {
-                                $validTimestamps[] = $tsInt;
-                            }
+                        $tsInt = ovf_coerce_int_timestamp($ts);
+                        if ($tsInt !== null && ($now - $tsInt) < $windowSeconds) {
+                            $validTimestamps[] = $tsInt;
                         }
                     }
 
@@ -845,47 +902,20 @@ function enforce_rate_limit(
                 foreach ($limits as $hash => $timestamps) {
                     $latestByHash[$hash] = max($timestamps);
                 }
-                asort($latestByHash, SORT_NUMERIC);
-
-                $evictCount = count($limits) - $effectiveMaxEntries;
-                foreach (array_keys($latestByHash) as $evictHash) {
-                    if ($evictCount <= 0) {
-                        break;
-                    }
-                    if ($evictHash === $ipHash && count($limits) > 1) {
-                        continue;
-                    }
-                    unset($limits[$evictHash]);
-                    $evictCount--;
-                }
-
-                while (count($limits) > $effectiveMaxEntries) {
-                    $firstKey = array_key_first($limits);
-                    unset($limits[$firstKey]);
-                }
+                ovf_evict_bounded_map($limits, $latestByHash, $effectiveMaxEntries, $ipHash);
             }
 
-            // Persist pruned & bounded state atomically under LOCK_EX
-            $encoded = json_encode($limits);
-            if ($encoded !== false && ftruncate($fp, 0)) {
-                rewind($fp);
-                fwrite($fp, $encoded);
-                fflush($fp);
-            }
-        } finally {
-            flock($fp, LOCK_UN);
-        }
-    } finally {
-        fclose($fp);
-    }
+            return $limits;
+        },
+        '[Rate Limit]'
+    );
 
     if ($rateLimited) {
-        ovf_record_abuse_strike('rate_limit_exceeded');
-        http_response_code(429);
-        if (!headers_sent()) {
-            header('Retry-After: ' . $retryAfter);
+        $cooldownRemaining = ovf_record_abuse_strike('rate_limit_exceeded');
+        if ($enforceAbuseCooldown && $cooldownRemaining > $retryAfter) {
+            $retryAfter = $cooldownRemaining;
         }
-        send_json_response(false, $errorMessage);
+        ovf_send_rate_limit_response($retryAfter, $errorMessage);
     }
 }
 

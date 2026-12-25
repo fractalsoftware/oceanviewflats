@@ -18,18 +18,8 @@ use OceanViewFlats\Domain\Reservation\ActorContext;
 use OceanViewFlats\Domain\Support\AppEnvironment;
 use OceanViewFlats\Infrastructure\Reservation\ReservationLifecycleEngineFactory;
 
-// Enforce security headers & CORS policy dynamically
+// Enforce security headers & CORS policy dynamically (rejects non-POST/OPTIONS with 405 before rate-limiting, DB access, HMAC checks, or ADR 0017 alerts)
 enforce_security_headers_and_cors(['POST', 'OPTIONS']);
-
-// Reject non-POST requests before rate-limiting, DB access, HMAC verification, or ADR 0017 alerts
-$rawRequestMethod = isset($_SERVER['REQUEST_METHOD']) && is_string($_SERVER['REQUEST_METHOD'])
-    ? $_SERVER['REQUEST_METHOD']
-    : '';
-if ($rawRequestMethod !== 'POST') {
-    ovf_record_abuse_strike('method_not_allowed');
-    http_response_code(405);
-    send_json_response(false, 'Method Not Allowed');
-}
 
 $requestMethod = 'POST';
 

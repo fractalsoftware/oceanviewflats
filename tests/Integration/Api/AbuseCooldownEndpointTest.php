@@ -22,6 +22,7 @@ final class AbuseCooldownEndpointTest extends TestCase
 
         $this->tempFiles = [
             'ovf_api_abuse_strikes.json',
+            'ovf_avail_rate_limits.json',
             'ovf_quote_rate_limits.json',
             'ovf_registry_lookup_rate_limits.json',
             'ovf_guide_access_rate_limits.json',
@@ -75,6 +76,12 @@ if (isset(\$_SERVER['HTTP_X_TEST_NOW']) && is_numeric(\$_SERVER['HTTP_X_TEST_NOW
 if (\$path === '/api/quote.php') {
     \$GLOBALS['TEST_PDO'] = \$createTestPdo();
     require {$apiDir} . '/quote.php';
+    return true;
+}
+
+if (\$path === '/api/availability.php') {
+    \$GLOBALS['TEST_PDO'] = \$createTestPdo();
+    require {$apiDir} . '/availability.php';
     return true;
 }
 
@@ -224,6 +231,15 @@ PHP;
         );
         $res10 = $server->get('/api/ical.php?property=1606', $scannerHeaders);
         $this->assertSame(429, $res10['status'], $res10['body']);
+        $this->assertArrayHasKey('retry-after', $res10['headers'], 'Missing Retry-After on 10th-strike 429 transition.');
+        $this->assertMatchesRegularExpression('/^\d+$/', $res10['headers']['retry-after']);
+        $transitionRetryAfter = (int) $res10['headers']['retry-after'];
+        $this->assertGreaterThanOrEqual(
+            1790,
+            $transitionRetryAfter,
+            'Expected 10th-strike 429 transition Retry-After to reflect the 30-minute cooldown.'
+        );
+        $this->assertLessThanOrEqual(1800, $transitionRetryAfter);
 
         // Cooldown is now active (~1800s) across ALL public APIs for the scanner IP
         $protectedEndpoints = [
@@ -367,6 +383,79 @@ PHP;
         for ($i = 0; $i < 3; $i++) {
             $res = $server->get('/api/quote.php?property_id=9999&check_in=2026-06-01&check_out=2026-06-04', $headers);
             $this->assertSame(400, $res['status'], $res['body']);
+        }
+
+        // 3x minimum-stay violation on quote.php (1-night stay -> 200 with is_valid=false, violation_reason=min_stay)
+        for ($i = 0; $i < 3; $i++) {
+            $res = $server->get('/api/quote.php?property_id=1606&check_in=2026-06-01&check_out=2026-06-02', $headers);
+            $this->assertSame(200, $res['status'], $res['body']);
+            $quoteJson = json_decode($res['body'], true);
+            $this->assertIsArray($quoteJson);
+            $this->assertFalse($quoteJson['data']['is_valid'] ?? true);
+            $this->assertSame('min_stay', $quoteJson['data']['violation_reason'] ?? null);
+        }
+
+        // 2x wrong CAPTCHA submission on book-request.php (400)
+        for ($i = 0; $i < 2; $i++) {
+            $captchaRes = $server->get('/api/book-request.php?action=captcha', $headers);
+            $this->assertSame(200, $captchaRes['status'], $captchaRes['body']);
+            $captchaJson = json_decode($captchaRes['body'], true);
+            $this->assertIsArray($captchaJson);
+
+            $wrongBookRes = $server->post(
+                '/api/book-request.php',
+                http_build_query([
+                    'property_id' => '1606',
+                    'check_in' => '2026-06-01',
+                    'check_out' => '2026-06-04',
+                    'guest_name' => 'Normal Guest',
+                    'guest_email' => 'guest@example.com',
+                    'guest_phone' => '+573001112233',
+                    'privacy_consent' => '1',
+                    'captcha_challenge' => (string) ($captchaJson['challenge'] ?? ''),
+                    'captcha_signature' => (string) ($captchaJson['signature'] ?? ''),
+                    'captcha_response' => '999',
+                ]),
+                array_merge($headers, [
+                    'Content-Type' => 'application/x-www-form-urlencoded',
+                    'Referer' => 'https://www.oceanviewflats.com/en/1606/',
+                ])
+            );
+            $this->assertSame(400, $wrongBookRes['status'], $wrongBookRes['body']);
+        }
+
+        // 2x wrong CAPTCHA submission on contact-processor.php (400)
+        for ($i = 0; $i < 2; $i++) {
+            $captchaRes = $server->get('/api/contact-processor.php?action=captcha', $headers);
+            $this->assertSame(200, $captchaRes['status'], $captchaRes['body']);
+            $captchaJson = json_decode($captchaRes['body'], true);
+            $this->assertIsArray($captchaJson);
+
+            $wrongContactRes = $server->post(
+                '/api/contact-processor.php',
+                http_build_query([
+                    'name' => 'Normal Guest',
+                    'email' => 'guest@example.com',
+                    'phone_country_code' => '+57',
+                    'phone_number' => '3001112233',
+                    'message' => 'Hello, checking availability for next month.',
+                    'privacy_consent' => '1',
+                    'captcha_challenge' => (string) ($captchaJson['challenge'] ?? ''),
+                    'captcha_signature' => (string) ($captchaJson['signature'] ?? ''),
+                    'captcha_response' => '999',
+                ]),
+                array_merge($headers, [
+                    'Content-Type' => 'application/x-www-form-urlencoded',
+                    'Referer' => 'https://www.oceanviewflats.com/en/contact/',
+                ])
+            );
+            $this->assertSame(400, $wrongContactRes['status'], $wrongContactRes['body']);
+        }
+
+        // 2x invalid scalar property on availability.php (400)
+        for ($i = 0; $i < 2; $i++) {
+            $availRes = $server->get('/api/availability.php?property=invalid', $headers);
+            $this->assertSame(400, $availRes['status'], $availRes['body']);
         }
 
         // 5x syntactically valid unknown Reservation UID on registry-lookup.php (404)
@@ -583,6 +672,144 @@ PHP;
             $this->assertArrayHasKey($newHash, $persisted);
         }
         $this->assertArrayHasKey(hash('sha256', $callerIp), $persisted);
+    }
+
+    public function testAlreadyCooledDownIpImmediatelyGets429BeforeRefererParamBodyOrCaptchaChecks(): void
+    {
+        $server = $this->server;
+        $this->assertNotNull($server);
+
+        $cooledIp = '203.0.113.140';
+        $now = time();
+        $strikesPath = sys_get_temp_dir() . '/ovf_api_abuse_strikes.json';
+        file_put_contents(
+            $strikesPath,
+            json_encode([
+                hash('sha256', $cooledIp) => [
+                    'strikes' => [],
+                    'cooldown_until' => $now + 1800,
+                    'last_seen' => $now,
+                    'last_reason' => 'rate_limit_exceeded',
+                ],
+            ])
+        );
+
+        // Include Mozilla UA + no Referer to prove cooldown executes BEFORE enforce_referer_check(),
+        // body decoding, scalar validation, and CAPTCHA checks.
+        $headers = [
+            'X-Test-Ip' => $cooledIp,
+            'User-Agent' => 'Mozilla/5.0 (Scanner)',
+        ];
+
+        $postEndpoints = [
+            '/api/book-request.php' => http_build_query([
+                'property_id' => '1606',
+                'captcha_response' => 'invalid',
+            ]),
+            '/api/contact-processor.php' => http_build_query([
+                'name' => 'Bot',
+                'captcha_response' => 'invalid',
+            ]),
+            '/api/payment.php' => '{"lang":["en"],"property_id":"1606"}',
+            '/api/registry-processor.php' => '{"lang":["en"],"reservation_code":"bad"}',
+        ];
+
+        foreach ($postEndpoints as $endpoint => $body) {
+            $res = $server->post($endpoint, $body, $headers);
+            $this->assertSame(429, $res['status'], "Expected immediate HTTP 429 on POST {$endpoint}, got: {$res['body']}");
+            $this->assertArrayHasKey('retry-after', $res['headers'], "Missing Retry-After on POST {$endpoint}");
+            $retryAfter = (int) $res['headers']['retry-after'];
+            $this->assertGreaterThanOrEqual(1790, $retryAfter, "Expected ~30m Retry-After on POST {$endpoint}");
+            $this->assertLessThanOrEqual(1800, $retryAfter);
+
+            $json = json_decode($res['body'], true);
+            $this->assertIsArray($json);
+            $this->assertFalse($json['success']);
+        }
+
+        $getEndpoints = [
+            '/api/availability.php?property=invalid',
+            '/api/availability.php?property[]=1606',
+        ];
+
+        foreach ($getEndpoints as $endpoint) {
+            $res = $server->get($endpoint, $headers);
+            $this->assertSame(429, $res['status'], "Expected immediate HTTP 429 on GET {$endpoint}, got: {$res['body']}");
+            $this->assertArrayHasKey('retry-after', $res['headers'], "Missing Retry-After on GET {$endpoint}");
+            $retryAfter = (int) $res['headers']['retry-after'];
+            $this->assertGreaterThanOrEqual(1790, $retryAfter, "Expected ~30m Retry-After on GET {$endpoint}");
+            $this->assertLessThanOrEqual(1800, $retryAfter);
+
+            $json = json_decode($res['body'], true);
+            $this->assertIsArray($json);
+            $this->assertFalse($json['success']);
+        }
+    }
+
+    public function testWebhookRateLimit10thStrikePreservesPerEndpointRetryAfterWhenCooldownExempt(): void
+    {
+        $server = $this->server;
+        $this->assertNotNull($server);
+
+        $ip = '203.0.113.155';
+        $ipHash = hash('sha256', $ip);
+        $now = 1_800_005_000;
+        $headers = [
+            'X-Test-Ip' => $ip,
+            'X-Test-Now' => (string) $now,
+        ];
+
+        // Seed 9 active abuse strikes and an already-full webhook rate-limit window (150 requests 10s ago)
+        file_put_contents(
+            sys_get_temp_dir() . '/ovf_api_abuse_strikes.json',
+            json_encode([
+                $ipHash => [
+                    'strikes' => array_fill(0, 9, $now - 30),
+                    'cooldown_until' => 0,
+                    'last_seen' => $now - 30,
+                    'last_reason' => 'webhook_hmac_invalid',
+                ],
+            ])
+        );
+        file_put_contents(
+            sys_get_temp_dir() . '/ovf_webhook_rate_limits.json',
+            json_encode([$ipHash => array_fill(0, 150, $now - 10)])
+        );
+
+        // 10th strike on webhook rate limit: activates cooldown in store, but keeps webhook Retry-After (590s, NOT 1800s)
+        $res = $server->post('/api/mercadopago-webhook.php', '{}', $headers);
+        $this->assertSame(429, $res['status'], $res['body']);
+        $this->assertSame('590', $res['headers']['retry-after'] ?? null);
+
+        // Meanwhile, a non-exempt endpoint sees the activated 1800s cooldown
+        $quoteRes = $server->get(
+            '/api/quote.php?property_id=1606&check_in=2026-06-01&check_out=2026-06-04',
+            $headers
+        );
+        $this->assertSame(429, $quoteRes['status'], $quoteRes['body']);
+        $this->assertSame('1800', $quoteRes['headers']['retry-after'] ?? null);
+    }
+
+    public function testAvailabilityNonScalarPropertyRecordsAbuseStrikeAndReturns400(): void
+    {
+        $server = $this->server;
+        $this->assertNotNull($server);
+
+        $ip = '203.0.113.166';
+        $res = $server->get('/api/availability.php?property[]=1606', ['X-Test-Ip' => $ip]);
+        $this->assertSame(400, $res['status'], $res['body']);
+
+        $json = json_decode($res['body'], true);
+        $this->assertIsArray($json);
+        $this->assertFalse($json['success'] ?? true);
+        $this->assertStringContainsString('Invalid property ID', (string) ($json['error'] ?? ''));
+
+        $strikesPath = sys_get_temp_dir() . '/ovf_api_abuse_strikes.json';
+        $this->assertFileExists($strikesPath);
+        $decoded = json_decode((string) file_get_contents($strikesPath), true);
+        $this->assertIsArray($decoded);
+        $this->assertArrayHasKey(hash('sha256', $ip), $decoded);
+        $this->assertCount(1, $decoded[hash('sha256', $ip)]['strikes'] ?? []);
     }
 
     private function cleanupTempFiles(): void

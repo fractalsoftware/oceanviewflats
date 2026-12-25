@@ -58,7 +58,17 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '429':
-          description: 'Rate limit exceeded'
+          description: 'Rate limit exceeded or cross-endpoint abuse cooldown active'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before retrying (reflects active 30-minute abuse cooldown when applicable)'
+              schema:
+                type: integer
+                example: 600
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '502':
           description: 'Failed to retrieve calendar feed from upstream provider'
           content:
@@ -89,6 +99,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CaptchaChallenge'
+        '429':
+          description: 'Cross-endpoint abuse cooldown active'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before retrying (reflects remaining 30-minute abuse cooldown)'
+              schema:
+                type: integer
+                example: 1800
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     post:
       tags:
         - Booking
@@ -188,7 +210,17 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '429':
-          description: 'Rate limit exceeded'
+          description: 'Rate limit exceeded or cross-endpoint abuse cooldown active'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before retrying (reflects active 30-minute abuse cooldown when applicable)'
+              schema:
+                type: integer
+                example: 600
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /contact-processor.php:
     get:
       tags:
@@ -213,6 +245,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CaptchaChallenge'
+        '429':
+          description: 'Cross-endpoint abuse cooldown active'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before retrying (reflects remaining 30-minute abuse cooldown)'
+              schema:
+                type: integer
+                example: 1800
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     post:
       tags:
         - Contact
@@ -284,7 +328,17 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '429':
-          description: 'Rate limit exceeded'
+          description: 'Rate limit exceeded or cross-endpoint abuse cooldown active'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before retrying (reflects active 30-minute abuse cooldown when applicable)'
+              schema:
+                type: integer
+                example: 600
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /payment.php:
     post:
       tags:
@@ -410,7 +464,17 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '429':
-          description: 'Rate limit exceeded'
+          description: 'Rate limit exceeded or cross-endpoint abuse cooldown active'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before retrying (reflects active 30-minute abuse cooldown when applicable)'
+              schema:
+                type: integer
+                example: 600
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: 'Database or payment gateway communication error'
           content:
@@ -510,7 +574,17 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '429':
-          description: 'Rate limit exceeded'
+          description: 'Per-endpoint webhook rate limit exceeded (exempt from cross-endpoint abuse cooldown)'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before retrying the per-endpoint rate limit window'
+              schema:
+                type: integer
+                example: 600
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: 'Database or configuration error'
           content:
@@ -611,7 +685,17 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '429':
-          description: 'Rate limit exceeded'
+          description: 'Rate limit exceeded or cross-endpoint abuse cooldown active'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before retrying (reflects active 30-minute abuse cooldown when applicable)'
+              schema:
+                type: integer
+                example: 600
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /ical.php:
     get:
       tags:
@@ -642,7 +726,17 @@ paths:
         '400':
           description: 'Invalid or missing property parameter'
         '429':
-          description: 'Rate limit exceeded'
+          description: 'Rate limit exceeded or cross-endpoint abuse cooldown active'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before retrying (reflects active 30-minute abuse cooldown when applicable)'
+              schema:
+                type: integer
+                example: 600
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: 'Database or server configuration error'
   /quote.php:
@@ -718,7 +812,17 @@ paths:
         '405':
           description: 'Method Not Allowed'
         '429':
-          description: 'Rate limit exceeded'
+          description: 'Rate limit exceeded or cross-endpoint abuse cooldown active'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before retrying (reflects active 30-minute abuse cooldown when applicable)'
+              schema:
+                type: integer
+                example: 600
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: 'Server configuration or calculation error'
 components:

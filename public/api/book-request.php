@@ -37,12 +37,14 @@ define('RECIPIENT_EMAIL', $_ENV['RECIPIENT_EMAIL'] ?? $_SERVER['RECIPIENT_EMAIL'
 // Enforce security headers & CORS policy dynamically
 enforce_security_headers_and_cors(['GET', 'POST', 'OPTIONS']);
 
+// Enforce cross-endpoint abuse cooldown immediately after method validation
+ovf_enforce_abuse_cooldown();
+
 $invalidParamMsg = 'Invalid request parameter format: expected scalar values.';
 $action = ovf_require_scalar_param($_GET, 'action', '', $invalidParamMsg);
 
 // 1. Math Captcha Action (GET)
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && $action === 'captcha') {
-    ovf_enforce_abuse_cooldown();
     ovf_require_request_lang([], $invalidParamMsg);
     $captchaSecret = require_captcha_secret();
     $captcha = generate_captcha_challenge($captchaSecret);

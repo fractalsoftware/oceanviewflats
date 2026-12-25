@@ -19,14 +19,6 @@ use OceanViewFlats\Domain\Quote\QuoteEngine;
 // Enforce security headers & CORS policy dynamically
 enforce_security_headers_and_cors(['GET', 'OPTIONS']);
 
-if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
-    ovf_record_abuse_strike('method_not_allowed');
-    http_response_code(405);
-    header('Content-Type: application/json; charset=UTF-8');
-    echo json_encode(['success' => false, 'error' => 'Method Not Allowed']);
-    exit;
-}
-
 // Enforce rate limiting to avoid denial-of-service or scraping abuse
 enforce_rate_limit('ovf_quote_rate_limits.json', 60, 600, 'Too many requests. Please wait a few minutes and try again.');
 
