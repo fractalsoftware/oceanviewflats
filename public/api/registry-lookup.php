@@ -52,23 +52,33 @@ $rawLang = ovf_require_scalar_param(
     $invalidParamExtra
 );
 
-// Load configuration
-$config = require __DIR__ . '/config.php';
-
-$code = clean_input($rawCode);
+$trimmedCode = trim($rawCode);
 $lang = get_validated_lang($rawLang !== '' ? $rawLang : 'en');
 
 $all_translations = require __DIR__ . '/translations.php';
 $guideTrans = $all_translations[$lang]['guide'] ?? $all_translations['en']['guide'];
 $regTrans = $all_translations[$lang]['registry'] ?? $all_translations['en']['registry'];
 
-if ($code === '') {
+if ($trimmedCode === '') {
     http_response_code(400);
     send_json_response(false, $guideTrans['err_missing_code'] ?? 'Reservation code is required.', [
         'status' => 'not_found',
         'reason' => 'missing_code'
     ]);
 }
+
+if (!ovf_is_valid_reservation_uid_token($trimmedCode)) {
+    ovf_record_abuse_strike('malformed_reservation_uid');
+    http_response_code(404);
+    send_json_response(false, $guideTrans['err_not_found'] ?? 'No reservation found matching this code.', [
+        'status' => 'not_found'
+    ]);
+}
+
+// Load configuration
+$config = require __DIR__ . '/config.php';
+
+$code = clean_input($trimmedCode);
 
 // Establish DB connection
 $pdo = $GLOBALS['TEST_PDO'] ?? null;
