@@ -39,6 +39,7 @@ $action = ovf_require_scalar_param($_GET, 'action', '', $invalidParamMsg);
 
 // 2. Check if the request is for generating a new captcha challenge
 if ($action === 'captcha') {
+    ovf_enforce_abuse_cooldown();
     ovf_require_request_lang([], $invalidParamMsg);
     $captchaSecret = require_captcha_secret();
     $captcha = generate_captcha_challenge($captchaSecret);
@@ -50,6 +51,7 @@ if ($action === 'captcha') {
 
 // 3. Reject non-POST requests
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    ovf_record_abuse_strike('method_not_allowed');
     http_response_code(405);
     send_json_response(false, 'Method Not Allowed');
 }

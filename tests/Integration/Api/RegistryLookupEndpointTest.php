@@ -80,10 +80,23 @@ PHP, [
         parent::setUp();
         $this->today = RelativeStayDates::today();
         [$this->manualCheckIn, $this->manualCheckOut] = RelativeStayDates::future(24, 4, $this->today);
-        $rateLimitFile = sys_get_temp_dir() . '/ovf_registry_lookup_rate_limits.json';
-        if (file_exists($rateLimitFile)) {
-            @unlink($rateLimitFile);
+        foreach (['ovf_registry_lookup_rate_limits.json', 'ovf_api_abuse_strikes.json'] as $file) {
+            $path = sys_get_temp_dir() . '/' . $file;
+            if (file_exists($path)) {
+                @unlink($path);
+            }
         }
+    }
+
+    protected function tearDown(): void
+    {
+        foreach (['ovf_registry_lookup_rate_limits.json', 'ovf_api_abuse_strikes.json'] as $file) {
+            $path = sys_get_temp_dir() . '/' . $file;
+            if (file_exists($path)) {
+                @unlink($path);
+            }
+        }
+        parent::tearDown();
     }
 
     public function testRegistryLookupReturns400WhenCodeIsMissing(): void

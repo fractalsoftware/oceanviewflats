@@ -18,6 +18,7 @@ final class SecurityHeadersTest extends TestCase
 
     protected function setUp(): void
     {
+        @unlink(sys_get_temp_dir() . '/ovf_api_abuse_strikes.json');
         $rootDir = dirname(__DIR__, 3);
         $apiDir = var_export($rootDir . '/public/api', true);
 
@@ -60,7 +61,7 @@ PHP;
         $this->server?->stop();
         $this->server = null;
 
-        foreach (['ovf_ical_rate_limits.json', 'ovf_guide_access_rate_limits.json'] as $rateLimitFile) {
+        foreach (['ovf_ical_rate_limits.json', 'ovf_guide_access_rate_limits.json', 'ovf_api_abuse_strikes.json'] as $rateLimitFile) {
             $path = sys_get_temp_dir() . '/' . $rateLimitFile;
             if (file_exists($path)) {
                 @unlink($path);
