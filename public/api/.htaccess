@@ -65,11 +65,22 @@ Options -Indexes
 # Cap HTTP request body size at 64 KB at the Apache layer before PHP initializes
 LimitRequestBody 65536
 
-# Reject multipart/form-data requests outright (API exclusively accepts JSON and URL-encoded bodies)
+# Reject multipart/form-data requests and scanner/VCS/CMS probes before PHP startup
+# (subdirectory RewriteEngine On overrides parent public/.htaccess rewrite rules)
 <IfModule mod_rewrite.c>
     RewriteEngine On
+
+    # Reject multipart/form-data requests outright (API exclusively accepts JSON and URL-encoded bodies)
     RewriteCond %{CONTENT_TYPE} ^multipart/form-data [NC]
     RewriteRule ^ - [F,L]
+
+    # Block VCS, hidden config directories, and .env* files at any path depth (explicitly exempting /.well-known/ for cPanel AutoSSL)
+    RewriteCond %{REQUEST_URI} !^/\.well-known(?:/|$) [NC]
+    RewriteRule (?:^|/)\.(?:git|svn|hg|bzr|aws|env[^/]*)(?:/|$) - [NC,F,L]
+
+    # Block non-existent CMS and exploit scanner probes before PHP startup
+    RewriteCond %{REQUEST_URI} !^/\.well-known(?:/|$) [NC]
+    RewriteRule (?:^|/)(?:wp-login\.php|wp-admin|wp-content|wp-includes|xmlrpc\.php|phpmyadmin)(?:/|$) - [NC,F,L]
 </IfModule>
 
 # Guarded PHP engine directives for mod_php / LiteSpeed SAPIs
