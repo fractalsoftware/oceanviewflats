@@ -18,16 +18,15 @@ use OceanViewFlats\Domain\Support\PathResolver;
 // Enforce security headers & CORS policy dynamically
 enforce_security_headers_and_cors(['GET', 'OPTIONS']);
 
+// Enforce rate-limit and cross-endpoint abuse cooldown immediately after method validation
+enforce_rate_limit('ovf_avail_rate_limits.json', 60, 600, 'Too many requests. Please wait a few minutes and try again.');
+
 // Validate property parameter
-$propertyId = isset($_GET['property']) ? $_GET['property'] : '1606';
+$propertyId = ovf_require_scalar_param($_GET, 'property', '1606', 'Invalid property ID. Must be 1606 or 1707.');
 if ($propertyId !== '1606' && $propertyId !== '1707') {
     http_response_code(400);
-    echo json_encode(["error" => "Invalid property ID. Must be 1606 or 1707."]);
-    exit();
+    send_json_response(false, 'Invalid property ID. Must be 1606 or 1707.');
 }
-
-// Enforce rate-limit for availability inquiries (avoids API scraping/abuse)
-enforce_rate_limit('ovf_avail_rate_limits.json', 60, 600, 'Too many requests. Please wait a few minutes and try again.');
 
 // Load configuration
 $config = require __DIR__ . '/config.php';

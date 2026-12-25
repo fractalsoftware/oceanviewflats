@@ -101,13 +101,21 @@ Options -Indexes
 # 1. Cap HTTP request body size at Apache layer (64 KB max)
 LimitRequestBody 65536
 
-# 2. Reject multipart/form-data requests before PHP startup and enforce canonical URL redirects
+# 2. Reject multipart/form-data requests and scanner/VCS/CMS probes before canonical redirects or PHP startup
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
     # Reject multipart/form-data requests before PHP startup (must run before any redirect)
     RewriteCond %{CONTENT_TYPE} ^multipart/form-data [NC]
     RewriteRule ^ - [F,L]
+
+    # Block VCS, hidden config directories, and .env* files at any path depth (explicitly exempting /.well-known/ for cPanel AutoSSL)
+    RewriteCond %{REQUEST_URI} !^/\.well-known(?:/|$) [NC]
+    RewriteRule (?:^|/)\.(?:git|svn|hg|bzr|aws|env[^/]*)(?:/|$) - [NC,F,L]
+
+    # Block non-existent CMS and exploit scanner probes before canonical 301 redirects or PHP startup
+    RewriteCond %{REQUEST_URI} !^/\.well-known(?:/|$) [NC]
+    RewriteRule (?:^|/)(?:wp-login\.php|wp-admin|wp-content|wp-includes|xmlrpc\.php|phpmyadmin)(?:/|$) - [NC,F,L]
 
     # Permanently strip explicit index.html requests to canonical trailing-slash directory URLs
     RewriteCond %{THE_REQUEST} ^[A-Z]{3,9}\s/+([^?\s]*/)?index\.html[\s?] [NC]

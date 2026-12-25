@@ -27,11 +27,8 @@ use OceanViewFlats\Domain\Support\AppEnvironment;
 // Enforce security headers & CORS policy dynamically
 enforce_security_headers_and_cors(['POST', 'OPTIONS']);
 
-// Reject non-POST requests
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    http_response_code(405);
-    send_json_response(false, 'Method Not Allowed');
-}
+// Enforce cross-endpoint abuse cooldown immediately after method validation
+ovf_enforce_abuse_cooldown();
 
 // Enforce referer check for actual submissions (prevent direct script browsing)
 enforce_referer_check();

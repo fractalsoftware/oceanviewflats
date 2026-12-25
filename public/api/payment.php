@@ -17,10 +17,8 @@ use OceanViewFlats\Infrastructure\Reservation\ReservationLifecycleEngineFactory;
 // Enforce security headers & CORS policy dynamically
 enforce_security_headers_and_cors(['POST', 'OPTIONS']);
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    http_response_code(405);
-    send_json_response(false, 'Method Not Allowed');
-}
+// Enforce cross-endpoint abuse cooldown immediately after method validation
+ovf_enforce_abuse_cooldown();
 
 // Enforce valid referer origin (prevents direct address bar typing)
 enforce_referer_check();

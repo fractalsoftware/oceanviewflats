@@ -24,9 +24,11 @@ final class AdminCondominiumClearanceRetryTest extends TestCase
         $this->createSchema();
         $this->seedFixtures();
 
-        $rateLimitFile = sys_get_temp_dir() . '/ovf_admin_clearance_retry_rate_limits.json';
-        if (file_exists($rateLimitFile)) {
-            @unlink($rateLimitFile);
+        foreach (['ovf_admin_clearance_retry_rate_limits.json', 'ovf_api_abuse_strikes.json'] as $file) {
+            $rateLimitFile = sys_get_temp_dir() . '/' . $file;
+            if (file_exists($rateLimitFile)) {
+                @unlink($rateLimitFile);
+            }
         }
     }
 
@@ -34,9 +36,11 @@ final class AdminCondominiumClearanceRetryTest extends TestCase
     {
         parent::tearDown();
 
-        $rateLimitFile = sys_get_temp_dir() . '/ovf_admin_clearance_retry_rate_limits.json';
-        if (file_exists($rateLimitFile)) {
-            @unlink($rateLimitFile);
+        foreach (['ovf_admin_clearance_retry_rate_limits.json', 'ovf_api_abuse_strikes.json'] as $file) {
+            $rateLimitFile = sys_get_temp_dir() . '/' . $file;
+            if (file_exists($rateLimitFile)) {
+                @unlink($rateLimitFile);
+            }
         }
 
         if (file_exists($this->dbPath)) {

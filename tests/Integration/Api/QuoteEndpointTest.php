@@ -12,11 +12,13 @@ final class QuoteEndpointTest extends TestCase
     {
         parent::setUp();
         @unlink(sys_get_temp_dir() . '/ovf_quote_rate_limits.json');
+        @unlink(sys_get_temp_dir() . '/ovf_api_abuse_strikes.json');
     }
 
     protected function tearDown(): void
     {
         @unlink(sys_get_temp_dir() . '/ovf_quote_rate_limits.json');
+        @unlink(sys_get_temp_dir() . '/ovf_api_abuse_strikes.json');
         parent::tearDown();
     }
 

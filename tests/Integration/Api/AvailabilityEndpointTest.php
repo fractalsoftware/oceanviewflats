@@ -14,6 +14,8 @@ final class AvailabilityEndpointTest extends TestCase
 
     protected function setUp(): void
     {
+        @unlink(sys_get_temp_dir() . '/ovf_avail_rate_limits.json');
+        @unlink(sys_get_temp_dir() . '/ovf_api_abuse_strikes.json');
         $this->cacheDir = dirname(__DIR__, 3) . '/public/cache';
         if (!is_dir($this->cacheDir)) {
             mkdir($this->cacheDir, 0755, true);
@@ -33,6 +35,8 @@ final class AvailabilityEndpointTest extends TestCase
         if (file_exists($statusFile)) {
             @unlink($statusFile);
         }
+        @unlink(sys_get_temp_dir() . '/ovf_avail_rate_limits.json');
+        @unlink(sys_get_temp_dir() . '/ovf_api_abuse_strikes.json');
     }
 
     public function testAvailabilityEndpointRejectsInvalidProperty(): void

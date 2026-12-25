@@ -34,6 +34,9 @@ const RATE_LIMIT_WINDOW = 600; // 10 minutes (600 seconds)
 // Enforce security headers & CORS policy dynamically
 enforce_security_headers_and_cors(['GET', 'POST', 'OPTIONS']);
 
+// Enforce cross-endpoint abuse cooldown immediately after method validation
+ovf_enforce_abuse_cooldown();
+
 $invalidParamMsg = 'Invalid request parameter format: expected scalar values.';
 $action = ovf_require_scalar_param($_GET, 'action', '', $invalidParamMsg);
 
@@ -50,6 +53,7 @@ if ($action === 'captcha') {
 
 // 3. Reject non-POST requests
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    ovf_record_abuse_strike('method_not_allowed');
     http_response_code(405);
     send_json_response(false, 'Method Not Allowed');
 }

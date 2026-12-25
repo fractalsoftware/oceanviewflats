@@ -72,6 +72,7 @@ final class AirbnbGuestLifecycleE2ETest extends TestCase
             sys_get_temp_dir() . '/ovf_registry_lookup_rate_limits.json',
             sys_get_temp_dir() . '/ovf_guide_access_rate_limits.json',
             sys_get_temp_dir() . '/ovf_registry_rate_limits.json',
+            sys_get_temp_dir() . '/ovf_api_abuse_strikes.json',
         ];
 
         foreach ($files as $file) {

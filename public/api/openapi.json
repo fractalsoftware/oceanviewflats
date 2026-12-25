@@ -80,7 +80,23 @@
                         }
                     },
                     "429": {
-                        "description": "Rate limit exceeded"
+                        "description": "Rate limit exceeded or cross-endpoint abuse cooldown active",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Seconds to wait before retrying (reflects active 30-minute abuse cooldown when applicable)",
+                                "schema": {
+                                    "type": "integer",
+                                    "example": 600
+                                }
+                            }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
                     },
                     "502": {
                         "description": "Failed to retrieve calendar feed from upstream provider",
@@ -124,6 +140,25 @@
                             "application/json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/CaptchaChallenge"
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "Cross-endpoint abuse cooldown active",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Seconds to wait before retrying (reflects remaining 30-minute abuse cooldown)",
+                                "schema": {
+                                    "type": "integer",
+                                    "example": 1800
+                                }
+                            }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
                                 }
                             }
                         }
@@ -293,7 +328,23 @@
                         }
                     },
                     "429": {
-                        "description": "Rate limit exceeded"
+                        "description": "Rate limit exceeded or cross-endpoint abuse cooldown active",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Seconds to wait before retrying (reflects active 30-minute abuse cooldown when applicable)",
+                                "schema": {
+                                    "type": "integer",
+                                    "example": 600
+                                }
+                            }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -327,6 +378,25 @@
                             "application/json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/CaptchaChallenge"
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "Cross-endpoint abuse cooldown active",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Seconds to wait before retrying (reflects remaining 30-minute abuse cooldown)",
+                                "schema": {
+                                    "type": "integer",
+                                    "example": 1800
+                                }
+                            }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
                                 }
                             }
                         }
@@ -440,7 +510,23 @@
                         }
                     },
                     "429": {
-                        "description": "Rate limit exceeded"
+                        "description": "Rate limit exceeded or cross-endpoint abuse cooldown active",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Seconds to wait before retrying (reflects active 30-minute abuse cooldown when applicable)",
+                                "schema": {
+                                    "type": "integer",
+                                    "example": 600
+                                }
+                            }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -631,7 +717,23 @@
                         }
                     },
                     "429": {
-                        "description": "Rate limit exceeded"
+                        "description": "Rate limit exceeded or cross-endpoint abuse cooldown active",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Seconds to wait before retrying (reflects active 30-minute abuse cooldown when applicable)",
+                                "schema": {
+                                    "type": "integer",
+                                    "example": 600
+                                }
+                            }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
                     },
                     "500": {
                         "description": "Database or payment gateway communication error",
@@ -781,7 +883,23 @@
                         }
                     },
                     "429": {
-                        "description": "Rate limit exceeded"
+                        "description": "Per-endpoint webhook rate limit exceeded (exempt from cross-endpoint abuse cooldown)",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Seconds to wait before retrying the per-endpoint rate limit window",
+                                "schema": {
+                                    "type": "integer",
+                                    "example": 600
+                                }
+                            }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
                     },
                     "500": {
                         "description": "Database or configuration error",
@@ -939,7 +1057,23 @@
                         }
                     },
                     "429": {
-                        "description": "Rate limit exceeded"
+                        "description": "Rate limit exceeded or cross-endpoint abuse cooldown active",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Seconds to wait before retrying (reflects active 30-minute abuse cooldown when applicable)",
+                                "schema": {
+                                    "type": "integer",
+                                    "example": 600
+                                }
+                            }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -984,7 +1118,23 @@
                         "description": "Invalid or missing property parameter"
                     },
                     "429": {
-                        "description": "Rate limit exceeded"
+                        "description": "Rate limit exceeded or cross-endpoint abuse cooldown active",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Seconds to wait before retrying (reflects active 30-minute abuse cooldown when applicable)",
+                                "schema": {
+                                    "type": "integer",
+                                    "example": 600
+                                }
+                            }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
                     },
                     "500": {
                         "description": "Database or server configuration error"
@@ -1094,7 +1244,23 @@
                         "description": "Method Not Allowed"
                     },
                     "429": {
-                        "description": "Rate limit exceeded"
+                        "description": "Rate limit exceeded or cross-endpoint abuse cooldown active",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Seconds to wait before retrying (reflects active 30-minute abuse cooldown when applicable)",
+                                "schema": {
+                                    "type": "integer",
+                                    "example": 600
+                                }
+                            }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
                     },
                     "500": {
                         "description": "Server configuration or calculation error"

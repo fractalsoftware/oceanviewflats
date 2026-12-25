@@ -18,22 +18,19 @@ use OceanViewFlats\Domain\Reservation\ActorContext;
 use OceanViewFlats\Domain\Support\AppEnvironment;
 use OceanViewFlats\Infrastructure\Reservation\ReservationLifecycleEngineFactory;
 
-// Enforce security headers & CORS policy dynamically
+// Enforce security headers & CORS policy dynamically (rejects non-POST/OPTIONS with 405 before rate-limiting, DB access, HMAC checks, or ADR 0017 alerts)
 enforce_security_headers_and_cors(['POST', 'OPTIONS']);
-
-// Reject non-POST requests before rate-limiting, DB access, HMAC verification, or ADR 0017 alerts
-$rawRequestMethod = isset($_SERVER['REQUEST_METHOD']) && is_string($_SERVER['REQUEST_METHOD'])
-    ? $_SERVER['REQUEST_METHOD']
-    : '';
-if ($rawRequestMethod !== 'POST') {
-    http_response_code(405);
-    send_json_response(false, 'Method Not Allowed');
-}
 
 $requestMethod = 'POST';
 
-// Enforce rate-limit to prevent webhook flooding or IPN bruteforcing
-enforce_rate_limit('ovf_webhook_rate_limits.json', 150, 600, 'Too many requests. Please wait a few minutes and try again.');
+// Enforce per-endpoint rate-limit while exempting POST webhooks from cross-endpoint abuse cooldowns
+enforce_rate_limit(
+    'ovf_webhook_rate_limits.json',
+    150,
+    600,
+    'Too many requests. Please wait a few minutes and try again.',
+    enforceAbuseCooldown: false
+);
 
 $config = require __DIR__ . '/config.php';
 
@@ -275,6 +272,7 @@ $xSignature = $resolveWebhookHeader(['HTTP_X_SIGNATURE', 'REDIRECT_HTTP_X_SIGNAT
 $xRequestId = $resolveWebhookHeader(['HTTP_X_REQUEST_ID', 'REDIRECT_HTTP_X_REQUEST_ID'], 'x-request-id');
 
 if ($xSignature === '' || $xRequestId === '') {
+    ovf_record_abuse_strike('webhook_hmac_missing');
     error_log(sprintf('[MercadoPago Webhook Security] Missing required x-signature or x-request-id header (method=%s).', $requestMethod));
     $notifyWebhookSecurityAnomaly(PaymentSecurityAnomalyAlertService::ANOMALY_HMAC_MISSING, [
         'payment_id' => $resolvedPaymentId,
@@ -312,6 +310,7 @@ $manifest = "id:{$resolvedPaymentId};request-id:{$xRequestId};ts:{$ts};";
 $expectedSignature = $webhookSecret !== '' ? hash_hmac('sha256', $manifest, $webhookSecret) : '';
 
 if ($ts === '' || $v1 === '' || $webhookSecret === '' || !hash_equals($expectedSignature, $v1)) {
+    ovf_record_abuse_strike('webhook_hmac_invalid');
     error_log(sprintf('[MercadoPago Webhook Security] Invalid webhook signature for payment ID: %s (method=%s)', $safeLogPaymentId, $requestMethod));
     $notifyWebhookSecurityAnomaly(PaymentSecurityAnomalyAlertService::ANOMALY_HMAC_INVALID, [
         'payment_id' => $resolvedPaymentId,
@@ -323,6 +322,7 @@ if ($ts === '' || $v1 === '' || $webhookSecret === '' || !hash_equals($expectedS
 
 // Enforce ±5 minute replay window on webhook signature timestamp
 if (!ctype_digit($ts)) {
+    ovf_record_abuse_strike('webhook_hmac_invalid');
     error_log(sprintf('[MercadoPago Webhook Security] Malformed webhook timestamp for payment ID: %s (method=%s)', $safeLogPaymentId, $requestMethod));
     $notifyWebhookSecurityAnomaly(PaymentSecurityAnomalyAlertService::ANOMALY_HMAC_INVALID, [
         'payment_id' => $resolvedPaymentId,
@@ -334,6 +334,7 @@ if (!ctype_digit($ts)) {
 $tsSeconds = strlen($ts) >= 13 ? intdiv((int) $ts, 1000) : (int) $ts;
 $nowEpoch = $testNow !== null ? $testNow->getTimestamp() : time();
 if (abs($nowEpoch - $tsSeconds) > 300) {
+    ovf_record_abuse_strike('webhook_hmac_expired');
     error_log(sprintf('[MercadoPago Webhook Security] Expired webhook signature timestamp for payment ID: %s (method=%s)', $safeLogPaymentId, $requestMethod));
     $notifyWebhookSecurityAnomaly(PaymentSecurityAnomalyAlertService::ANOMALY_HMAC_EXPIRED, [
         'payment_id' => $resolvedPaymentId,

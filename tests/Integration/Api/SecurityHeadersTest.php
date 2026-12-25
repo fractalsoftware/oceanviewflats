@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OceanViewFlats\Tests\Integration\Api;
 
 use OceanViewFlats\Tests\Support\BuiltInHttpServer;
+use OceanViewFlats\Tests\Support\HtaccessEarlyDenyAssertions;
 use OceanViewFlats\Tests\Support\HtaccessSecurityHeaderAssertions;
 use PHPUnit\Framework\TestCase;
 
@@ -17,6 +18,7 @@ final class SecurityHeadersTest extends TestCase
 
     protected function setUp(): void
     {
+        @unlink(sys_get_temp_dir() . '/ovf_api_abuse_strikes.json');
         $rootDir = dirname(__DIR__, 3);
         $apiDir = var_export($rootDir . '/public/api', true);
 
@@ -59,7 +61,7 @@ PHP;
         $this->server?->stop();
         $this->server = null;
 
-        foreach (['ovf_ical_rate_limits.json', 'ovf_guide_access_rate_limits.json'] as $rateLimitFile) {
+        foreach (['ovf_ical_rate_limits.json', 'ovf_guide_access_rate_limits.json', 'ovf_api_abuse_strikes.json'] as $rateLimitFile) {
             $path = sys_get_temp_dir() . '/' . $rateLimitFile;
             if (file_exists($path)) {
                 @unlink($path);
@@ -128,6 +130,74 @@ PHP;
         );
 
         $this->assertStringNotContainsStringIgnoringCase('SAMEORIGIN', $apiHtaccess);
+    }
+
+    public function testPublicRootHtaccessEnforcesEarlyDenyRulesBeforeCanonicalRedirectsAndPreservesWellKnown(): void
+    {
+        $rootDir = dirname(__DIR__, 3);
+        $publicHtaccess = (string) file_get_contents($rootDir . '/public/.htaccess');
+        $rewriteBlock = HtaccessEarlyDenyAssertions::extractRewriteBlock('public/.htaccess', $publicHtaccess);
+
+        $indexStripPos = strpos($rewriteBlock, 'RewriteCond %{THE_REQUEST}');
+        $canonicalHostPos = strpos($rewriteBlock, 'RewriteCond %{HTTPS} !=on [OR]');
+        $this->assertNotFalse($indexStripPos, 'public/.htaccess must preserve index.html canonical strip rule (ADR 0016).');
+        $this->assertNotFalse($canonicalHostPos, 'public/.htaccess must preserve HTTPS + www canonical redirect rule (ADR 0016).');
+        $this->assertLessThan(
+            $canonicalHostPos,
+            $indexStripPos,
+            'index.html strip rule must remain ahead of HTTPS + www canonical redirect (ADR 0016 single-hop invariant).'
+        );
+
+        HtaccessEarlyDenyAssertions::assertEarlyDenyContract(
+            'public/.htaccess',
+            $publicHtaccess,
+            '/',
+            [
+                '/',
+                '/Oceanview1707/',
+                '/Oceanview1606/es.html',
+                '/santa-marta/',
+                '/contact/',
+                '/privacy/',
+                '/registry/',
+                '/guide/',
+                '/api/quote.php',
+                '/api/mercadopago-webhook.php',
+                '/css/style.css',
+                '/js/booking.js',
+                '/environment/notes',
+                '/git/info',
+                '/assets/app.env.js',
+                '/.well-known/acme-challenge/sample',
+                '/.well-known/pki-validation/sample.txt',
+            ],
+            $indexStripPos,
+            'canonical 301 redirects (ADR 0016)'
+        );
+    }
+
+    public function testPublicApiHtaccessEnforcesEarlyDenyRulesDirectlyInSubdirectory(): void
+    {
+        $rootDir = dirname(__DIR__, 3);
+        $apiHtaccess = (string) file_get_contents($rootDir . '/public/api/.htaccess');
+
+        HtaccessEarlyDenyAssertions::assertEarlyDenyContract(
+            'public/api/.htaccess',
+            $apiHtaccess,
+            '/api/',
+            [
+                '/api/quote.php',
+                '/api/calendar.php',
+                '/api/payment.php',
+                '/api/mercadopago-webhook.php',
+                '/api/registry-lookup.php',
+                '/api/guide-access.php',
+                '/api/book-request.php',
+                '/api/contact-processor.php',
+                '/api/registry-processor.php',
+                '/api/ical.php',
+            ]
+        );
     }
 
     /**

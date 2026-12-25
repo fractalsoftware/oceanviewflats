@@ -84,7 +84,7 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
             );
         ');
 
-        foreach (['ovf_webhook_rate_limits.json', 'ovf_webhook_anomaly_throttle.json'] as $tempFile) {
+        foreach (['ovf_webhook_rate_limits.json', 'ovf_webhook_anomaly_throttle.json', 'ovf_api_abuse_strikes.json'] as $tempFile) {
             $path = sys_get_temp_dir() . '/' . $tempFile;
             if (file_exists($path)) {
                 @unlink($path);
@@ -97,7 +97,7 @@ final class MercadoPagoWebhookEndpointTest extends TestCase
         if (file_exists($this->dbFile)) {
             @unlink($this->dbFile);
         }
-        foreach (['ovf_webhook_rate_limits.json', 'ovf_webhook_anomaly_throttle.json'] as $tempFile) {
+        foreach (['ovf_webhook_rate_limits.json', 'ovf_webhook_anomaly_throttle.json', 'ovf_api_abuse_strikes.json'] as $tempFile) {
             $path = sys_get_temp_dir() . '/' . $tempFile;
             if (file_exists($path)) {
                 @unlink($path);

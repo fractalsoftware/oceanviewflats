@@ -295,7 +295,15 @@ class AvailabilityEndpoints
             ),
             new OA\Response(
                 response: 429,
-                description: 'Rate limit exceeded'
+                description: 'Rate limit exceeded or cross-endpoint abuse cooldown active',
+                headers: [
+                    new OA\Header(
+                        header: 'Retry-After',
+                        description: 'Seconds to wait before retrying (reflects active 30-minute abuse cooldown when applicable)',
+                        schema: new OA\Schema(type: 'integer', example: 600)
+                    )
+                ],
+                content: new OA\JsonContent(ref: '#/components/schemas/ErrorResponse')
             ),
             new OA\Response(
                 response: 502,
@@ -329,6 +337,18 @@ class BookingEndpoints
                 response: 200,
                 description: 'Active math challenge and signature',
                 content: new OA\JsonContent(ref: '#/components/schemas/CaptchaChallenge')
+            ),
+            new OA\Response(
+                response: 429,
+                description: 'Cross-endpoint abuse cooldown active',
+                headers: [
+                    new OA\Header(
+                        header: 'Retry-After',
+                        description: 'Seconds to wait before retrying (reflects remaining 30-minute abuse cooldown)',
+                        schema: new OA\Schema(type: 'integer', example: 1800)
+                    )
+                ],
+                content: new OA\JsonContent(ref: '#/components/schemas/ErrorResponse')
             )
         ]
     )]
@@ -391,7 +411,15 @@ class BookingEndpoints
             ),
             new OA\Response(
                 response: 429,
-                description: 'Rate limit exceeded'
+                description: 'Rate limit exceeded or cross-endpoint abuse cooldown active',
+                headers: [
+                    new OA\Header(
+                        header: 'Retry-After',
+                        description: 'Seconds to wait before retrying (reflects active 30-minute abuse cooldown when applicable)',
+                        schema: new OA\Schema(type: 'integer', example: 600)
+                    )
+                ],
+                content: new OA\JsonContent(ref: '#/components/schemas/ErrorResponse')
             )
         ]
     )]
@@ -420,6 +448,18 @@ class ContactEndpoints
                 response: 200,
                 description: 'Active math challenge and signature',
                 content: new OA\JsonContent(ref: '#/components/schemas/CaptchaChallenge')
+            ),
+            new OA\Response(
+                response: 429,
+                description: 'Cross-endpoint abuse cooldown active',
+                headers: [
+                    new OA\Header(
+                        header: 'Retry-After',
+                        description: 'Seconds to wait before retrying (reflects remaining 30-minute abuse cooldown)',
+                        schema: new OA\Schema(type: 'integer', example: 1800)
+                    )
+                ],
+                content: new OA\JsonContent(ref: '#/components/schemas/ErrorResponse')
             )
         ]
     )]
@@ -466,7 +506,15 @@ class ContactEndpoints
             ),
             new OA\Response(
                 response: 429,
-                description: 'Rate limit exceeded'
+                description: 'Rate limit exceeded or cross-endpoint abuse cooldown active',
+                headers: [
+                    new OA\Header(
+                        header: 'Retry-After',
+                        description: 'Seconds to wait before retrying (reflects active 30-minute abuse cooldown when applicable)',
+                        schema: new OA\Schema(type: 'integer', example: 600)
+                    )
+                ],
+                content: new OA\JsonContent(ref: '#/components/schemas/ErrorResponse')
             )
         ]
     )]
@@ -535,7 +583,15 @@ class PaymentEndpoints
             ),
             new OA\Response(
                 response: 429,
-                description: 'Rate limit exceeded'
+                description: 'Rate limit exceeded or cross-endpoint abuse cooldown active',
+                headers: [
+                    new OA\Header(
+                        header: 'Retry-After',
+                        description: 'Seconds to wait before retrying (reflects active 30-minute abuse cooldown when applicable)',
+                        schema: new OA\Schema(type: 'integer', example: 600)
+                    )
+                ],
+                content: new OA\JsonContent(ref: '#/components/schemas/ErrorResponse')
             ),
             new OA\Response(
                 response: 500,
@@ -628,7 +684,15 @@ class WebhookEndpoints
             ),
             new OA\Response(
                 response: 429,
-                description: 'Rate limit exceeded'
+                description: 'Per-endpoint webhook rate limit exceeded (exempt from cross-endpoint abuse cooldown)',
+                headers: [
+                    new OA\Header(
+                        header: 'Retry-After',
+                        description: 'Seconds to wait before retrying the per-endpoint rate limit window',
+                        schema: new OA\Schema(type: 'integer', example: 600)
+                    )
+                ],
+                content: new OA\JsonContent(ref: '#/components/schemas/ErrorResponse')
             ),
             new OA\Response(
                 response: 500,
@@ -692,7 +756,15 @@ class RegistryEndpoints
             ),
             new OA\Response(
                 response: 429,
-                description: 'Rate limit exceeded'
+                description: 'Rate limit exceeded or cross-endpoint abuse cooldown active',
+                headers: [
+                    new OA\Header(
+                        header: 'Retry-After',
+                        description: 'Seconds to wait before retrying (reflects active 30-minute abuse cooldown when applicable)',
+                        schema: new OA\Schema(type: 'integer', example: 600)
+                    )
+                ],
+                content: new OA\JsonContent(ref: '#/components/schemas/ErrorResponse')
             )
         ]
     )]
@@ -734,7 +806,15 @@ class ICalEndpoints
             ),
             new OA\Response(
                 response: 429,
-                description: 'Rate limit exceeded'
+                description: 'Rate limit exceeded or cross-endpoint abuse cooldown active',
+                headers: [
+                    new OA\Header(
+                        header: 'Retry-After',
+                        description: 'Seconds to wait before retrying (reflects active 30-minute abuse cooldown when applicable)',
+                        schema: new OA\Schema(type: 'integer', example: 600)
+                    )
+                ],
+                content: new OA\JsonContent(ref: '#/components/schemas/ErrorResponse')
             ),
             new OA\Response(
                 response: 500,
@@ -812,7 +892,15 @@ class QuoteEndpoints
             ),
             new OA\Response(
                 response: 429,
-                description: 'Rate limit exceeded'
+                description: 'Rate limit exceeded or cross-endpoint abuse cooldown active',
+                headers: [
+                    new OA\Header(
+                        header: 'Retry-After',
+                        description: 'Seconds to wait before retrying (reflects active 30-minute abuse cooldown when applicable)',
+                        schema: new OA\Schema(type: 'integer', example: 600)
+                    )
+                ],
+                content: new OA\JsonContent(ref: '#/components/schemas/ErrorResponse')
             ),
             new OA\Response(
                 response: 500,

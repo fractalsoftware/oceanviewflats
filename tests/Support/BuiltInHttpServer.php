@@ -71,16 +71,34 @@ final class BuiltInHttpServer
     }
 
     /**
+     * @param array<string, string> $headers
      * @return HttpResponse
      */
-    public function request(string $method, string $path): array
+    public function request(string $method, string $path, array $headers = [], string $body = ''): array
     {
         $conn = stream_socket_client("tcp://127.0.0.1:{$this->port}", $errno, $errstr, 2.0);
         if (!is_resource($conn)) {
             throw new RuntimeException("HTTP connection failed: {$errstr} ({$errno})");
         }
 
-        $rawRequest = "{$method} {$path} HTTP/1.1\r\nHost: 127.0.0.1:{$this->port}\r\nConnection: close\r\n\r\n";
+        $headerLines = [
+            "{$method} {$path} HTTP/1.1",
+            "Host: 127.0.0.1:{$this->port}",
+            'Connection: close',
+        ];
+
+        $hasContentLength = false;
+        foreach ($headers as $name => $value) {
+            if (strtolower($name) === 'content-length') {
+                $hasContentLength = true;
+            }
+            $headerLines[] = "{$name}: {$value}";
+        }
+        if ($body !== '' && !$hasContentLength) {
+            $headerLines[] = 'Content-Length: ' . strlen($body);
+        }
+
+        $rawRequest = implode("\r\n", $headerLines) . "\r\n\r\n" . $body;
         fwrite($conn, $rawRequest);
         $rawResponse = stream_get_contents($conn);
         fclose($conn);
@@ -119,11 +137,21 @@ final class BuiltInHttpServer
     }
 
     /**
+     * @param array<string, string> $headers
      * @return HttpResponse
      */
-    public function get(string $path): array
+    public function get(string $path, array $headers = []): array
     {
-        return $this->request('GET', $path);
+        return $this->request('GET', $path, $headers);
+    }
+
+    /**
+     * @param array<string, string> $headers
+     * @return HttpResponse
+     */
+    public function post(string $path, string $body = '', array $headers = []): array
+    {
+        return $this->request('POST', $path, $headers, $body);
     }
 
     /**
