@@ -419,49 +419,159 @@ function verify_payment_captcha_token(
     }
 }
 
+if (!defined('OVF_RATE_LIMIT_MAX_ENTRIES')) {
+    define('OVF_RATE_LIMIT_MAX_ENTRIES', 1000);
+}
+
 /**
- * Enforces IP-based rate-limiting with a file-backed storage inside sys_get_temp_dir().
- * 
- * @param string $filename Local storage JSON filename.
+ * Enforces IP-based rate-limiting with atomic file-backed storage inside sys_get_temp_dir().
+ *
+ * Performs read, expired-window pruning, cap eviction, limit enforcement, and persistence
+ * inside a single exclusive file lock (`flock(LOCK_EX)`) so concurrent bursts cannot race
+ * past limits or corrupt JSON state. Releases the lock and closes the file descriptor before
+ * emitting HTTP 429 with a `Retry-After` header.
+ *
+ * @param string $filename Local storage JSON filename inside sys_get_temp_dir().
  * @param int $maxSubmissions Max requests permitted in the window.
  * @param int $windowSeconds Expiration window timer in seconds.
  * @param string $errorMessage Localized rate limiting message.
+ * @param int $maxEntries Maximum distinct IP hashes persisted in the file (oldest evicted when full).
  */
-function enforce_rate_limit(string $filename, int $maxSubmissions, int $windowSeconds, string $errorMessage = 'Too many requests. Please wait a few minutes and try again.'): void {
-    $temp_dir = sys_get_temp_dir();
-    $rate_limit_path = $temp_dir . '/' . $filename;
-    $ip_hash = hash('sha256', $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
-    $now = time();
+function enforce_rate_limit(
+    string $filename,
+    int $maxSubmissions,
+    int $windowSeconds,
+    string $errorMessage = 'Too many requests. Please wait a few minutes and try again.',
+    int $maxEntries = OVF_RATE_LIMIT_MAX_ENTRIES
+): void {
+    $tempDir = sys_get_temp_dir();
+    $rateLimitPath = rtrim($tempDir, '/\\') . '/' . ltrim($filename, '/\\');
+    $remoteAddr = is_string($_SERVER['REMOTE_ADDR'] ?? null) && $_SERVER['REMOTE_ADDR'] !== ''
+        ? $_SERVER['REMOTE_ADDR']
+        : '127.0.0.1';
+    $ipHash = hash('sha256', $remoteAddr);
+    $now = (isset($GLOBALS['TEST_NOW']) && is_int($GLOBALS['TEST_NOW'])) ? $GLOBALS['TEST_NOW'] : time();
+    $effectiveMaxEntries = max(1, $maxEntries);
 
-    $limits = [];
-    if (file_exists($rate_limit_path)) {
-        $file_content = @file_get_contents($rate_limit_path);
-        if ($file_content !== false) {
-            $limits = json_decode($file_content, true) ?: [];
-        }
+    if (is_link($rateLimitPath)) {
+        error_log('[Rate Limit] Refusing to use symlinked rate limit storage file: ' . $rateLimitPath);
+        return;
     }
 
-    // Clean up old rate limit entries
-    foreach ($limits as $hash => $timestamps) {
-        $filtered = array_filter($timestamps, function($ts) use ($now, $windowSeconds) {
-            return ($now - $ts) < $windowSeconds;
-        });
-        if (empty($filtered)) {
-            unset($limits[$hash]);
-        } else {
-            $limits[$hash] = array_values($filtered);
-        }
+    $fp = @fopen($rateLimitPath, 'c+b');
+    if ($fp === false) {
+        error_log('[Rate Limit] Unable to open rate limit storage file: ' . $rateLimitPath);
+        return;
     }
 
-    // Check rate limit
-    if (isset($limits[$ip_hash]) && count($limits[$ip_hash]) >= $maxSubmissions) {
+    @chmod($rateLimitPath, 0600);
+
+    $rateLimited = false;
+    $retryAfter = 1;
+
+    try {
+        if (!flock($fp, LOCK_EX)) {
+            error_log('[Rate Limit] Unable to acquire exclusive lock on rate limit storage file: ' . $rateLimitPath);
+            return;
+        }
+
+        try {
+            rewind($fp);
+            $raw = stream_get_contents($fp);
+            $decoded = ($raw !== false && trim($raw) !== '') ? json_decode($raw, true) : [];
+
+            /** @var array<string, non-empty-list<int>> $limits */
+            $limits = [];
+
+            // Prune expired timestamps across all tracked IP hashes
+            if (is_array($decoded)) {
+                foreach ($decoded as $hash => $timestamps) {
+                    $hashKey = (string) $hash;
+                    if ($hashKey === '' || !is_array($timestamps)) {
+                        continue;
+                    }
+
+                    /** @var list<int> $validTimestamps */
+                    $validTimestamps = [];
+                    foreach ($timestamps as $ts) {
+                        if (is_int($ts) || is_float($ts) || (is_string($ts) && is_numeric($ts))) {
+                            $tsInt = (int) $ts;
+                            if (($now - $tsInt) < $windowSeconds) {
+                                $validTimestamps[] = $tsInt;
+                            }
+                        }
+                    }
+
+                    if ($validTimestamps !== []) {
+                        $limits[$hashKey] = $validTimestamps;
+                    }
+                }
+            }
+
+            // Enforce per-IP request limit inside the exclusive lock
+            $currentTimestamps = $limits[$ipHash] ?? [];
+            if (count($currentTimestamps) >= $maxSubmissions) {
+                $rateLimited = true;
+                if ($currentTimestamps !== []) {
+                    $oldestTs = min($currentTimestamps);
+                    $elapsed = max(0, $now - $oldestTs);
+                    $retryAfter = max(1, $windowSeconds - $elapsed);
+                } else {
+                    $retryAfter = max(1, $windowSeconds);
+                }
+            } else {
+                $currentTimestamps[] = $now;
+                $limits[$ipHash] = $currentTimestamps;
+            }
+
+            // Enforce bounded max entry cap by evicting oldest-activity IP hashes
+            if (count($limits) > $effectiveMaxEntries) {
+                /** @var array<string, int> $latestByHash */
+                $latestByHash = [];
+                foreach ($limits as $hash => $timestamps) {
+                    $latestByHash[$hash] = max($timestamps);
+                }
+                asort($latestByHash, SORT_NUMERIC);
+
+                $evictCount = count($limits) - $effectiveMaxEntries;
+                foreach (array_keys($latestByHash) as $evictHash) {
+                    if ($evictCount <= 0) {
+                        break;
+                    }
+                    if ($evictHash === $ipHash && count($limits) > 1) {
+                        continue;
+                    }
+                    unset($limits[$evictHash]);
+                    $evictCount--;
+                }
+
+                while (count($limits) > $effectiveMaxEntries) {
+                    $firstKey = array_key_first($limits);
+                    unset($limits[$firstKey]);
+                }
+            }
+
+            // Persist pruned & bounded state atomically under LOCK_EX
+            $encoded = json_encode($limits);
+            if ($encoded !== false && ftruncate($fp, 0)) {
+                rewind($fp);
+                fwrite($fp, $encoded);
+                fflush($fp);
+            }
+        } finally {
+            flock($fp, LOCK_UN);
+        }
+    } finally {
+        fclose($fp);
+    }
+
+    if ($rateLimited) {
         http_response_code(429);
+        if (!headers_sent()) {
+            header('Retry-After: ' . $retryAfter);
+        }
         send_json_response(false, $errorMessage);
     }
-
-    // Append current timestamp and save back
-    $limits[$ip_hash][] = $now;
-    @file_put_contents($rate_limit_path, json_encode($limits), LOCK_EX);
 }
 
 /**
