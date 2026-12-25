@@ -29,6 +29,7 @@ final class BookingPaymentEndpointTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        @unlink(sys_get_temp_dir() . '/ovf_api_abuse_strikes.json');
         $this->nonceStorePath = sys_get_temp_dir() . '/ovf_test_booking_nonces_' . bin2hex(random_bytes(6)) . '/store.json';
 
         // 1. In-memory SQLite database
@@ -1039,7 +1040,7 @@ PHP;
     protected function tearDown(): void
     {
         parent::tearDown();
-        foreach (['ovf_payments_rate_limits.json', 'ovf_booking_rate_limits.json'] as $file) {
+        foreach (['ovf_payments_rate_limits.json', 'ovf_booking_rate_limits.json', 'ovf_api_abuse_strikes.json'] as $file) {
             $rateLimitFile = sys_get_temp_dir() . '/' . $file;
             if (file_exists($rateLimitFile)) {
                 @unlink($rateLimitFile);

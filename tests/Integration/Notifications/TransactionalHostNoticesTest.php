@@ -54,6 +54,7 @@ final class TransactionalHostNoticesTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        @unlink(sys_get_temp_dir() . '/ovf_api_abuse_strikes.json');
         $_ENV['APP_ENCRYPTION_KEY'] = 'test-415-encryption-key-32-bytes';
 
         $this->fixedNow = new DateTimeImmutable('2026-10-20 11:00:00', new DateTimeZone('America/Bogota'));
@@ -67,6 +68,7 @@ final class TransactionalHostNoticesTest extends TestCase
     protected function tearDown(): void
     {
         unset($_ENV['APP_ENCRYPTION_KEY']);
+        @unlink(sys_get_temp_dir() . '/ovf_api_abuse_strikes.json');
         parent::tearDown();
     }
 

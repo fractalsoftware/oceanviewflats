@@ -19,7 +19,9 @@ final class RateLimitEndpointTest extends TestCase
         parent::setUp();
 
         $this->trackTempFile('ovf_quote_rate_limits.json');
+        $this->trackTempFile('ovf_api_abuse_strikes.json');
         @unlink(sys_get_temp_dir() . '/ovf_quote_rate_limits.json');
+        @unlink(sys_get_temp_dir() . '/ovf_api_abuse_strikes.json');
 
         $rootDir = dirname(__DIR__, 3);
         $apiDir = var_export($rootDir . '/public/api', true);

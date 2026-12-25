@@ -22,6 +22,7 @@ final class ContactProcessorTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        @unlink(sys_get_temp_dir() . '/ovf_api_abuse_strikes.json');
         $this->nonceStorePath = sys_get_temp_dir() . '/ovf_test_contact_nonces_' . bin2hex(random_bytes(6)) . '/store.json';
         $this->tempDbPaths = [];
     }
@@ -29,7 +30,7 @@ final class ContactProcessorTest extends TestCase
     protected function tearDown(): void
     {
         parent::tearDown();
-        foreach (['ovf_rate_limits.json', 'ovf_booking_rate_limits.json'] as $file) {
+        foreach (['ovf_rate_limits.json', 'ovf_booking_rate_limits.json', 'ovf_api_abuse_strikes.json'] as $file) {
             $path = sys_get_temp_dir() . '/' . $file;
             if (file_exists($path)) {
                 @unlink($path);

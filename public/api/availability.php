@@ -21,6 +21,9 @@ enforce_security_headers_and_cors(['GET', 'OPTIONS']);
 // Validate property parameter
 $propertyId = isset($_GET['property']) ? $_GET['property'] : '1606';
 if ($propertyId !== '1606' && $propertyId !== '1707') {
+    if (isset($_GET['property']) && !is_string($_GET['property']) && !is_int($_GET['property']) && !is_float($_GET['property'])) {
+        ovf_record_abuse_strike('non_scalar_param');
+    }
     http_response_code(400);
     echo json_encode(["error" => "Invalid property ID. Must be 1606 or 1707."]);
     exit();

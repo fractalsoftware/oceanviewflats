@@ -38,7 +38,12 @@ $config = require $configPath;
 
 // 3. Extract and Validate Property ID
 $propertyId = ovf_get_scalar_param($_GET, ['property', 'prop']);
-if ($propertyId === null || !in_array($propertyId, ['1606', '1707'], true)) {
+if ($propertyId === null) {
+    ovf_record_abuse_strike('non_scalar_param');
+    http_response_code(400);
+    exit("Bad Request: Invalid or missing property parameter.");
+}
+if (!in_array($propertyId, ['1606', '1707'], true)) {
     http_response_code(400);
     exit("Bad Request: Invalid or missing property parameter.");
 }

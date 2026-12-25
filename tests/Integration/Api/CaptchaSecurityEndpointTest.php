@@ -924,6 +924,7 @@ PHP;
             'ovf_booking_rate_limits.json',
             'ovf_registry_rate_limits.json',
             'ovf_payments_rate_limits.json',
+            'ovf_api_abuse_strikes.json',
         ] as $file) {
             $path = sys_get_temp_dir() . '/' . $file;
             if (file_exists($path)) {

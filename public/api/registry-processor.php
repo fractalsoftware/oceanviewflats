@@ -29,6 +29,7 @@ enforce_security_headers_and_cors(['POST', 'OPTIONS']);
 
 // Reject non-POST requests
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    ovf_record_abuse_strike('method_not_allowed');
     http_response_code(405);
     send_json_response(false, 'Method Not Allowed');
 }
